@@ -1,5 +1,5 @@
 ---
-description: MCP 固定入口与按需发现调用、ChatGPT 入站 OAuth（canonicalOrigin、CIMD、PKCE、SK 权限与撤销）、事件资源 SSE、目标 schema 和结果保真、modern/legacy 互操作。
+description: MCP 固定入口与按需发现调用、ChatGPT 入站 OAuth（canonicalOrigin、CIMD、PKCE、refresh token 轮换、SK 权限与撤销）、事件资源 SSE、目标 schema 和结果保真、modern/legacy 互操作。
 kind: guide
 relations:
   requires:
@@ -23,6 +23,8 @@ code:
     - packages/server/src/server.ts
     - packages/server/src/mcpOAuth.ts
     - packages/server/src/mcpOAuthModel.ts
+    - packages/server/src/mcpOAuthPage.ts
+    - packages/server/test/mcpOAuthModel.test.ts
     - packages/server/test/mcpOAuth.integration.test.ts
     - scripts/verify-mcp.ts
 ---
@@ -88,13 +90,14 @@ gateway 明确判断 `not_dispatched` 时入队；设备业务错误属于 compl
 未认证的 MCP 请求收到带 `resource_metadata` 和 `mcp` scope 的 401，供客户端自动发现。直接使用 Bearer SK 的方式仍可用。
 
 在 ChatGPT 选择「OAuth 或无需身份验证」，启用自动发现并选择「客户端 ID 元数据文档」（CIMD）。首版只接受公开客户端
-`https://chatgpt.com/oauth/client.json` 和固定回调 `https://chatgpt.com/connector_platform_oauth_redirect`。
-授权使用一次性授权码与 S256 PKCE，默认且唯一的 scope 为 `mcp`。用户在网关授权页输入专用 SK，ChatGPT 获得访问令牌。
+`https://chatgpt.com/oauth/client.json`（`token_endpoint_auth_methods_supported: ['none']`）和固定回调
+`https://chatgpt.com/connector_platform_oauth_redirect`，支持 `authorization_code` 与 `refresh_token` 两种 grant，默认且唯一的 scope 为 `mcp`。授权使用一次性授权码与 S256 PKCE；授权端点按 [RFC 6749 §3.1](https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1) 忽略未知查询参数（如 `ui_locales=zh-CN`），表单提交 URL 只保留已识别参数，仍校验客户端 ID、回调 URI、资源与 PKCE 并拒绝重复字段。
 
-授权端点忽略未知查询参数（如 `ui_locales=zh-CN`），授权表单的提交 URL 只带已识别参数。网关继续校验客户端 ID、回调 URI、资源和 PKCE，并拒绝重复的已识别字段。参见 [RFC 6749 §3.1](https://www.rfc-editor.org/rfc/rfc6749.html#section-3.1)。
+授权页（`packages/server/src/mcpOAuthPage.ts`）零 JS，返回 `Cache-Control: no-store`、`Referrer-Policy: same-origin` 与严格 CSP（`default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' <redirectUri>`），展示当前网关主机、访问范围及续期/撤销规则；用户在网关授权页输入专用 SK，无效或停用 SK 返回 401 重试态，密钥仅提交至当前网关。
 
-访问令牌有效期为一小时，到期需重新授权。它绑定签发时的网关 origin，只能作为 Bearer 用于该网关的 `/~mcp` 入口。
-网关逐请求读取原 SK 的当前身份与权限，继续执行 HTBP 节点权限检查。原 SK 变更、到期或撤销在下次请求或订阅权限复核时生效。
+访问令牌有效期 1 小时（3600s），绑定签发时的 `issuer` 与 `<issuer>/~mcp`，只能作为 Bearer 用于该网关的 `/~mcp` 入口；刷新令牌采用 90 天闲置滑动窗口（7,776,000s），按 `mcp-inbound:refresh:<sha256>` 仅存哈希（与 code/access token 一样不落盘明文，且互不可混用），每次刷新经单次 CAS 原子吊销旧令牌并签发新对（`alwaysIssueNewRefreshToken: true`）。`grant_type=refresh_token` 校验 `client_id`、`scope`（缺省或仅为 `mcp`）及可选 `resource`（若提供须等于 `<issuer>/~mcp`，省略时仍沿用存储 grant 绑定的 `issuer` 与 `/~mcp`）。
+
+网关在访问令牌鉴权、授权码兑换与刷新令牌交换时均实时复核原 SK（`activeKey`），继续执行 HTBP 节点权限检查；原 SK 权限变更、到期、禁用或删除在下次请求、订阅复核或刷新时立即生效。
 
 ## 事件主题通知
 
@@ -131,8 +134,7 @@ gateway 明确判断 `not_dispatched` 时入队；设备业务错误属于 compl
 2. app/server 集成：`~help`、单工具披露、完整命令路径与裸 arguments 调用、缓存命中。
 3. consumer E2E：用真实 MCP client 连接 `/~mcp`，验证 modern/legacy、固定入口，以及 help 返回路径直接
    进入 tb_call 的闭环；窄 SK 仍看到固定入口，但发现隐藏越权目标、已知越权路径调用被拒。
-4. 入站 OAuth 集成测试替换 ChatGPT 的 CIMD 响应，经正式 `managedServer` 入口验证发现、授权、单次兑换、MCP 权限、HTBP 拒绝令牌与原 SK 撤销。
-   授权验收检查外层 `secureHeaders` 应用后授权页仍返回 `Referrer-Policy: same-origin`，并验证表单提交的 `Origin` 必须匹配 `canonicalOrigin`。
+4. 入站 OAuth 测试分两层：`mcpOAuthModel.test.ts` 覆盖哈希落盘、单次 CAS 刷新轮换、90 天滑动过期、issuer 隔离、实时 `activeKey` 复核及授权页严格 CSP/转义；`mcpOAuth.integration.test.ts` 仅替换 ChatGPT CIMD 响应，经正式 `managedServer` 入口验证发现、授权、`Origin`/`Referrer-Policy: same-origin`（含外层 `secureHeaders`）、单次兑换、并发与无 `resource` 刷新、令牌互斥、MCP 权限、HTBP 拒绝令牌与原 SK 撤销。
 5. 真实上游仅在明确提供 URL/凭据时运行 `pnpm verify:mcp`。
 
 多入口共用 handler 不保证输入契约等价：Zod 默认值或 transform 可能使生成的 JSON Schema 描述输出，

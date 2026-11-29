@@ -228,7 +228,7 @@ The skill verifies the target, searches or browses progressively, reads the tool
 2. In ChatGPT, open **Customize → Plugins**, add `https://bridge.example.com/~mcp`, and choose OAuth or no authentication. Use automatic discovery and Client ID Metadata Document (CIMD) registration. The default scope is `mcp`.
 3. Connect and enter a dedicated Tool Bridge secret key (SK) on your gateway's consent page. In ChatGPT, ask “List my accessible Tool Bridge nodes” to check the connection.
 
-The access token lasts one hour. Reconnect after expiry. Changes to the source key's permissions and revocation take effect on the next request.
+Access tokens last one hour and renew automatically via rotating refresh tokens (90-day sliding inactivity window), keeping active connections alive long-term. Changes to the source key's permissions, expiry, or revocation take effect immediately on the next request or refresh.
 
 ## What you can use today
 
