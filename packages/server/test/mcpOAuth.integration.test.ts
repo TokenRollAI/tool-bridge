@@ -80,6 +80,7 @@ describe('ChatGPT links its MCP session using a scoped gateway key', () => {
     const metadata = await (await wire('/.well-known/oauth-authorization-server')).json()
     expect(metadata).toMatchObject({
       issuer, client_id_metadata_document_supported: true,
+      grant_types_supported: ['authorization_code', 'refresh_token'],
       authorization_response_iss_parameter_supported: true, code_challenge_methods_supported: ['S256'],
     })
     const verifier = randomBytes(48).toString('base64url')
@@ -103,6 +104,7 @@ describe('ChatGPT links its MCP session using a scoped gateway key', () => {
     expect(page.headers.get('referrer-policy')).toBe('same-origin')
     const html = await page.text()
     expect(html).toMatch(/type="password"/)
+    expect(html).toContain('bridge.example')
     expect(html).not.toContain('ui_locales')
     const denied = await wire(url, {
       method: 'POST', headers: { origin: issuer }, body: new URLSearchParams({ sk: '', decision: 'deny' }),
@@ -114,6 +116,9 @@ describe('ChatGPT links its MCP session using a scoped gateway key', () => {
       method: 'POST', headers: { origin }, body: new URLSearchParams({ sk }),
     })
     expect((await consent('https://another.example', secret)).status).toBe(403)
+    const invalidConsent = await consent(issuer, 'tbk_invalid_secret')
+    expect(invalidConsent.status).toBe(401)
+    expect(await invalidConsent.text()).toContain('role="alert"')
     const granted = await consent(issuer, secret)
     expect([302, 303]).toContain(granted.status)
     const callback = new URL(granted.headers.get('location')!)
@@ -134,13 +139,50 @@ describe('ChatGPT links its MCP session using a scoped gateway key', () => {
     const grant = await attempts.find(r => r.ok)!.json()
     expect(grant.access_token).toBeTruthy()
     expect(grant.access_token).not.toBe(secret)
-    expect(grant.refresh_token).toBeUndefined()
-    const authorization = 'Bearer ' + grant.access_token
-    const rpc = (method: string, params: object) => wire(resource, {
+    expect(grant.refresh_token).toBeTruthy()
+    expect(grant.refresh_token).not.toBe(grant.access_token)
+    expect(grant.refresh_token).not.toBe(secret)
+
+    // Refresh token cannot be used as Bearer access token, and access token cannot refresh
+    const rpcWith = (token: string, method: string, params: object) => wire(resource, {
       method: 'POST',
-      headers: { authorization, 'content-type': 'application/json', 'accept': 'application/json, text/event-stream' },
+      headers: { 'authorization': 'Bearer ' + token, 'content-type': 'application/json', 'accept': 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     })
+    expect((await rpcWith(grant.refresh_token, 'tools/list', {})).status).toBe(401)
+
+    const refreshGrant = (body: Record<string, string>) => wire(metadata.token_endpoint, {
+      method: 'POST',
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, ...body }),
+    })
+    expect((await refreshGrant({ refresh_token: grant.access_token })).status).toBe(400)
+    expect((await refreshGrant({ refresh_token: grant.refresh_token, resource: issuer + '/other' })).status).toBe(400)
+    expect((await refreshGrant({ refresh_token: grant.refresh_token, scope: 'admin' })).status).toBe(400)
+    expect((await refreshGrant({ refresh_token: grant.refresh_token, code: 'unexpected' })).status).toBe(400)
+
+    // Concurrent refresh with resource succeeds once and rotates the refresh token
+    const refreshAttempts = await Promise.all([
+      refreshGrant({ refresh_token: grant.refresh_token, resource }),
+      refreshGrant({ refresh_token: grant.refresh_token, resource }),
+    ])
+    expect(refreshAttempts.map(r => r.status).sort()).toEqual([200, 400])
+    const refreshed = await refreshAttempts.find(r => r.ok)!.json()
+    expect(refreshed.access_token).toBeTruthy()
+    expect(refreshed.access_token).not.toBe(grant.access_token)
+    expect(refreshed.refresh_token).toBeTruthy()
+    expect(refreshed.refresh_token).not.toBe(grant.refresh_token)
+    expect((await refreshGrant({ refresh_token: grant.refresh_token, resource })).status).toBe(400)
+
+    // Refresh without resource parameter also works (stored grant stays bound to /~mcp)
+    const refreshedNoResource = await refreshGrant({ refresh_token: refreshed.refresh_token })
+    expect(refreshedNoResource.status).toBe(200)
+    const latest = await refreshedNoResource.json()
+    expect(latest.access_token).toBeTruthy()
+    expect(latest.refresh_token).toBeTruthy()
+    expect(latest.refresh_token).not.toBe(refreshed.refresh_token)
+
+    const authorization = 'Bearer ' + latest.access_token
+    const rpc = (method: string, params: object) => rpcWith(latest.access_token, method, params)
     expect((await (await rpc('initialize', {
       protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oauth-smoke', version: '1' },
     })).json()).result.serverInfo.name).toBe('tool-bridge')
@@ -157,5 +199,6 @@ describe('ChatGPT links its MCP session using a scoped gateway key', () => {
     expect((await wire('/system/status/~help', { headers: { authorization } })).status).toBe(401)
     expect((await manageKey('delete', { id: key.id })).status).toBe(200)
     expect((await rpc('tools/list', {})).status).toBe(401)
+    expect((await refreshGrant({ refresh_token: latest.refresh_token, resource })).status).toBe(400)
   })
 })

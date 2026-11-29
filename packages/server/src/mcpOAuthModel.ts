@@ -15,7 +15,8 @@ import { z } from 'zod'
 export const MCP_OAUTH_CLIENT_ID = 'https://chatgpt.com/oauth/client.json'
 export const MCP_OAUTH_REDIRECT_URI = 'https://chatgpt.com/connector_platform_oauth_redirect'
 export const MCP_OAUTH_SCOPE = 'mcp'
-const ACCESS_TOKEN_LIFETIME = 3600
+export const MCP_OAUTH_ACCESS_TOKEN_LIFETIME = 3600
+export const MCP_OAUTH_REFRESH_TOKEN_LIFETIME = 90 * 24 * 3600
 const RECORD_PREFIX = 'mcp-inbound:'
 
 const grantRecord = z.object({
@@ -38,8 +39,9 @@ function mcpClient(): OAuth2Server.Client {
   return {
     id: MCP_OAUTH_CLIENT_ID,
     redirectUris: [MCP_OAUTH_REDIRECT_URI],
-    grants: ['authorization_code'],
-    accessTokenLifetime: ACCESS_TOKEN_LIFETIME,
+    grants: ['authorization_code', 'refresh_token'],
+    accessTokenLifetime: MCP_OAUTH_ACCESS_TOKEN_LIFETIME,
+    refreshTokenLifetime: MCP_OAUTH_REFRESH_TOKEN_LIFETIME,
   }
 }
 
@@ -51,7 +53,7 @@ function mcpResource(issuer: string): string {
   return `${issuer}/~mcp`
 }
 
-async function recordKey(kind: 'code' | 'token', issuer: string, value: string): Promise<string> {
+async function recordKey(kind: 'code' | 'token' | 'refresh', issuer: string, value: string): Promise<string> {
   const hash = await sha256Hex(JSON.stringify([issuer, value]))
   return `${RECORD_PREFIX}${kind}:${hash}`
 }
@@ -81,14 +83,23 @@ async function activeKey(state: StateStore, keyId: string, now: string): Promise
   return key?.id === keyId && key.hash === hash && isKeyActive(key, now) ? key : null
 }
 
-async function readAccessToken(state: StateStore, issuer: string, token: string, now: string) {
-  const parsed = grantRecord.safeParse(await state.get(await recordKey('token', issuer, token)))
+async function readGrant(
+  state: StateStore,
+  kind: 'token' | 'refresh',
+  issuer: string,
+  value: string,
+  now: string,
+) {
+  const parsed = grantRecord.safeParse(await state.get(await recordKey(kind, issuer, value)))
   if (!parsed.success || !isCurrentGrant(parsed.data, issuer, now)) return null
   const key = await activeKey(state, parsed.data.keyId, now)
   return key && { record: parsed.data, key }
 }
 
-export function createMcpOAuthModel(state: StateStore, issuer: string): OAuth2Server.AuthorizationCodeModel {
+export function createMcpOAuthModel(
+  state: StateStore,
+  issuer: string,
+): OAuth2Server.AuthorizationCodeModel & OAuth2Server.RefreshTokenModel {
   if (!state.compareAndSwap) {
     throw new TBError('unavailable', 'MCP OAuth requires StateStore.compareAndSwap')
   }
@@ -154,21 +165,40 @@ export function createMcpOAuthModel(state: StateStore, issuer: string): OAuth2Se
     async saveToken(token, client, user) {
       const now = new Date()
       const keyId: unknown = user.id
-      const { accessToken, accessTokenExpiresAt } = token
-      if (client.id !== MCP_OAUTH_CLIENT_ID || !isMcpScope(token.scope) || !accessToken || !accessTokenExpiresAt
-        || !(accessTokenExpiresAt > now) || typeof keyId !== 'string'
-        || !await activeKey(state, keyId, now.toISOString())) return null
+      const { accessToken, accessTokenExpiresAt, refreshToken, refreshTokenExpiresAt } = token
+      if (client.id !== MCP_OAUTH_CLIENT_ID || !isMcpScope(token.scope)
+        || !accessToken || !accessTokenExpiresAt || !(accessTokenExpiresAt > now)
+        || !refreshToken || !refreshTokenExpiresAt || !(refreshTokenExpiresAt > now)
+        || typeof keyId !== 'string' || !await activeKey(state, keyId, now.toISOString())) return null
 
-      const record = newGrant(issuer, keyId, accessTokenExpiresAt)
-      const key = await recordKey('token', issuer, accessToken)
-      if (!await cas(key, null, record)) return null
+      const accessKey = await recordKey('token', issuer, accessToken)
+      const refreshKey = await recordKey('refresh', issuer, refreshToken)
+      if (!await cas(accessKey, null, newGrant(issuer, keyId, accessTokenExpiresAt))) return null
+      let savedRefresh = false
+      try {
+        savedRefresh = await cas(refreshKey, null, newGrant(issuer, keyId, refreshTokenExpiresAt))
+      } catch (err) {
+        await cas(accessKey, 0, null).catch(() => false)
+        throw err
+      }
+      if (!savedRefresh) {
+        await cas(accessKey, 0, null).catch(() => false)
+        return null
+      }
 
-      // Project only the access token. The library also generates refresh data for this grant.
-      return { accessToken, accessTokenExpiresAt, client: mcpClient(), scope: [MCP_OAUTH_SCOPE], user: { id: keyId } }
+      return {
+        accessToken,
+        accessTokenExpiresAt,
+        refreshToken,
+        refreshTokenExpiresAt,
+        client: mcpClient(),
+        scope: [MCP_OAUTH_SCOPE],
+        user: { id: keyId },
+      }
     },
 
     async getAccessToken(accessToken) {
-      const hit = await readAccessToken(state, issuer, accessToken, new Date().toISOString())
+      const hit = await readGrant(state, 'token', issuer, accessToken, new Date().toISOString())
       if (!hit) return null
       return {
         accessToken,
@@ -177,6 +207,24 @@ export function createMcpOAuthModel(state: StateStore, issuer: string): OAuth2Se
         scope: [hit.record.scope],
         user: { id: hit.key.id },
       }
+    },
+
+    async getRefreshToken(refreshToken) {
+      const hit = await readGrant(state, 'refresh', issuer, refreshToken, new Date().toISOString())
+      if (!hit) return null
+      return {
+        refreshToken,
+        refreshTokenExpiresAt: new Date(hit.record.expiresAt),
+        client: mcpClient(),
+        scope: [hit.record.scope],
+        user: { id: hit.key.id },
+      }
+    },
+
+    async revokeToken(token) {
+      if (!(token.refreshTokenExpiresAt && token.refreshTokenExpiresAt.getTime() > Date.now())) return false
+      const key = await recordKey('refresh', issuer, token.refreshToken)
+      return cas(key, 0, null)
     },
 
     async verifyScope(token, scope) {
@@ -193,7 +241,7 @@ export async function identifyMcpToken(
 ): Promise<CallContext | null> {
   const token = bearer?.trim().match(/^Bearer +([^\s]+)$/i)?.[1]
   if (!token) return null
-  const hit = await readAccessToken(state, issuer, token, now)
+  const hit = await readGrant(state, 'token', issuer, token, now)
   if (!hit) return null
   const { key } = hit
   return {
