@@ -1,4 +1,5 @@
 import { ArrowRight, Cpu, LogOut, Moon, Plus, RefreshCw, Search, Star, Sun, Terminal } from 'lucide-react'
+import { Kbd, Spinner } from '@tokenroll/juice/primitives'
 import { useLocation, useNavigate } from 'react-router'
 import { useEffect, useState } from 'react'
 import { useTheme } from 'next-themes'
@@ -10,6 +11,7 @@ import { useSession } from '@/lib/session-context'
 import { useDebounced } from '@/lib/useDebounced'
 import { useFavorites } from '@/lib/useFavorites'
 import { toolHref } from '@/lib/toolNavigation'
+import { Badge } from '@/components/ui/badge'
 import { PresenceBadge } from './PresenceBadge'
 import { KIND_ICON } from './kind-icon'
 
@@ -69,31 +71,37 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
         <CommandEmpty>没有匹配的入口</CommandEmpty>
         {draft.trim() && (
           <CommandGroup heading="工具命令">
-            {waiting && <p aria-live="polite" className="px-3 py-2 text-xs text-muted-foreground">正在搜索工具…</p>}
+            {waiting && (
+              <p aria-live="polite" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+                <Spinner size="xs" />
+                正在搜索工具…
+              </p>
+            )}
             {search.isError && <p className="px-3 py-2 text-sm text-destructive" role="status">命令搜索暂不可用，可重试或浏览工具。</p>}
             {search.data?.pages.some(page => page.partial) && <p className="px-3 py-2 text-xs text-warn" role="status">部分来源未完成，结果可能不完整。</p>}
             {tools.map(({ path, source, tool }) => (
               <CommandItem key={`${source?.path ?? ''}:${path}:${tool.name}`} onSelect={() => go(toolHref(path, tool.name), `/search?q=${encodeURIComponent(draft.trim())}`)} value={`tool:${path}:${tool.name}`}>
-                <Terminal />
+                <Terminal className="text-muted-foreground" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm">{tool.name}</p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  <p className="truncate font-mono text-[13px] font-medium">{tool.name}</p>
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
                     {path || '/'}
-                    {' '}
-                    ·
-                    {' '}
+                    {' · '}
                     {source?.path || '本实例'}
                   </p>
-                  <p className="truncate text-xs text-muted-foreground">{tool.description}</p>
+                  {tool.description && <p className="truncate text-xs text-muted-foreground">{tool.description}</p>}
                 </div>
-                <span className="text-xs text-muted-foreground">{tool.confirm ? '需要确认' : tool.effect === 'read' ? '读取' : '命令'}</span>
-                <ArrowRight className="size-4" />
+                <Badge variant={tool.confirm ? 'warn' : tool.effect === 'read' ? 'secondary' : 'outline'}>
+                  {tool.confirm ? '需要确认' : tool.effect === 'read' ? '读取' : '命令'}
+                </Badge>
+                <ArrowRight className="size-3.5 text-muted-foreground" />
               </CommandItem>
             ))}
             {!waiting && !search.isError && tools.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">没有匹配的可见命令</p>}
             <CommandItem onSelect={() => go(`/search?q=${encodeURIComponent(draft.trim())}`)} value="all-results">
               <Search />
               <span>查看全部搜索结果与范围筛选</span>
+              <ArrowRight className="ml-auto size-3.5 text-muted-foreground" />
             </CommandItem>
           </CommandGroup>
         )}
@@ -101,9 +109,9 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
           <CommandGroup heading="收藏工具 · 本机 / 当前连接">
             {favorites.slice(0, 6).map(item => (
               <CommandItem key={`${item.path}:${item.tool}`} onSelect={() => go(toolHref(item.path, item.tool))} value={`favorite:${item.path}:${item.tool}`}>
-                <Star />
-                <span>{item.tool}</span>
-                <span className="ml-auto truncate text-xs text-muted-foreground">{item.path || '/'}</span>
+                <Star className="fill-signal/25 text-signal" />
+                <span className="font-mono text-[13px]">{item.tool}</span>
+                <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">{item.path || '/'}</span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -121,6 +129,7 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
               >
                 <Icon />
                 <span>{label}</span>
+                <span aria-hidden="true" className="ml-auto rounded-[6px] border border-border/80 bg-[var(--juice-w4)] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">操作</span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -136,7 +145,7 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
                     <Icon />
                     <div className="min-w-0 flex-1">
                       <p className="truncate">{node.description || node.path.split('/').at(-1)}</p>
-                      <p className="truncate text-xs text-muted-foreground">{node.path}</p>
+                      <p className="truncate font-mono text-[11px] text-muted-foreground">{node.path}</p>
                     </div>
                     {node.presence && <PresenceBadge state={node.presence.state} />}
                   </CommandItem>
@@ -154,6 +163,7 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
                 <CommandItem key={to} onSelect={() => go(to)} value={`page:${to}`}>
                   <Icon />
                   <span>{label}</span>
+                  <span aria-hidden="true" className="ml-auto rounded-[6px] border border-border/80 bg-[var(--juice-w4)] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">前往</span>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -166,9 +176,21 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
           </CommandItem>
         )}
       </CommandList>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
-        <span>↑ ↓ 选择 · Enter 打开</span>
-        <span>Esc 关闭</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-[var(--juice-w4)] px-4 py-2.5 text-xs text-muted-foreground">
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5">
+            <Kbd>↑↓</Kbd>
+            <span>选择</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Kbd>↵</Kbd>
+            <span>打开</span>
+          </span>
+        </div>
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>Esc</Kbd>
+          <span>关闭</span>
+        </span>
       </div>
     </CommandDialog>
   )

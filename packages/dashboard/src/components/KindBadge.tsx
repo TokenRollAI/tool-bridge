@@ -6,7 +6,7 @@ export function KindBadge({ kind, className }: { className?: string, kind: NodeK
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center rounded-sm bg-secondary px-1.5 text-muted-foreground py-0 font-mono text-[10px] leading-4 tracking-wide',
+        'inline-flex shrink-0 items-center rounded-[6px] bg-[var(--juice-w6)] px-1.5 py-0.5 font-mono text-[10px] leading-none font-medium tracking-wide text-muted-foreground',
         className,
       )}
     >

@@ -54,37 +54,37 @@ export function CliHint({
   ].join(' \\\n  ')
 
   return (
-    <div className="mt-2 min-w-0 max-w-full rounded-md bg-tone-subtle px-3 py-2">
+    <div className="tb-well mt-2 min-w-0 max-w-full rounded-[12px] px-3.5 py-2.5">
       <button
         aria-expanded={open}
         className={cn(
-          'inline-flex w-full items-center gap-1.5 text-left font-mono text-[11px] text-muted-foreground',
-          'hover:text-foreground',
+          'inline-flex w-full touch-manipulation items-center gap-2 text-left font-mono text-[11px] font-medium text-muted-foreground transition-colors',
+          'hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         )}
         onClick={() => setOpen(v => !v)}
         type="button"
       >
-        <SquareTerminal className="size-3" />
-        等价 CLI / curl
-        <span className="ml-auto font-sans text-[10px]">{open ? '收起' : '展开'}</span>
+        <SquareTerminal className="size-3.5" />
+        <span>等价 CLI / curl</span>
+        <span className="ml-auto font-sans text-[11px]">{open ? '收起' : '展开'}</span>
       </button>
       {open && (
-        <div className="mt-2 grid min-w-0 gap-1.5">
+        <div className="mt-2.5 grid min-w-0 gap-2">
           {[
             { label: 'tb', cmd: tb },
             { label: 'curl', cmd: curl },
           ].map(({ label, cmd }) => (
             <div
-              className="grid min-w-0 max-w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1 border-t sm:gap-1.5"
+              className="grid min-w-0 max-w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1.5 rounded-[8px] border border-border/70 bg-card sm:gap-2"
               key={label}
             >
-              <span className="shrink-0 border-r px-2 py-1.5 font-mono text-[10px] text-foreground/80">
+              <span className="shrink-0 border-r border-border/70 px-2.5 py-2 font-mono text-[10px] font-medium text-muted-foreground">
                 {label}
               </span>
-              <pre className="min-w-0 max-w-full self-center overflow-x-auto px-1 py-1.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+              <pre className="min-w-0 max-w-full self-center overflow-x-auto px-1 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground">
                 {cmd}
               </pre>
-              <CopyButton className="m-1 shrink-0" value={cmd} />
+              <CopyButton className="m-1.5 shrink-0" value={cmd} />
             </div>
           ))}
         </div>

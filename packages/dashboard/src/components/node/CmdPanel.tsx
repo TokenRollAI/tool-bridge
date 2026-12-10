@@ -1,6 +1,7 @@
 import type { RJSFSchema } from '@rjsf/utils'
-import { Braces, ChevronRight, ClipboardList, Loader2, Play, TriangleAlert } from 'lucide-react'
+import { Braces, ChevronRight, ClipboardList, Play, TriangleAlert } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
+import { Spinner } from '@tokenroll/juice/primitives'
 import type { HelpCmd } from '@/lib/types'
 import type { ApiError } from '@/lib/api'
 import {
@@ -29,6 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { isPathSegmentSafe } from '@/lib/path'
+import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -61,25 +63,24 @@ function CmdDoc({ h, standalone = false }: { h: string, standalone?: boolean }) 
       {parsed.lead && (
         <span>
           {parsed.lead}
-          {' '}
-          ·
+          {' ·'}
         </span>
       )}
       <span className="text-[11px]">允许命令</span>
       {parsed.allow === 'all' && (
-        <span className="inline-flex items-center rounded-sm border border-warn/40 px-1.5 font-mono text-[10px] leading-4 text-warn">
+        <Badge className="font-mono text-[10px]" variant="warn">
           *(全部放行)
-        </span>
+        </Badge>
       )}
       {parsed.allow === 'none' && (
-        <span className="inline-flex items-center rounded-sm border px-1.5 font-mono text-[10px] leading-4 text-muted-foreground">
+        <Badge className="font-mono text-[10px]" variant="outline">
           无(默认拒绝)
-        </span>
+        </Badge>
       )}
       {Array.isArray(parsed.allow)
         && parsed.allow.map(cmd => (
           <code
-            className="inline-flex items-center rounded-sm border border-emerald-400/30 bg-emerald-400/5 px-1.5 font-mono text-[10px] leading-4 text-emerald-400/90"
+            className="inline-flex items-center rounded-[6px] bg-ok-soft px-1.5 py-0.5 font-mono text-[10px] leading-none text-ok"
             key={cmd}
           >
             {cmd}
@@ -212,12 +213,12 @@ export function CmdPanel({
   const footer = (
     <div
       className={cn(
-        'mt-4 flex flex-wrap items-center gap-2 border-t pt-3',
+        'mt-4 flex flex-wrap items-center gap-2 border-t border-border/70 pt-3',
         dialog && 'mt-5 pt-4',
-        page && 'pb-2',
+        page && 'pb-1',
       )}
     >
-      <label className="text-xs text-muted-foreground sm:ml-2" htmlFor={acceptId}>
+      <label className="text-xs text-muted-foreground" htmlFor={acceptId}>
         结果格式
       </label>
       <Select onValueChange={v => setAccept(v as 'markdown' | 'json')} value={accept}>
@@ -237,7 +238,7 @@ export function CmdPanel({
         <>
           {deliveryCapability === 'both'
             ? (
-                <fieldset className="flex flex-wrap gap-1 rounded-md bg-secondary p-1">
+                <fieldset className="flex flex-wrap gap-1 rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)]">
                   <legend className="sr-only">执行方式</legend>
                   {(['realtime', 'mailbox', 'fallback'] as const).map(policy => (
                     <label className="relative cursor-pointer" key={policy}>
@@ -252,12 +253,12 @@ export function CmdPanel({
                         type="radio"
                         value={policy}
                       />
-                      <span className="inline-flex min-h-8 items-center rounded-sm px-2 font-mono text-xs text-muted-foreground peer-checked:bg-accent peer-checked:font-semibold peer-checked:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring pointer-coarse:min-h-12">{policy}</span>
+                      <span className="inline-flex min-h-7 items-center rounded-[7px] px-2.5 font-mono text-xs text-muted-foreground transition-[background-color,color,box-shadow] peer-checked:bg-card peer-checked:font-semibold peer-checked:text-foreground peer-checked:shadow-[var(--juice-shadow-pill)] peer-focus-visible:ring-2 peer-focus-visible:ring-ring pointer-coarse:min-h-11">{policy}</span>
                     </label>
                   ))}
                 </fieldset>
               )
-            : <span className="text-xs text-muted-foreground">执行方式 · mailbox</span>}
+            : <Badge variant="outline">执行方式 · mailbox</Badge>}
           {delivery !== 'realtime' && (
             <>
               <Input
@@ -313,11 +314,12 @@ export function CmdPanel({
       {deliveryError && <p className="basis-full text-xs text-destructive" id={`${acceptId}-ttl-error`} role="alert">{deliveryError}</p>}
       <Button
         disabled={invoke.isPending}
+        loading={invoke.isPending}
         onClick={mode === 'json' ? submitRaw : undefined}
         size="sm"
         type={mode === 'form' ? 'submit' : 'button'}
       >
-        {invoke.isPending ? <Loader2 className="animate-spin" /> : <Play />}
+        {!invoke.isPending && <Play />}
         调用
       </Button>
     </div>
@@ -329,7 +331,7 @@ export function CmdPanel({
         className={cn(
           dialog
             ? 'flex min-h-0 flex-1 flex-col'
-            : 'rounded-md border bg-card/60',
+            : 'tb-slab overflow-hidden rounded-[14px]',
         )}
         id={`cmd-${cmd.name}`}
       >
@@ -339,22 +341,20 @@ export function CmdPanel({
             ? (
                 <div className={cn('flex min-w-0 flex-col gap-2', page && 'mb-5')}>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    {!page && <span className="font-mono text-lg text-foreground sm:text-xl">{cmd.name}</span>}
-                    <span
-                      className="inline-flex items-center rounded-md border bg-muted/35 px-2 text-xs leading-5 text-muted-foreground"
-                    >
+                    {!page && <span className="font-mono text-lg font-semibold text-foreground sm:text-xl">{cmd.name}</span>}
+                    <Badge variant="outline">
                       {{ read: '读取', write: '写入', call: '执行', register: '注册', admin: '管理' }[cmd.scope]}
-                    </span>
+                    </Badge>
                     {cmd.effect && cmd.effect !== cmd.scope && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-warn/40 bg-warn/5 px-2 text-xs leading-5 text-warn">
+                      <Badge variant={cmd.effect === 'destructive' ? 'warn' : 'secondary'}>
                         {cmd.effect === 'destructive' && <TriangleAlert className="size-2.5" />}
                         {{ read: '读取操作', write: '写入操作', destructive: '破坏性操作' }[cmd.effect] ?? cmd.effect}
-                      </span>
+                      </Badge>
                     )}
                     {cmd.confirm && (
-                      <span className="inline-flex items-center rounded-md border border-destructive/40 bg-destructive/5 px-2 text-xs leading-5 text-destructive">
+                      <Badge variant="destructive">
                         需要确认
-                      </span>
+                      </Badge>
                     )}
                   </div>
                   {cmd.h && <CmdDoc h={cmd.h} standalone={dialog} />}
@@ -364,35 +364,33 @@ export function CmdPanel({
                 <CollapsibleTrigger asChild>
                   <button
                     className={cn(
-                      'flex w-full cursor-pointer flex-wrap items-center gap-2 px-3 py-2.5 text-left sm:px-4',
-                      'hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset',
-                      effectiveOpen && 'border-b',
+                      'flex w-full cursor-pointer flex-wrap items-center gap-2 px-3.5 py-2.5 text-left transition-colors sm:px-4',
+                      'hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset focus-visible:outline-none',
+                      effectiveOpen && 'border-b border-border/70',
                     )}
                     type="button"
                   >
                     <ChevronRight
                       aria-hidden="true"
                       className={cn(
-                        'size-3.5 shrink-0 text-muted-foreground/60 transition-transform',
+                        'size-3.5 shrink-0 text-muted-foreground transition-transform',
                         effectiveOpen && 'rotate-90',
                       )}
                     />
-                    <span className="font-mono text-sm text-foreground">{cmd.name}</span>
-                    <span
-                      className="inline-flex items-center rounded-md border bg-muted/35 px-2 text-xs leading-5 text-muted-foreground"
-                    >
+                    <span className="font-mono text-sm font-medium text-foreground">{cmd.name}</span>
+                    <Badge variant="outline">
                       {{ read: '读取', write: '写入', call: '执行', register: '注册', admin: '管理' }[cmd.scope]}
-                    </span>
+                    </Badge>
                     {cmd.effect && cmd.effect !== cmd.scope && (
-                      <span className="inline-flex items-center gap-1 rounded-sm border border-warn/40 px-1.5 font-mono text-[10px] leading-4 text-warn">
+                      <Badge variant={cmd.effect === 'destructive' ? 'warn' : 'secondary'}>
                         {cmd.effect === 'destructive' && <TriangleAlert className="size-2.5" />}
                         {{ read: '读取操作', write: '写入操作', destructive: '破坏性操作' }[cmd.effect] ?? cmd.effect}
-                      </span>
+                      </Badge>
                     )}
                     {cmd.confirm && (
-                      <span className="inline-flex items-center rounded-sm border border-destructive/40 px-1.5 font-mono text-[10px] leading-4 text-destructive">
+                      <Badge variant="destructive">
                         需要确认
-                      </span>
+                      </Badge>
                     )}
                     {cmd.h && <CmdDoc h={cmd.h} standalone={dialog} />}
                   </button>
@@ -401,20 +399,20 @@ export function CmdPanel({
         </header>
 
         <CollapsibleContent className={cn(dialog && !page && 'min-h-0 flex-1 overflow-y-auto')}>
-          <div className={cn('min-w-0', page && 'grid items-start gap-6 lg:gap-x-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')}>
-            <div className={cn('min-w-0 px-3 py-3 sm:px-4', dialog && 'px-1 py-4', page && 'px-0 sm:px-0')}>
-              {page && <h2 className="mb-5 text-base font-semibold">输入参数</h2>}
+          <div className={cn('min-w-0', page && 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')}>
+            <div className={cn('min-w-0 px-3.5 py-3.5 sm:px-4', dialog && 'px-1 py-4', page && 'tb-slab rounded-[16px] p-5 sm:p-6')}>
+              {page && <h2 className="mb-4 text-sm font-semibold tracking-tight">输入参数</h2>}
               {lazyNeeded && toolHelp.isPending
                 ? (
-                    <div className="grid gap-2">
-                      <Skeleton className="h-8 w-full" />
-                      <Skeleton className="h-8 w-2/3" />
+                    <div className="grid gap-2.5">
+                      <Skeleton className="h-9 w-full" />
+                      <Skeleton className="h-9 w-2/3" />
                     </div>
                   )
                 : lazyNeeded && toolHelp.isError
                   ? (
-                      <div className="rounded-lg border border-destructive/25 p-4 text-sm" role="alert">
-                        <p>无法加载此命令的参数说明，请重试后再调用。</p>
+                      <div className="rounded-[12px] border border-destructive/30 bg-destructive-soft p-4 text-sm" role="alert">
+                        <p className="text-foreground">无法加载此命令的参数说明，请重试后再调用。</p>
                         <Button className="mt-3" onClick={() => void toolHelp.refetch()} size="sm" variant="outline">重新加载参数</Button>
                       </div>
                     )
@@ -422,7 +420,7 @@ export function CmdPanel({
                     ? (
                         <Suspense
                           fallback={(
-                            <div aria-label="正在加载表单引擎" className="grid gap-2" role="status">
+                            <div aria-label="正在加载表单引擎" className="grid gap-2.5" role="status">
                               <Skeleton className="h-9 w-full" />
                               <Skeleton className="h-9 w-5/6" />
                               <Skeleton className="h-8 w-32" />
@@ -445,36 +443,35 @@ export function CmdPanel({
                             aria-label="arguments JSON"
                             className={cn(
                               'font-mono text-xs',
-                              dialog && 'min-h-56 rounded-xl bg-background/55',
+                              dialog && 'min-h-56',
                             )}
                             onChange={e => setRawArgs(e.target.value)}
                             rows={dialog ? 10 : 5}
                             spellCheck={false}
                             value={rawArgs}
                           />
-                          {rawErr && <p className="mt-1 text-xs text-destructive">{rawErr}</p>}
+                          {rawErr && <p className="mt-1.5 text-xs text-destructive">{rawErr}</p>}
                           {footer}
                         </div>
                       )}
-
             </div>
-            <div aria-label="调用结果" className={cn('min-w-0', page && 'border-t pt-4 lg:border-t-0')}>
-              {page && <h2 className="mb-5 text-base font-semibold">执行结果</h2>}
+            <div aria-label="调用结果" className={cn('min-w-0', page && 'tb-slab rounded-[16px] p-5 sm:p-6')}>
+              {page && <h2 className="mb-4 text-sm font-semibold tracking-tight">执行结果</h2>}
               {invoke.isPending && (
                 <p className="mb-4 flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                  <Loader2 className="size-4 animate-spin" />
+                  <Spinner size="xs" />
                   正在执行，请稍候…
                 </p>
               )}
               <ResultView
-                className={page ? '' : 'mt-5 px-3 sm:px-4'}
+                className={page ? '' : 'mt-4 px-3.5 pb-3.5 sm:px-4'}
                 error={(invoke.error as ApiError | null) ?? null}
                 result={invoke.data}
               />
               {!invoke.data && !invoke.error && !invoke.isPending && dialog && (
-                <div className="mt-5 grid min-h-32 place-items-center px-5 py-8 text-center">
+                <div className="tb-well grid min-h-36 place-items-center px-5 py-8 text-center">
                   <div>
-                    <p className="text-sm font-medium text-foreground/80">等待调用结果</p>
+                    <p className="text-sm font-medium text-foreground">等待调用结果</p>
                     <p className="mt-1.5 max-w-sm text-xs leading-5 text-muted-foreground">
                       填写参数并执行后，响应、耗时以及复制和下载操作会显示在这里。
                     </p>
@@ -512,9 +509,9 @@ export function CmdPanel({
                     {' '}
                     <code className="font-mono">confirm</code>
                     {cmd.effect ? `(effect: ${cmd.effect})` : ''}
-                    ,执行前需二次确认。
+                    ，执行前需二次确认。
                   </p>
-                  <pre className="mt-2 max-h-40 max-w-full overflow-auto rounded-sm border bg-background px-2 py-1.5 text-left font-mono text-xs whitespace-pre-wrap break-words">
+                  <pre className="tb-well mt-2.5 max-h-40 max-w-full overflow-auto px-3 py-2 text-left font-mono text-xs whitespace-pre-wrap break-words">
                     {JSON.stringify(pendingArgs, null, 2)}
                   </pre>
                 </div>

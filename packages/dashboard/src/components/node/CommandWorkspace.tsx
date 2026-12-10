@@ -7,6 +7,8 @@ import { useProcessSessionCommands } from '@/lib/useProcessSessionCommands'
 import { safeToolReturnPath, toolHref } from '@/lib/toolNavigation'
 import { CmdPanel } from '@/components/node/CmdPanel'
 import { sessionCommands } from '@/lib/deviceSession'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { DeviceSessionPanel } from './DeviceSessionPanel'
 
@@ -48,31 +50,27 @@ export function CommandWorkspace({
   return (
     <section
       aria-label="命令工作区"
-      className="min-w-0 overflow-hidden rounded-xl border bg-card/45"
+      className="tb-slab min-w-0 overflow-hidden rounded-[16px]"
     >
-      <div className="border-b px-3.5 py-3.5">
-        <div className="flex items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-lg border bg-background/70 text-foreground">
+      <div className="border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3.5">
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-8 place-items-center rounded-[8px] bg-card text-foreground shadow-[var(--juice-shadow-pill)]">
             <TerminalSquare className="size-4" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-sm font-medium">命令目录</h2>
-            <p className="text-xs text-muted-foreground">
+            <h2 className="text-sm font-semibold tracking-tight">命令目录</h2>
+            <p className="text-xs tabular-nums text-muted-foreground">
               {cmds.length}
-              {' '}
-              个命令
+              {' 个命令'}
             </p>
           </div>
         </div>
         {cmds.length > 5 && (
           <div className="relative mt-3">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
               aria-label="筛选命令"
-              className={cn(
-                'h-9 w-full rounded-lg border bg-background/60 pr-8 pl-8 font-mono text-xs',
-                'placeholder:text-muted-foreground/65 focus:border-edge-strong focus:ring-2 focus:ring-ring/35 focus:outline-none',
-              )}
+              className="h-9 pr-9 pl-8.5 font-mono text-xs"
               onChange={event => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') setQuery('')
@@ -81,7 +79,7 @@ export function CommandWorkspace({
               value={query}
             />
             {query && (
-              <span className="absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-muted-foreground">
+              <span className="absolute top-1/2 right-2.5 -translate-y-1/2 font-mono text-xs tabular-nums text-muted-foreground">
                 {visible.length}
               </span>
             )}
@@ -100,8 +98,8 @@ export function CommandWorkspace({
               visible.map(cmd => (
                 <button
                   className={cn(
-                    'group mb-1 flex w-full min-w-0 items-start gap-2.5 rounded-lg border border-transparent px-3 py-2.5 text-left transition-colors',
-                    'text-foreground/85 hover:border-border hover:bg-secondary/55 hover:text-foreground',
+                    'group mb-0.5 flex w-full min-w-0 touch-manipulation items-start gap-2.5 rounded-[10px] border border-transparent px-3 py-2.5 text-left transition-colors',
+                    'text-foreground/90 hover:bg-[var(--juice-w4)] hover:text-foreground',
                     'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                   )}
                   key={cmd.name}
@@ -112,28 +110,28 @@ export function CommandWorkspace({
                 >
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
+                      <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium">
                         {cmd.name}
                       </span>
-                      <span className="shrink-0 rounded-md border bg-muted/35 px-2 py-0.5 text-xs text-muted-foreground">
+                      <Badge variant="outline">
                         {cmd.scope}
-                      </span>
+                      </Badge>
                     </span>
                     {cmd.h && (
-                      <span className="mt-1.5 line-clamp-2 block pr-1 text-sm leading-5 text-muted-foreground">
+                      <span className="mt-1 line-clamp-2 block pr-1 text-xs leading-5 text-muted-foreground">
                         {cmd.h}
                       </span>
                     )}
                     {(cmd.effect || cmd.confirm) && (
-                      <span className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        {cmd.effect === 'destructive' && <TriangleAlert className="size-3.5 text-warn" />}
+                      <span className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                        {cmd.effect === 'destructive' && <TriangleAlert className="size-3 text-warn" />}
                         {[cmd.effect, cmd.confirm ? 'confirm' : undefined]
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
                     )}
                   </span>
-                  <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground" />
+                  <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
                 </button>
               ))
             )}

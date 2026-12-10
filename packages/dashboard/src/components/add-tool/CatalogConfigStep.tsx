@@ -1,4 +1,5 @@
-import { ArrowLeft, Loader2, Rocket } from 'lucide-react'
+import { Spinner } from '@tokenroll/juice/primitives'
+import { ArrowLeft, Rocket } from 'lucide-react'
 import { useState } from 'react'
 import type { CatalogListItem } from '@/lib/types'
 import {
@@ -44,7 +45,7 @@ function MountRunView({
           : state.running
             ? (
                 <p className="mb-5 flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin text-foreground" />
+                  <Spinner size="xs" />
                   正在挂载并预检…
                 </p>
               )
@@ -53,7 +54,6 @@ function MountRunView({
               )}
 
         <MountStepsView steps={state.steps} />
-
       </div>
 
       {state.succeeded
@@ -67,7 +67,7 @@ function MountRunView({
             />
           )
         : !state.running && (
-            <div className="flex gap-2 border-t px-5 py-4 sm:px-6">
+            <div className="flex gap-2 border-t border-border/80 bg-card px-5 py-4 sm:px-6">
               <Button className="flex-1" onClick={onRetry} variant="outline">返回修改</Button>
               <Button className="flex-1" onClick={onDone} variant="ghost">关闭</Button>
             </div>
@@ -138,7 +138,7 @@ export function CatalogConfigStep({
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
         <button
-          className="mb-4 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          className="mb-4 inline-flex items-center gap-1.5 rounded-[8px] px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           onClick={onBack}
           type="button"
         >
@@ -158,7 +158,7 @@ export function CatalogConfigStep({
 
           {buildErr && (
             <p
-              className="rounded-md border border-destructive/30 bg-destructive/[0.045] px-3 py-2.5 text-xs text-destructive"
+              className="rounded-[10px] border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-xs text-destructive"
               role="alert"
             >
               {buildErr}
@@ -167,7 +167,7 @@ export function CatalogConfigStep({
         </div>
       </div>
 
-      <div className="border-t bg-background px-5 py-4 sm:px-6">
+      <div className="border-t border-border/80 bg-card px-5 py-4 sm:px-6">
         <Button className="w-full" disabled={form.provider === ''} onClick={submit}>
           <Rocket />
           挂载并预检

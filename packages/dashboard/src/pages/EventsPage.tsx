@@ -1,10 +1,13 @@
 import type { EventEnvelope } from '@tool-bridge/sdk/client'
+import { Spinner } from '@tokenroll/juice/primitives'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { Radio } from 'lucide-react'
 import { useConn, useSession } from '@/lib/session-context'
 import { PageHeader } from '@/components/PageHeader'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { withClient } from '@/lib/api'
@@ -83,9 +86,12 @@ function TopicStream({ path }: { path: string }) {
   }
 
   return (
-    <section aria-label="事件流" className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <strong className="mr-auto break-all font-mono text-sm">{path}</strong>
+    <section aria-label="事件流" className="tb-slab space-y-4 rounded-[16px] p-5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/70 pb-4">
+        <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--juice-w6)] text-foreground">
+          <Radio className="size-4" />
+        </span>
+        <strong className="mr-auto break-all font-mono text-sm font-semibold">{path}</strong>
         {observing
           ? (
               <Button
@@ -93,6 +99,7 @@ function TopicStream({ path }: { path: string }) {
                   observer.current?.abort()
                   setStatus('已暂停')
                 }}
+                size="sm"
                 variant="outline"
               >
                 暂停
@@ -100,50 +107,65 @@ function TopicStream({ path }: { path: string }) {
             )
           : gap
             ? (
-                <Button onClick={() => {
-                  setItems([])
-                  void follow(false, gap)
-                }}
+                <Button
+                  onClick={() => {
+                    setItems([])
+                    void follow(false, gap)
+                  }}
+                  size="sm"
                 >
                   从最早可用位置继续
                 </Button>
               )
             : (
                 <>
-                  <Button onClick={() => void follow(true)} variant="outline">等待一条</Button>
-                  <Button onClick={() => void follow(false)}>{position.current ? '继续跟随' : '开始跟随'}</Button>
+                  <Button onClick={() => void follow(true)} size="sm" variant="outline">等待一条</Button>
+                  <Button onClick={() => void follow(false)} size="sm">{position.current ? '继续跟随' : '开始跟随'}</Button>
                 </>
               )}
       </div>
-      <p aria-live="polite" className="text-sm text-muted-foreground">{status}</p>
-      <div className="divide-y border-y">
-        {items.length === 0 && <p className="py-6 text-sm text-muted-foreground">暂无已读取的事件</p>}
+      <div aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
+        {observing && <Spinner size="xs" />}
+        <Badge variant={gap ? 'warn' : observing ? 'signal' : 'secondary'}>{status}</Badge>
+        <span className="ml-auto font-mono tabular-nums">
+          {items.length}
+          {' 条事件'}
+        </span>
+      </div>
+      <div className="divide-y divide-border/70 rounded-[12px] border border-border/80 bg-[var(--juice-w4)] px-3">
+        {items.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">暂无已读取的事件</p>}
         {items.map(event => (
-          <details className="py-2 text-sm" key={event.id}>
-            <summary className="cursor-pointer break-all">
-              <time className="mr-3 font-mono text-xs text-muted-foreground" dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleTimeString()}</time>
-              {event.type}
-              {event.subject ? ` · ${event.subject}` : ''}
+          <details className="py-2.5 text-sm" key={event.id}>
+            <summary className="cursor-pointer break-all font-medium">
+              <time className="mr-3 font-mono text-xs tabular-nums text-muted-foreground" dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleTimeString()}</time>
+              <span className="font-mono text-[13px]">{event.type}</span>
+              {event.subject ? <span className="text-muted-foreground">{` · ${event.subject}`}</span> : ''}
             </summary>
-            <pre className="max-h-52 overflow-auto p-3 text-xs whitespace-pre-wrap break-all">{JSON.stringify(event, null, 2)}</pre>
+            <pre className="mt-2 max-h-52 overflow-auto rounded-[8px] border border-border/70 bg-card p-3 font-mono text-xs whitespace-pre-wrap break-all">{JSON.stringify(event, null, 2)}</pre>
           </details>
         ))}
       </div>
-      <details>
+      <details className="tb-well p-3.5">
         <summary className="cursor-pointer text-sm font-medium">发布事件</summary>
         <form
-          className="mt-3 max-w-xl space-y-2"
+          className="mt-3 max-w-xl space-y-3"
           onSubmit={(e) => {
             e.preventDefault()
             void publish()
           }}
         >
-          <Label htmlFor="event-type">事件类型</Label>
-          <Input disabled={publishing} id="event-type" onChange={e => setType(e.target.value)} placeholder="build.finished" required value={type} />
-          <Label htmlFor="event-data">内容（JSON）</Label>
-          <Textarea className="font-mono" disabled={publishing} id="event-data" onChange={e => setBody(e.target.value)} required value={body} />
-          <Button disabled={publishing || !type.trim()} type="submit">发布</Button>
-          <p aria-live="polite" className="text-xs break-all">{receipt}</p>
+          <div className="grid gap-1.5">
+            <Label htmlFor="event-type">事件类型</Label>
+            <Input disabled={publishing} id="event-type" onChange={e => setType(e.target.value)} placeholder="build.finished" required value={type} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="event-data">内容（JSON）</Label>
+            <Textarea className="font-mono text-xs" disabled={publishing} id="event-data" onChange={e => setBody(e.target.value)} required value={body} />
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button disabled={publishing || !type.trim()} loading={publishing} size="sm" type="submit">发布</Button>
+            {receipt && <p aria-live="polite" className="font-mono text-xs break-all text-muted-foreground">{receipt}</p>}
+          </div>
         </form>
       </details>
     </section>
@@ -170,24 +192,24 @@ export function EventsPage() {
     } finally { setCreating(false) }
   }
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-      <PageHeader title="事件" />
+    <main className="workspace-page max-w-5xl space-y-6">
+      <PageHeader description="按主题路径创建、发布、等待或实时跟随持久化事件。" title="事件" />
       <form
-        className="flex flex-wrap items-end gap-2"
+        className="tb-slab flex flex-wrap items-end gap-2.5 rounded-[16px] p-4"
         onSubmit={(e) => {
           e.preventDefault()
           setMessage('')
           setParams({ topic })
         }}
       >
-        <div className="min-w-48 flex-1 space-y-2">
+        <div className="min-w-48 flex-1 space-y-1.5">
           <Label htmlFor="event-path">主题路径</Label>
-          <Input id="event-path" onChange={e => setInput(e.target.value)} placeholder="project/builds" value={input} />
+          <Input className="font-mono text-sm" id="event-path" onChange={e => setInput(e.target.value)} placeholder="project/builds" value={input} />
         </div>
         <Button disabled={!topic || creating} type="submit" variant="outline">打开主题</Button>
-        <Button disabled={!topic || creating} onClick={() => void create()} type="button" variant="ghost">创建主题</Button>
+        <Button disabled={!topic || creating} loading={creating} onClick={() => void create()} type="button" variant="secondary">创建主题</Button>
       </form>
-      {message && <p className="text-sm" role="status">{message}</p>}
+      {message && <p className="text-sm text-muted-foreground" role="status">{message}</p>}
       {selected && <TopicStream key={`${revision}/${selected}`} path={selected} />}
     </main>
   )

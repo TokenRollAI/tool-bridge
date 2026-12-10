@@ -28,14 +28,11 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
     )
     return (
       <main className="grid h-svh place-items-center overflow-y-auto bg-background px-5 py-10 text-foreground">
-        <section className="w-full max-w-lg rounded-xl border bg-card/75 p-6 shadow-2xl shadow-black/10 sm:p-8">
-          <div className="grid size-11 place-items-center rounded-lg border border-destructive/35 bg-destructive/10 text-destructive">
+        <section className="tb-slab w-full max-w-lg rounded-[20px] p-6 sm:p-8">
+          <div className="grid size-10 place-items-center rounded-[10px] bg-destructive-soft text-destructive">
             <AlertTriangle className="size-5" />
           </div>
-          <p className="mt-5 font-mono text-[10px] tracking-[0.18em] text-destructive uppercase">
-            Control plane interrupted
-          </p>
-          <h1 className="mt-2 text-xl font-medium">
+          <h1 className="mt-5 text-xl font-semibold tracking-tight">
             {chunkFailure ? '控制台已更新' : '这个页面未能完成渲染'}
           </h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
@@ -44,7 +41,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
               : '已保留本机连接档案。请刷新重试；如问题持续，请检查浏览器控制台。'}
           </p>
           {!chunkFailure && (
-            <pre className="mt-4 max-h-28 overflow-auto rounded-md border bg-background/70 px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+            <pre className="tb-well mt-4 max-h-28 overflow-auto px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
               {this.state.error.message}
             </pre>
           )}

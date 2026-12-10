@@ -87,14 +87,14 @@ function MetricCard({
   value: number
 }) {
   return (
-    <div className="border-t py-5">
+    <div className="tb-slab rounded-[16px] p-4">
       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
         <span>{label}</span>
         <Icon className="size-4" />
       </div>
-      <p className="mt-2 flex items-baseline gap-2">
-        <span className="font-mono text-2xl font-semibold tabular-nums">{value}</span>
-        <span className="font-mono text-[10px] tracking-[0.1em] text-muted-foreground uppercase">
+      <p className="mt-2.5 flex items-baseline gap-2">
+        <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
+        <span className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
           {suffix}
         </span>
       </p>
@@ -120,9 +120,9 @@ function HostLayer({
   title: string
 }) {
   return (
-    <section className="min-w-0">
-      <div className="flex min-h-20 items-start gap-3 border-b px-4 py-4">
-        <span className="grid size-8 shrink-0 place-items-center rounded-md border bg-background/65 text-muted-foreground">
+    <section className="tb-slab min-w-0 overflow-hidden rounded-[16px]">
+      <div className="flex min-h-20 items-start gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-4">
+        <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-muted-foreground shadow-[var(--juice-shadow-pill)]">
           <Icon className="size-3.5" />
         </span>
         <div className="min-w-0 flex-1">
@@ -361,25 +361,21 @@ export function FederationPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+    <div className="workspace-page">
       <PageHeader
         actions={<AddHostDialog />}
         description="控制 kind=remote 节点可以连接的 HTBP 主机；空白名单意味着拒绝全部联邦出站。"
-        eyebrow="NETWORK / FEDERATION"
         title="联邦连接"
       />
 
-      <section className="mt-6 min-w-0">
-        <div className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] lg:items-center lg:p-6">
-          <div className="flex min-w-0 gap-4">
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-edge-strong bg-primary/8 text-foreground">
+      <section className="tb-slab mt-6 min-w-0 rounded-[16px]">
+        <div className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] lg:items-center">
+          <div className="flex min-w-0 gap-3.5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-signal-soft text-signal">
               <ShieldAlert className="size-4.5" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-semibold tracking-[0.14em] text-foreground uppercase">
-                SSRF guardrail
-              </p>
-              <h2 className="mt-1.5 text-lg font-semibold tracking-tight">
+              <h2 className="text-base font-semibold tracking-tight">
                 白名单是 remote 请求的网络闸门
               </h2>
               <p className="mt-1.5 max-w-3xl text-sm leading-6 text-muted-foreground">
@@ -388,7 +384,7 @@ export function FederationPage() {
               </p>
             </div>
           </div>
-          <div className="grid gap-2 rounded-lg border bg-background/60 p-3 font-mono text-[11px]">
+          <div className="tb-well grid gap-2 p-3.5 font-mono text-[11px]">
             <MatchExample ok value="example.com → api.example.com" />
             <MatchExample ok value="example.com → example.com" />
             <MatchExample value="example.com ↛ example.com.evil.test" />

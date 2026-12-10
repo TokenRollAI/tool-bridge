@@ -55,7 +55,7 @@ export function BuiltinCatalog() {
 
   if (catalog.isError) {
     return (
-      <p className="rounded-lg border bg-card/55 p-4 text-sm text-muted-foreground">
+      <p className="tb-slab rounded-[14px] p-4 text-sm text-muted-foreground">
         读取内置目录失败:
         {catalog.error.message}
       </p>
@@ -64,7 +64,7 @@ export function BuiltinCatalog() {
 
   if (all.length === 0) {
     return (
-      <div className="rounded-lg border bg-card/55 p-4 text-sm text-muted-foreground">
+      <div className="tb-slab rounded-[14px] p-4 text-sm text-muted-foreground">
         <p>这个宿主没有装配内置集成。</p>
         <p className="mt-1 text-xs">
           装配发生在**构建期**:宿主同时传
@@ -92,7 +92,7 @@ export function BuiltinCatalog() {
         <div className="text-xs text-muted-foreground">
           这个部署自带
           {' '}
-          <span className="font-mono text-foreground">{all.length}</span>
+          <span className="font-mono font-medium tabular-nums text-foreground">{all.length}</span>
           {' '}
           个集成 · 直接挂载即可用(无需注册)
         </div>
@@ -110,7 +110,7 @@ export function BuiltinCatalog() {
         </div>
       </div>
 
-      <div className="rounded-lg border">
+      <div className="tb-slab overflow-hidden rounded-[16px]">
         <Table>
           <TableHeader>
             <TableRow>

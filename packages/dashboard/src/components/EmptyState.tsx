@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-/** 空态统一形制:安静的面板 + 图标 + 引导文案(可带操作)。 */
+/** 空态统一形制:安静的硬件面板 + 图标 + 引导文案(可带操作)。 */
 export function EmptyState({
   icon: Icon,
   title,
@@ -22,25 +22,25 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex flex-col items-start py-5 text-left',
-        tone === 'danger' && 'border-l-2 border-destructive pl-4',
+        'tb-well flex flex-col items-start p-5 text-left',
+        tone === 'danger' && 'border-l-2 border-destructive bg-destructive-soft/45',
         className,
       )}
       role={tone === 'danger' ? 'alert' : undefined}
     >
       <div
         className={cn(
-          'text-muted-foreground',
-          tone === 'danger' && 'text-destructive',
+          'grid size-8 place-items-center rounded-[8px] bg-card text-muted-foreground shadow-[var(--juice-shadow-pill)]',
+          tone === 'danger' && 'bg-destructive-soft text-destructive shadow-none',
         )}
       >
-        <Icon className="size-4.5" strokeWidth={1.5} />
+        <Icon className="size-4" strokeWidth={1.75} />
       </div>
-      <p className="mt-3 text-sm font-medium">{title}</p>
+      <p className="mt-3 text-sm font-medium text-foreground">{title}</p>
       {children && (
         <div className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">{children}</div>
       )}
-      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
+      {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
     </div>
   )
 }

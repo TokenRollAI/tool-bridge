@@ -15,8 +15,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { KindBadge } from '@/components/KindBadge'
 import { KIND_ICON } from '@/components/kind-icon'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { encodeTreePath } from '@/lib/path'
-import { cn } from '@/lib/utils'
 import { InspectorHelpDoc } from './InspectorHelpDoc'
 
 function invokeTime(iso: string): string {
@@ -42,21 +42,21 @@ function ChildList({
   return (
     <section className="py-1">
       <div className="mb-2.5 flex items-center gap-2">
-        <GitBranch className="size-4 text-foreground" />
-        <h3 className="text-sm font-medium">子节点</h3>
+        <GitBranch className="size-4 text-muted-foreground" />
+        <h3 className="text-sm font-semibold">子节点</h3>
       </div>
-      <div className="grid gap-1.5">
+      <div className="tb-slab grid divide-y divide-border/60 overflow-hidden rounded-[12px] p-1">
         {children?.map((ch) => {
           const name = ch.path.split('/').pop() ?? ch.path
           const target = path === '' ? ch.path : `${path}/${name}`
           return (
             <button
-              className="flex min-w-0 items-center gap-2.5 border-b px-1 py-2 text-left transition-colors hover:border-border hover:bg-secondary/40"
+              className="flex min-w-0 items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               key={ch.path}
               onClick={() => onNavigate(target)}
               type="button"
             >
-              <span className="min-w-0 flex-1 truncate font-mono text-xs">{name}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-xs font-medium">{name}</span>
               <KindBadge kind={ch.kind} />
             </button>
           )
@@ -84,20 +84,20 @@ function InspectorFrame({
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
-      <header className="flex shrink-0 items-start gap-3 border-b px-5 py-4">
+      <header className="flex shrink-0 items-start gap-3 border-b border-border/80 px-5 py-4">
         {icon && (
-          <span className="grid size-10 shrink-0 place-items-center ">
+          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-card shadow-[var(--juice-shadow-pill)]">
             {icon}
           </span>
         )}
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="min-w-0 truncate font-mono text-lg tracking-tight">{title ?? path}</h2>
+            <h2 className="min-w-0 truncate font-mono text-base font-semibold tracking-tight">{title ?? path}</h2>
             {kind && <KindBadge kind={kind} />}
           </div>
           <div
             aria-label={`节点路径：/${path}`}
-            className="mt-1 flex min-w-0 items-center gap-1 overflow-hidden font-mono text-[10px] text-muted-foreground"
+            className="mt-1 flex min-w-0 items-center gap-1 overflow-hidden font-mono text-[10.5px] text-muted-foreground"
             title={`/${path}`}
           >
             <span className="shrink-0 text-foreground">/</span>
@@ -169,7 +169,7 @@ export function NodeInspector({
         <div className="p-5">
           <Skeleton className="h-6 w-40" />
           <Skeleton className="mt-3 h-4 w-64" />
-          <Skeleton className="mt-6 h-48 w-full rounded-xl" />
+          <Skeleton className="mt-6 h-48 w-full rounded-[14px]" />
         </div>
       </InspectorFrame>
     )
@@ -180,13 +180,13 @@ export function NodeInspector({
     return (
       <InspectorFrame onClose={onClose} path={path}>
         <div className="p-5">
-          <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3">
+          <div className="rounded-[12px] border border-destructive/35 bg-destructive-soft px-4 py-3">
             <p className="font-mono text-xs text-destructive">
               {err.code}
               {' · HTTP '}
               {err.status}
             </p>
-            <p className="mt-1 text-sm">
+            <p className="mt-1 text-sm text-foreground">
               {err.status === 404 ? '节点不存在或当前 SK 无权可见(可见性即权限)' : err.message}
             </p>
           </div>
@@ -210,30 +210,30 @@ export function NodeInspector({
 
   return (
     <InspectorFrame
-      icon={<NodeIcon className="size-5 text-muted-foreground" strokeWidth={1.7} />}
+      icon={<NodeIcon className="size-4.5 text-foreground" strokeWidth={1.75} />}
       kind={node.kind}
       onClose={onClose}
       path={path}
       title={shortName}
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="border-b px-5 py-4">
+        <div className="border-b border-border/80 px-5 py-4">
           <p className="text-sm leading-6 text-muted-foreground">
             {node.description || '该节点没有提供说明。'}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 py-1 font-mono">
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-[var(--juice-w6)] px-2 py-1 font-mono">
               <TerminalSquare className="size-3 text-foreground" />
               {cmds.length}
               {' 命令'}
             </span>
-            <span className="inline-flex items-center gap-1.5 py-1 font-mono">
+            <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-[var(--juice-w6)] px-2 py-1 font-mono">
               <GitBranch className="size-3 text-foreground" />
               {children?.length ?? 0}
               {' 子节点'}
             </span>
             <span
-              className="inline-flex items-center gap-1.5 py-1 font-mono"
+              className="inline-flex items-center gap-1.5 rounded-[8px] bg-[var(--juice-w6)] px-2 py-1 font-mono"
               title="只统计此浏览器、当前连接档案最近保存的 50 次调用"
             >
               <Activity className="size-3 text-foreground" />
@@ -242,14 +242,10 @@ export function NodeInspector({
               {nodeHistory.length}
             </span>
             {latestInvoke && (
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono',
-                  latestInvoke.ok
-                    ? 'border-ok/25 bg-ok/5 text-ok'
-                    : 'border-destructive/25 bg-destructive/5 text-destructive',
-                )}
+              <Badge
+                className="font-mono"
                 title={`本机最近调用 · ${latestInvoke.tool} · ${invokeTime(latestInvoke.at)}`}
+                variant={latestInvoke.ok ? 'ok' : 'destructive'}
               >
                 {latestInvoke.ok
                   ? <CircleCheck className="size-3" />
@@ -257,11 +253,11 @@ export function NodeInspector({
                 {latestInvoke.tool}
                 {' · '}
                 {latestInvoke.ok ? `${latestInvoke.ms} ms` : latestInvoke.code ?? '失败'}
-              </span>
+              </Badge>
             )}
           </div>
           {(canMountChild || canUnmountSelf) && (
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3.5 flex flex-wrap gap-2">
               {canMountChild && (
                 <MountDialog
                   defaultPath={childDefaultPath}
@@ -300,8 +296,8 @@ export function NodeInspector({
           defaultValue={initialTool || initialView === 'invoke' ? 'invoke' : hasBrowser ? 'browse' : 'invoke'}
           key={path}
         >
-          <div className="overflow-x-auto border-b px-5">
-            <TabsList className="h-11 min-w-max gap-5 p-0" variant="line">
+          <div className="overflow-x-auto border-b border-border/80 px-5">
+            <TabsList className="h-10 min-w-max gap-4 p-0" variant="line">
               {hasBrowser && (
                 <TabsTrigger className="px-0 text-xs" value="browse">
                   {isSkillhub ? '技能目录' : '条目'}
@@ -311,7 +307,7 @@ export function NodeInspector({
                 调用
               </TabsTrigger>
               {path !== '' && (
-                <TabsTrigger className="px-0 text-xs" value="feedback">
+                <TabsTrigger className="px-0 text-xs tabular-nums" value="feedback">
                   反馈
                   {feedback && feedback.length > 0 ? ` · ${feedback.length}` : ''}
                 </TabsTrigger>

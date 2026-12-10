@@ -14,10 +14,12 @@ export function MountCompletionSummary({ result }: { result: MountCompletion }) 
   const Icon = needsAttention ? TriangleAlert : CheckCircle2
   return (
     <div className="space-y-4" role="status">
-      <div className="flex items-start gap-3 rounded-xl border bg-muted/20 p-5">
-        <Icon className={`mt-0.5 size-5 shrink-0 ${needsAttention ? 'text-warn' : 'text-ok'}`} />
+      <div className="tb-slab flex items-start gap-3.5 rounded-[16px] p-5">
+        <span className={`grid size-9 shrink-0 place-items-center rounded-[10px] ${needsAttention ? 'bg-warn-soft text-warn' : 'bg-ok-soft text-ok'}`}>
+          <Icon className="size-5" />
+        </span>
         <div className="min-w-0">
-          <h3 className="text-base font-semibold">
+          <h3 className="text-base font-semibold tracking-tight">
             {result.authorization === 'pending'
               ? '已添加，等待授权'
               : result.authorization === 'failed'
@@ -55,7 +57,7 @@ export function MountCompletionActions({ result, onDone }: {
   result: MountCompletion
 }) {
   return (
-    <div className="flex flex-wrap justify-end gap-2 border-t bg-background px-5 py-4 sm:px-6">
+    <div className="flex flex-wrap justify-end gap-2 border-t border-border/80 bg-card px-5 py-4 sm:px-6">
       <Button onClick={onDone} variant="outline">完成</Button>
       <Button asChild>
         <Link onClick={onDone} to={`/nodes/${encodeTreePath(result.path)}?tab=invoke`}>

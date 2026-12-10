@@ -1,4 +1,6 @@
-import { AlertTriangle, Check, Loader2, RotateCcw, X } from 'lucide-react'
+import { AlertTriangle, Check, RotateCcw, X } from 'lucide-react'
+import { Spinner } from '@tokenroll/juice/primitives'
+import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import type { MountStep, StepState } from './mountDiagnostics'
 
@@ -6,7 +8,7 @@ import type { MountStep, StepState } from './mountDiagnostics'
 function StepIcon({ state }: { state: StepState }) {
   switch (state) {
     case 'running':
-      return <Loader2 className="size-4 animate-spin text-foreground" />
+      return <Spinner size="xs" />
     case 'done':
       return <Check className="size-4 text-ok" />
     case 'failed':
@@ -39,14 +41,14 @@ export function MountStepsView({ steps }: { steps: MountStep[] }) {
       {steps.map((step, index) => (
         <li
           className={cn(
-            'rounded-xl border px-4 py-3',
+            'tb-slab rounded-[14px] border px-4 py-3',
             step.state === 'failed'
-              ? 'border-destructive/35 bg-destructive/[0.04]'
+              ? 'border-destructive/35 bg-destructive-soft/50'
               : step.state === 'rolled-back'
-                ? 'border-warn/35 bg-warn/[0.04]'
+                ? 'border-warn/35 bg-warn-soft/50'
                 : step.state === 'done'
-                  ? 'border-ok/30 bg-ok/[0.03]'
-                  : 'bg-card/40',
+                  ? 'border-ok/30 bg-ok-soft/35'
+                  : 'border-border/70',
           )}
           key={step.key}
         >
@@ -56,30 +58,29 @@ export function MountStepsView({ steps }: { steps: MountStep[] }) {
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
-                <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
                   {String(index + 1).padStart(2, '0')}
                 </span>
-                <span className="text-sm font-medium">{step.label}</span>
+                <span className="text-sm font-medium text-foreground">{step.label}</span>
               </span>
             </span>
-            <span
-              className={cn(
-                'shrink-0 text-[11px]',
+            <Badge
+              variant={
                 step.state === 'failed'
-                  ? 'text-destructive'
+                  ? 'destructive'
                   : step.state === 'done'
-                    ? 'text-ok'
+                    ? 'ok'
                     : step.state === 'rolled-back'
-                      ? 'text-warn'
-                      : 'text-muted-foreground',
-              )}
+                      ? 'warn'
+                      : 'secondary'
+              }
             >
               {STATE_LABEL[step.state]}
-            </span>
+            </Badge>
           </div>
 
           {step.diagnosis && (
-            <div className="mt-2.5 ml-9 rounded-lg border border-destructive/25 bg-background/50 px-3 py-2.5">
+            <div className="mt-2.5 ml-9 rounded-[10px] border border-destructive/25 bg-card px-3 py-2.5">
               <p className="flex items-center gap-1.5 text-xs font-medium text-destructive">
                 <AlertTriangle className="size-3.5" />
                 {step.diagnosis.title}

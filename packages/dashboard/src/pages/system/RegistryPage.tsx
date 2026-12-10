@@ -147,12 +147,12 @@ function RegistryMetric({
   value: number
 }) {
   return (
-    <div className="border-t py-5">
+    <div className="tb-slab rounded-[16px] p-4">
       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
         <span>{label}</span>
         <Icon className="size-4" />
       </div>
-      <p className="mt-2 font-mono text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-2.5 font-mono text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
       <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p>
     </div>
   )
@@ -160,8 +160,8 @@ function RegistryMetric({
 
 function ConfigFact({ label, value }: { label: string, value: string }) {
   return (
-    <div className="rounded-md border bg-muted/10 p-3">
-      <p className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+    <div className="tb-well p-3">
+      <p className="text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
         {label}
       </p>
       <p className="mt-1.5 truncate font-mono text-xs" title={value}>
@@ -204,17 +204,6 @@ export function RegistryPage() {
     }
   }
 
-  // auth:'oauth' 挂载的授权入口(对等 tb tool auth):redirect → 新标签打开 AS 授权页。
-  // 严格上游(DCR 只放行 localhost 回调,如 Bytebase)→ 指引 CLI --local 通道。
-  // 收尾实现与挂载对话框共用 useOAuthFollowUp。
-  //
-  // 两类节点走这个入口:auth:'oauth' 的 mcp 挂载,以及 export 声明了 oauth 的 plugin
-  // tool 挂载(provider 型托管流程,两者是两套机制、共用 `~authorize`)。
-  // **tool 节点无法在前端精确判定**:oauth 声明在 plugin 的 `~describe` 里,不在节点
-  // 记录的 config 里,而列表页只有后者。故对所有 tool 节点都给按钮 —— 平台侧对
-  // 非 oauth 的 export 会回 invalid_argument 并说清原因(register.ts 的分派同此判据:
-  // 先按 kind 分派,再由 authorizeToolNode 查 export)。让按钮在少数情况下点了报错,
-  // 好过让 oauth 型 tool 挂载**完全没有入口**(那是管理旁路)。
   const authorize = (path: string) => oauthFollowUp.start(path, 'tb tool auth')
 
   const mounted = (list.data?.items ?? []).filter(
@@ -237,7 +226,7 @@ export function RegistryPage() {
   const remoteCount = mounted.filter(node => node.kind === 'remote').length
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+    <div className="workspace-page">
       <PageHeader
         actions={(
           <div className="flex flex-wrap gap-2">
@@ -257,7 +246,6 @@ export function RegistryPage() {
           </div>
         )}
         description="把 MCP、HTTP、Plugin、Context 与远端 HTBP 服务挂入统一能力树，并集中查看连接与认证边界。"
-        eyebrow="SYSTEM / REGISTRY"
         title="工具连接"
       />
 
@@ -278,25 +266,25 @@ export function RegistryPage() {
         <RegistryMetric detail="联邦 HTBP" icon={Globe2} label="Remote" value={remoteCount} />
       </div>
 
-      <section className="mt-4 min-w-0">
-        <div className="flex flex-col gap-3 border-b p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-          <div className="flex max-w-full overflow-x-auto rounded-md border bg-background/60">
+      <section className="tb-slab mt-5 min-w-0 overflow-hidden rounded-[16px]">
+        <div className="flex flex-col gap-3 border-b border-border/70 bg-[var(--juice-w4)] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+          <div className="flex max-w-full gap-1 overflow-x-auto rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)]">
             {KIND_FILTERS.map((kind) => {
               const count = countByKind(kind)
               return (
                 <button
                   className={cn(
-                    'min-h-8 border-r px-3 font-mono text-[10px] whitespace-nowrap last:border-r-0',
+                    'min-h-7 rounded-[7px] px-2.5 font-mono text-[11px] whitespace-nowrap transition-[background-color,color,box-shadow]',
                     kindFilter === kind
-                      ? 'bg-primary/10 text-foreground shadow-[inset_0_-2px_var(--primary)]'
-                      : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                      ? 'bg-card font-medium text-foreground shadow-[var(--juice-shadow-pill)]'
+                      : 'text-muted-foreground hover:text-foreground',
                   )}
                   key={kind}
                   onClick={() => setKindFilter(kind)}
                   type="button"
                 >
                   {kind === 'all' ? '全部' : kind}
-                  <span className="ml-1.5 tabular-nums opacity-60">{count}</span>
+                  <span className="ml-1.5 tabular-nums opacity-65">{count}</span>
                 </button>
               )
             })}
@@ -305,7 +293,7 @@ export function RegistryPage() {
             <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="搜索挂载节点"
-              className="h-9 bg-background/70 pl-9 font-mono text-xs"
+              className="h-9 pl-9 font-mono text-xs"
               onChange={event => setSearch(event.target.value)}
               placeholder="搜索 path 或描述"
               value={search}
@@ -315,7 +303,7 @@ export function RegistryPage() {
 
         {list.isPending
           ? (
-              <div className="grid gap-2 p-4">
+              <div className="grid gap-2.5 p-4">
                 <Skeleton className="h-12 w-full" />
                 <Skeleton className="h-12 w-5/6" />
               </div>
@@ -387,7 +375,7 @@ export function RegistryPage() {
                                 onClick={() => setInspecting(node)}
                                 type="button"
                               >
-                                <span className="block truncate font-mono text-xs text-foreground">
+                                <span className="block truncate font-mono text-xs font-medium text-foreground">
                                   {node.path}
                                 </span>
                                 <span className="mt-1 block line-clamp-2 text-xs leading-5 text-muted-foreground">
@@ -412,16 +400,11 @@ export function RegistryPage() {
                                 {node.registeredBy || 'system'}
                               </p>
                               {node.updatedAt && (
-                                <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+                                <p className="mt-1 font-mono text-[10px] tabular-nums text-muted-foreground">
                                   {new Date(node.updatedAt).toLocaleDateString()}
                                 </p>
                               )}
                             </TableCell>
-                            {/*
-                              数据源是 system/registry(存储态):device 节点带裸 online +
-                              lastSeenAt,非 device 节点两者都缺 → 'registered'。三态在客户端
-                              派生,避免把丢了拆除事件的 online 报成在线。
-                            */}
                             <TableCell>
                               {node.online === undefined
                                 ? (
@@ -507,8 +490,8 @@ export function RegistryPage() {
 
       {/* 节点配置查看(registry get 的展示面;凭证只以 authRef 名义出现) */}
       <Dialog onOpenChange={next => !next && setInspecting(null)} open={inspecting !== null}>
-        <DialogContent className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-xl">
-          <DialogHeader className="border-b px-5 py-5 sm:px-6">
+        <DialogContent className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 bg-panel p-0 sm:max-w-xl">
+          <DialogHeader className="border-b border-border/80 bg-card px-5 py-5 sm:px-6">
             <div className="flex flex-wrap items-center gap-2 pr-8">
               <DialogTitle className="font-mono text-base">{inspecting?.path}</DialogTitle>
               {inspecting && <KindBadge kind={inspecting.kind} />}
@@ -554,12 +537,12 @@ export function RegistryPage() {
               </p>
               <div className="relative mt-5">
                 <div className="mb-2 flex items-center justify-between gap-3">
-                  <p className="text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                  <p className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
                     Registry configuration
                   </p>
                   <CopyButton label="复制配置" value={JSON.stringify(displayedInspection, null, 2)} />
                 </div>
-                <pre className="max-h-[55vh] overflow-auto rounded-lg border bg-card px-4 py-3 font-mono text-xs leading-relaxed">
+                <pre className="tb-slab max-h-[55vh] overflow-auto rounded-[12px] px-4 py-3 font-mono text-xs leading-relaxed">
                   {JSON.stringify(displayedInspection, null, 2)}
                 </pre>
               </div>

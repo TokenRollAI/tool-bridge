@@ -5,6 +5,7 @@ import { ConfirmAction } from '@/components/ConfirmAction'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { useConn } from '@/lib/session-context'
+import { Badge } from '@/components/ui/badge'
 import { useKeyBase } from '@/lib/queries'
 import { invoke } from '@/lib/api'
 
@@ -50,27 +51,28 @@ export function KeysPage() {
     if (!ring || !status.data) return null
     const revision = status.data.revision
     return (
-      <section className="space-y-4 border-t py-5">
+      <section className="tb-slab space-y-4 rounded-[16px] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 className="text-base font-semibold tracking-tight">{title}</h2>
           <ConfirmAction actionLabel="开始轮换" description={<p>{target === 'encryption' ? '创建新根密钥并启动有界重加密任务。旧根在没有引用前继续保留。' : revoke ? '所有现有上传与分享令牌将立即失效。' : '旧签名根至少保留七天，现有令牌在原有效期内继续可用。'}</p>} onConfirm={() => run('rotate', { expectedRevision: revision, target, ...(target === 'signing' && revoke ? { revokeExisting: true } : {}) })} title={`轮换${title}？`} trigger={<Button disabled={busy} size="sm">轮换</Button>} />
         </div>
         {target === 'signing' && (
-          <label className="flex items-center gap-2 text-sm">
-            <input checked={revoke} disabled={busy} onChange={event => setRevoke(event.target.checked)} type="checkbox" />
+          <label className="flex items-center gap-2.5 text-sm">
+            <input checked={revoke} className="size-4 accent-[var(--juice-control-active)]" disabled={busy} onChange={event => setRevoke(event.target.checked)} type="checkbox" />
             轮换时立即撤销现有令牌
           </label>
         )}
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {ring.keys.map(key => (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm" key={key.keyId}>
+            <div className="tb-well flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm" key={key.keyId}>
               <div>
-                <p className="font-mono">
-                  {key.keyId}
-                  {' '}
-                  {key.active ? '· 当前使用' : ''}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  <p className="font-mono font-medium">
+                    {key.keyId}
+                  </p>
+                  {key.active && <Badge variant="ok">当前使用</Badge>}
+                </div>
+                <p className="mt-1 text-xs tabular-nums text-muted-foreground">
                   引用数：
                   {key.references}
                   {key.retireAfter ? ` · 最早退役：${new Date(key.retireAfter).toLocaleString()}` : ''}
@@ -84,31 +86,26 @@ export function KeysPage() {
     )
   }
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-      <PageHeader actions={<Button disabled={busy || !status.data} onClick={() => void backup()}>下载密钥备份</Button>} description="查看加密与签名根的引用和保留期限，分步执行轮换，下载用于恢复的密钥备份。" title="实例密钥" />
+    <div className="workspace-page max-w-5xl space-y-5">
+      <PageHeader actions={<Button disabled={busy || !status.data} loading={busy} onClick={() => void backup()}>下载密钥备份</Button>} description="查看加密与签名根的引用和保留期限，分步执行轮换，下载用于恢复的密钥备份。" title="实例密钥" />
       <p className="text-sm text-muted-foreground">备份包含敏感根密钥，请保存在离线加密位置。页面不显示根密钥内容。</p>
-      {(error || status.isError) && <p className="text-sm text-destructive" role="alert">{error || '无法读取密钥状态，需要管理员权限。'}</p>}
+      {(error || status.isError) && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">{error || '无法读取密钥状态，需要管理员权限。'}</p>}
       {keySection('encryption', '加密根')}
       {keySection('signing', '签名根')}
       {(status.data?.jobs.length ?? 0) > 0 && (
-        <section className="space-y-4 border-t py-5">
-          <h2 className="text-lg font-semibold">轮换任务</h2>
+        <section className="tb-slab space-y-3 rounded-[16px] p-5">
+          <h2 className="text-base font-semibold tracking-tight">轮换任务</h2>
           {status.data?.jobs.map(job => (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm" key={job.id}>
+            <div className="tb-well flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm" key={job.id}>
               <div>
-                <p className="font-mono">{job.id}</p>
-                <p className="mt-1 text-muted-foreground">
+                <p className="font-mono font-medium">{job.id}</p>
+                <p className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
                   {job.phase}
-                  {' '}
-                  ·
-                  {' '}
+                  {' · '}
                   {job.status}
-                  {' '}
-                  · 已处理
-                  {' '}
+                  {' · 已处理 '}
                   {job.changed}
-                  {' '}
-                  条
+                  {' 条'}
                 </p>
               </div>
               {job.status !== 'completed' && <Button disabled={busy} onClick={() => void run('resume', { jobId: job.id })} size="sm">继续处理下一批</Button>}

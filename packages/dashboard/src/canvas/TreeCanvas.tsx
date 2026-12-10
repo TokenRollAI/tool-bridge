@@ -12,6 +12,7 @@ import {
 } from '@xyflow/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, Maximize2, RefreshCw } from 'lucide-react'
+import { Spinner } from '@tokenroll/juice/primitives'
 import { useTheme } from 'next-themes'
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
@@ -51,10 +52,6 @@ export interface CanvasActionTarget {
   path: string
 }
 
-function minimapNodeColor(node: Node): string {
-  return node.selected ? 'var(--signal)' : 'var(--ink-3)'
-}
-
 function CanvasInner({
   selectedPath,
   onSelect,
@@ -74,6 +71,14 @@ function CanvasInner({
   const tree = useCanvasTree(expanded, lazyPaths)
   const { fitView } = useReactFlow()
   const fittedProfileRef = useRef<string | null>(null)
+
+  const minimapNodeColor = useCallback(
+    (node: Node): string => {
+      if (node.selected) return colorMode === 'dark' ? '#ff6a2e' : '#d23d06'
+      return colorMode === 'dark' ? '#7a7a74' : '#8a8a82'
+    },
+    [colorMode],
+  )
 
   useEffect(() => {
     setLazyPaths(new Map())
@@ -186,10 +191,10 @@ function CanvasInner({
       type: 'smoothstep',
       animated: false,
       style: e.relation === 'commands'
-        ? { stroke: 'var(--input)', strokeDasharray: '3 3', strokeWidth: 1.5 }
+        ? { stroke: 'var(--edge-strong)', strokeDasharray: '3 3', strokeWidth: 1.5 }
         : e.remoteScope
-          ? { stroke: 'var(--input)', strokeDasharray: '4 3', strokeWidth: 1.5 }
-          : { stroke: 'var(--input)', strokeWidth: 1.5 },
+          ? { stroke: 'var(--edge-strong)', strokeDasharray: '4 3', strokeWidth: 1.5 }
+          : { stroke: 'var(--edge-strong)', strokeWidth: 1.5 },
     }))
     return { nodes: rfNodes, edges: rfEdges }
   }, [
@@ -236,8 +241,8 @@ function CanvasInner({
   if (tree.isPending) {
     return (
       <div className="grid h-full place-items-center">
-        <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
-          <RefreshCw className="size-4 animate-spin text-foreground" />
+        <div className="tb-slab flex items-center gap-2.5 px-4 py-3 text-sm text-muted-foreground">
+          <Spinner size="xs" />
           正在加载工作树…
         </div>
       </div>
@@ -247,7 +252,7 @@ function CanvasInner({
   if (tree.isError) {
     return (
       <div className="grid h-full place-items-center px-6">
-        <div className="max-w-sm rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-center">
+        <div className="tb-slab max-w-sm rounded-[16px] border border-destructive/30 p-5 text-center">
           <CircleAlert className="mx-auto size-6 text-destructive" />
           <p className="mt-3 text-sm font-medium">工作树加载失败</p>
           <p className="mt-1 text-xs break-words text-muted-foreground">{tree.error?.message}</p>
@@ -278,21 +283,26 @@ function CanvasInner({
       selectionOnDrag={false}
       zoomOnDoubleClick={false}
     >
-      <Background color="var(--border)" gap={22} variant={BackgroundVariant.Dots} />
+      <Background
+        color={colorMode === 'dark' ? '#1c1c1a' : '#e6e6e0'}
+        gap={32}
+        lineWidth={1}
+        variant={BackgroundVariant.Lines}
+      />
       <Controls
-        className="!rounded-lg !border !bg-card !shadow-none [&_button]:!border-border [&_button]:!bg-card [&_button:hover]:!bg-accent [&_button_svg]:!fill-foreground"
+        className="!rounded-[12px] !border !border-border/70 !bg-popover !shadow-[var(--juice-shadow-pop)] [&_button]:!border-border/70 [&_button]:!bg-popover [&_button:hover]:!bg-accent [&_button_svg]:!fill-foreground"
         showInteractive={false}
       />
       <MiniMap
         ariaLabel="能力树导航缩略图"
-        bgColor="var(--card)"
-        className="!rounded-xl !border !border-border !shadow-none max-sm:!hidden"
-        maskColor="rgb(2 6 23 / 0.28)"
-        maskStrokeColor="var(--input)"
-        maskStrokeWidth={1.25}
-        nodeBorderRadius={6}
+        bgColor={colorMode === 'dark' ? '#1b1b1a' : '#ffffff'}
+        className="!rounded-[14px] !border !border-border/80 !shadow-[var(--juice-shadow-pop)] max-sm:!hidden"
+        maskColor={colorMode === 'dark' ? 'rgb(0 0 0 / 0.52)' : 'rgb(15 15 14 / 0.14)'}
+        maskStrokeColor={colorMode === 'dark' ? '#ff6a2e' : '#d23d06'}
+        maskStrokeWidth={1.5}
+        nodeBorderRadius={5}
         nodeColor={minimapNodeColor}
-        nodeStrokeColor="var(--input)"
+        nodeStrokeColor={colorMode === 'dark' ? '#f3f3f0' : '#0f0f0e'}
         nodeStrokeWidth={1}
         pannable
         style={{ width: 176, height: 112 }}
@@ -307,7 +317,7 @@ function FitButton() {
   return (
     <Button
       aria-label="适应视图"
-      className="absolute top-3 right-3 z-10 shadow-md"
+      className="tb-pop absolute top-3 right-3 z-10 border border-border/70"
       onClick={() => void fitView({ padding: 0.2, duration: 300 })}
       size="icon-sm"
       title="适应视图"

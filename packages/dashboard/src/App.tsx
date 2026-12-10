@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router'
 import { lazy, type ReactNode, Suspense } from 'react'
+import { Spinner } from '@tokenroll/juice/primitives'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useSession } from '@/lib/session-context'
 
 // 路由级拆包:登录门不再下载 RJSF/AJV 与千行管理表单;进入某页时才加载对应能力。
@@ -61,9 +63,9 @@ const KeysPage = lazy(() => import('@/pages/system/KeysPage').then(module => ({ 
 function AppBooting() {
   return (
     <div className="grid h-svh place-items-center bg-background text-foreground">
-      <div className="flex items-center gap-3 font-mono text-xs text-muted-foreground">
-        <span className="size-2 animate-pulse rounded-full bg-primary shadow-[0_0_12px_var(--primary)]" />
-        正在打开工作区
+      <div className="tb-slab flex items-center gap-3 px-4 py-3 font-mono text-xs text-muted-foreground">
+        <Spinner size="xs" />
+        <span>正在打开工作区</span>
       </div>
     </div>
   )
@@ -71,12 +73,12 @@ function AppBooting() {
 
 function PageLoading() {
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-      <div className="h-3 w-24 animate-pulse rounded-sm bg-muted" />
-      <div className="mt-4 h-8 w-56 animate-pulse rounded-sm bg-muted" />
-      <div className="mt-8 grid gap-3 sm:grid-cols-2">
-        <div className="h-28 animate-pulse rounded-lg border bg-card/50" />
-        <div className="h-28 animate-pulse rounded-lg border bg-card/50" />
+    <div className="workspace-page">
+      <Skeleton className="h-7 w-48" />
+      <Skeleton className="mt-2.5 h-4 w-80 max-w-full" />
+      <div className="mt-8 grid gap-4 sm:grid-cols-2">
+        <Skeleton className="h-32 rounded-[16px]" />
+        <Skeleton className="h-32 rounded-[16px]" />
       </div>
     </div>
   )

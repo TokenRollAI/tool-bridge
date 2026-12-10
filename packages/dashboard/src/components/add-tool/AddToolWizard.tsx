@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronRight, Plus, Sparkles } from 'lucide-react'
+import { ArrowRight, Blocks, ChevronRight, Plus } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
@@ -83,26 +83,26 @@ function WizardBody({
     <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
       {presets.length > 0 && (
         <section className="mb-6">
-          <div className="mb-2.5 flex items-center gap-2">
-            <Sparkles className="size-4 text-foreground" />
-            <h3 className="text-sm font-medium">常用集成</h3>
-            <span className="text-[11px] text-muted-foreground">一键预填,填好凭证即可</span>
+          <div className="mb-3 flex items-center gap-2">
+            <Blocks className="size-4 text-signal" />
+            <h3 className="text-sm font-semibold tracking-tight">常用集成</h3>
+            <span className="text-xs text-muted-foreground">一键预填，填好凭证即可</span>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {presets.map(preset => (
               <button
-                className="flex items-center gap-3 rounded-xl border bg-card/50 px-3.5 py-3 text-left transition-colors hover:border-edge-strong hover:bg-secondary/40"
+                className="tb-slab group flex touch-manipulation items-center gap-3 rounded-[14px] px-3.5 py-3 text-left transition-[background-color,box-shadow] hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 key={preset.provider}
                 onClick={() => openPreset(preset.provider)}
                 type="button"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{preset.label}</span>
-                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                  <span className="block truncate text-sm font-medium text-foreground">{preset.label}</span>
+                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                     {preset.blurb}
                   </span>
                 </span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
               </button>
             ))}
           </div>
@@ -110,23 +110,23 @@ function WizardBody({
       )}
 
       <section>
-        <h3 className="mb-2.5 text-sm font-medium">选择来源</h3>
+        <h3 className="mb-3 text-sm font-semibold tracking-tight">选择来源</h3>
         <div className="grid gap-2">
           {ADD_SOURCES.map((source) => {
             const Icon = source.icon
             const card = (
-              <span className="group flex w-full items-center gap-3 rounded-xl border bg-card/40 px-4 py-3 text-left transition-colors hover:border-edge-strong hover:bg-secondary/40">
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-background/70 text-muted-foreground group-hover:text-foreground">
+              <span className="tb-slab group flex w-full touch-manipulation items-center gap-3.5 rounded-[14px] px-4 py-3 text-left transition-colors hover:bg-[var(--juice-w4)]">
+                <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[var(--juice-w6)] text-muted-foreground transition-colors group-hover:text-foreground">
                   <Icon className="size-4" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
-                    <span className="text-sm font-medium">{source.title}</span>
+                    <span className="text-sm font-medium text-foreground">{source.title}</span>
                     {source.kind === 'catalog' && (
-                      <Badge className="text-[10px]" variant="secondary">推荐</Badge>
+                      <Badge variant="signal">推荐</Badge>
                     )}
                   </span>
-                  <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                  <span className="mt-0.5 block text-xs leading-4.5 text-muted-foreground">
                     {source.blurb}
                   </span>
                 </span>
@@ -142,12 +142,12 @@ function WizardBody({
                   existingPaths={[]}
                   key={source.kind}
                   onComplete={setCompletion}
-                  trigger={<button type="button">{card}</button>}
+                  trigger={<button className="w-full rounded-[14px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" type="button">{card}</button>}
                 />
               )
             }
             return (
-              <button key={source.kind} onClick={() => pickSource(source)} type="button">
+              <button className="w-full rounded-[14px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" key={source.kind} onClick={() => pickSource(source)} type="button">
                 {card}
               </button>
             )
@@ -198,10 +198,10 @@ export function AddToolWizard({
         </DialogTrigger>
       )}
       <DialogContent
-        className="top-0 right-0 bottom-0 left-auto flex h-auto max-h-none w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-2xl"
+        className="top-0 right-0 bottom-0 left-auto flex h-auto max-h-none w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 bg-panel p-0 sm:max-w-2xl"
         showCloseButton
       >
-        <DialogHeader className="shrink-0 border-b px-5 py-4 sm:px-6">
+        <DialogHeader className="shrink-0 border-b border-border/80 bg-card px-5 py-4 sm:px-6">
           <DialogTitle className="text-lg">添加工具</DialogTitle>
           <DialogDescription>
             选择工具来源，完成连接配置，然后查看可以使用的工具。
