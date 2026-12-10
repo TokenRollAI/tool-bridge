@@ -1,27 +1,44 @@
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
-import { Slot } from 'radix-ui'
-import { buttonVariants } from '@/components/ui/button-variants'
+import { Button as JuiceButton } from '@tokenroll/juice/primitives'
+import {
+  type ButtonSize,
+  type ButtonVariant,
+  buttonVariants,
+  JUICE_SIZE_MAP,
+  JUICE_VARIANT_MAP,
+} from '@/components/ui/button-variants'
 import { cn } from '@/lib/utils'
+
+type ButtonProps = Omit<React.ComponentProps<'button'>, 'color'> & {
+  asChild?: boolean
+  leftIcon?: React.ReactNode
+  loading?: boolean
+  rightIcon?: React.ReactNode
+  size?: ButtonSize
+  variant?: ButtonVariant
+}
 
 function Button({
   className,
   variant = 'default',
   size = 'default',
   asChild = false,
+  type,
+  ref,
   ...props
-}: React.ComponentProps<'button'>
-  & VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-  }) {
-  const Comp = asChild ? Slot.Root : 'button'
-
+}: ButtonProps) {
   return (
-    <Comp
-      className={cn(buttonVariants({ variant, size, className }))}
+    <JuiceButton
+      asChild={asChild}
+      className={cn(buttonVariants({ variant, size }), className)}
       data-size={size}
       data-slot="button"
-      data-variant={variant}
+      data-variant={JUICE_VARIANT_MAP[variant]}
+      ref={ref}
+      size={JUICE_SIZE_MAP[size]}
+      sound={false}
+      type={type}
+      variant={JUICE_VARIANT_MAP[variant]}
       {...props}
     />
   )
