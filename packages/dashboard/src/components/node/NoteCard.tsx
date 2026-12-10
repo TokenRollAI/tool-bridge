@@ -1,4 +1,4 @@
-import { Loader2, Pencil, StickyNote } from 'lucide-react'
+import { Pencil, StickyNote } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 
 function AddNoteTrigger() {
   return (
-    <Button className="h-6 px-2 text-xs text-muted-foreground" size="sm" variant="ghost">
+    <Button className="h-7 px-2 text-xs text-muted-foreground" size="xs" variant="ghost">
       <StickyNote />
       添加补充说明
     </Button>
@@ -101,8 +101,7 @@ function NoteDialog({
               移除
             </Button>
           )}
-          <Button disabled={invoke.isPending} onClick={save}>
-            {invoke.isPending && <Loader2 className="animate-spin" />}
+          <Button disabled={invoke.isPending} loading={invoke.isPending} onClick={save}>
             保存
           </Button>
         </DialogFooter>
@@ -125,9 +124,9 @@ export function NoteCard({ path, note }: { note?: string, path: string }) {
     )
   }
   return (
-    <div className="flex min-w-0 items-start gap-2.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 sm:px-3.5">
-      <StickyNote className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-      <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm">{note}</p>
+    <div className="flex min-w-0 items-start gap-2.5 rounded-[12px] border border-warn/30 bg-warn-soft/75 px-3.5 py-2.5">
+      <StickyNote className="mt-0.5 size-3.5 shrink-0 text-warn" />
+      <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-foreground">{note}</p>
       <NoteDialog
         current={note}
         path={path}

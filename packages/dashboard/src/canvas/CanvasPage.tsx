@@ -28,11 +28,11 @@ function CanvasBreadcrumb({
       aria-label="当前能力树路径"
       className="flex min-w-0 items-center gap-1 overflow-x-auto font-mono text-[11px]"
     >
-      <GitBranch className="size-3.5 shrink-0 text-foreground" />
+      <GitBranch className="size-3.5 shrink-0 text-signal" />
       <button
         className={cn(
-          'shrink-0 rounded px-1.5 py-1 transition-colors hover:bg-secondary hover:text-foreground',
-          selectedPath === '' ? 'bg-signal-soft text-signal' : 'text-muted-foreground',
+          'shrink-0 rounded-[6px] px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          selectedPath === '' ? 'bg-signal-soft font-medium text-signal' : 'text-muted-foreground',
         )}
         onClick={() => onNavigate('')}
         type="button"
@@ -47,8 +47,8 @@ function CanvasBreadcrumb({
             <span aria-hidden className="text-muted-foreground/55">/</span>
             <button
               className={cn(
-                'rounded px-1.5 py-1 transition-colors hover:bg-secondary hover:text-foreground',
-                active ? 'bg-signal-soft text-signal' : 'text-muted-foreground',
+                'rounded-[6px] px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                active ? 'bg-signal-soft font-medium text-signal' : 'text-muted-foreground',
               )}
               onClick={() => onNavigate(path)}
               type="button"
@@ -139,16 +139,15 @@ export function CanvasPage() {
           selectedPath={selectedPath}
         />
 
-        <div className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-5.5rem)] items-center gap-2 rounded-md bg-background p-1.5">
+        <div className="tb-pop absolute top-3 left-3 z-10 flex max-w-[calc(100%-5.5rem)] items-center gap-2 rounded-[12px] border border-border/70 px-2.5 py-1.5">
           <CanvasBreadcrumb onNavigate={select} selectedPath={selectedPath} />
         </div>
-
       </div>
 
       {open && (
         <aside
           className={cn(
-            'flex h-full w-full flex-col border-l bg-panel',
+            'flex h-full w-full flex-col border-l border-border/80 bg-panel',
             'lg:w-[420px] lg:shrink-0',
           )}
         >

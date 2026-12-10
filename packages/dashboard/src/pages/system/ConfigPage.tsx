@@ -1,4 +1,5 @@
 import { type ConfigStatus, parseRuntimeConfig } from '@tool-bridge/sdk/client'
+import { Spinner } from '@tokenroll/juice/primitives'
 import { Play, RefreshCw, Save } from 'lucide-react'
 import { useState } from 'react'
 import { useConfigSchema, useManagedConfig } from '@/lib/management'
@@ -38,52 +39,54 @@ function ConfigEditor({ status, schema, refresh }: { refresh: () => Promise<unkn
     } finally { setBusy(false) }
   }
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3 border-b py-4 text-sm">
-        <Badge variant="outline">{status.state}</Badge>
-        <span>
+    <div className="space-y-5">
+      <div className="tb-slab flex flex-wrap items-center gap-3 rounded-[16px] px-5 py-4 text-sm">
+        <Badge variant={status.state === 'applied' ? 'ok' : 'warn'}>{status.state}</Badge>
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">
           期望版本
-          {status.revision}
+          {' '}
+          <strong className="text-foreground">{status.revision}</strong>
         </span>
-        <span>
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">
           生效版本
-          {status.appliedRevision}
+          {' '}
+          <strong className="text-foreground">{status.appliedRevision}</strong>
         </span>
-        <Button disabled={busy || status.state === 'applied'} onClick={() => void run('apply')} size="sm">
-          <Play />
+        <Button className="sm:ml-auto" disabled={busy || status.state === 'applied'} loading={busy} onClick={() => void run('apply')} size="sm">
+          {!busy && <Play />}
           应用已保存版本
         </Button>
       </div>
-      {status.lastError && <p className="text-sm text-destructive" role="alert">上次应用失败，请检查服务状态后重试。</p>}
+      {status.lastError && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">上次应用失败，请检查服务状态后重试。</p>}
       {changed.length > 0 && (
-        <section className="py-2 text-sm">
-          <h2 className="font-medium">等待生效的字段</h2>
+        <section className="tb-slab rounded-[16px] p-5 text-sm">
+          <h2 className="font-semibold tracking-tight">等待生效的字段</h2>
           <table className="mt-3 w-full table-fixed text-left text-sm">
             <thead className="text-xs text-muted-foreground">
               <tr>
-                <th className="py-2">字段</th>
-                <th>期望值</th>
-                <th>生效值</th>
+                <th className="py-2 font-medium">字段</th>
+                <th className="font-medium">期望值</th>
+                <th className="font-medium">生效值</th>
               </tr>
             </thead>
             <tbody>
               {changed.map(field => (
-                <tr className="border-t" key={field.key}>
-                  <th className="py-2 pr-2 font-normal">{field.label}</th>
+                <tr className="border-t border-border/70" key={field.key}>
+                  <th className="py-2.5 pr-2 font-normal">{field.label}</th>
                   <td className="break-all pr-2 font-mono text-xs">{JSON.stringify(status.desired[field.key as keyof typeof status.desired])}</td>
-                  <td className="break-all font-mono text-xs">{JSON.stringify(status.effective[field.key as keyof typeof status.effective])}</td>
+                  <td className="break-all font-mono text-xs text-muted-foreground">{JSON.stringify(status.effective[field.key as keyof typeof status.effective])}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </section>
       )}
-      <section className="border-t py-5">
-        <h2 className="mb-5 text-lg font-semibold">运行设置</h2>
+      <section className="tb-slab rounded-[16px] p-5 sm:p-6">
+        <h2 className="mb-5 text-base font-semibold tracking-tight">运行设置</h2>
         <SchemaFields disabled={busy} fields={fields} idPrefix="runtime-config" onChange={setSettings} value={settings} />
-        <div className="mt-6 flex flex-wrap items-center gap-3 border-t pt-4">
-          <Button disabled={busy} onClick={() => void run('update')} variant={status.state === 'applied' ? 'default' : 'secondary'}>
-            <Save />
+        <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-border/70 pt-4">
+          <Button disabled={busy} loading={busy} onClick={() => void run('update')} variant={status.state === 'applied' ? 'default' : 'secondary'}>
+            {!busy && <Save />}
             保存配置
           </Button>
           <p className="text-xs text-muted-foreground">保存与应用分别执行；冲突时不会覆盖其他管理员的修改。</p>
@@ -99,7 +102,7 @@ export function ConfigPage() {
   const config = useManagedConfig()
   const schema = useConfigSchema()
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="workspace-page max-w-5xl space-y-6">
       <PageHeader
         actions={(
           <Button onClick={() => void config.refetch()} size="sm" variant="outline">
@@ -110,8 +113,13 @@ export function ConfigPage() {
         description="管理运行设置，并核对期望配置与实际生效版本。"
         title="实例设置"
       />
-      {(config.isError || schema.isError) && <p role="alert">配置读取失败，需要部署管理员权限。</p>}
-      {(config.isPending || schema.isPending) && <p role="status">正在读取配置…</p>}
+      {(config.isError || schema.isError) && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">配置读取失败，需要部署管理员权限。</p>}
+      {(config.isPending || schema.isPending) && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          <Spinner size="xs" />
+          正在读取配置…
+        </p>
+      )}
       {config.data && schema.data && <ConfigEditor key={config.data.revision} refresh={config.refetch} schema={schema.data} status={config.data} />}
     </div>
   )

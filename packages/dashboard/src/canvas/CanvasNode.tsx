@@ -63,30 +63,30 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
     <div
       aria-label={`${pathLabel}，${node.description || '无描述'}`}
       className={cn(
-        'group relative flex overflow-hidden rounded-[14px] border bg-panel text-left transition-colors',
-        selected ? 'border-signal ring-1 ring-signal' : 'border-edge-strong hover:border-input',
+        'group relative flex overflow-hidden rounded-[14px] border bg-card text-left shadow-[var(--juice-shadow-slab)] transition-[border-color,box-shadow]',
+        selected ? 'border-signal ring-2 ring-signal/35' : 'border-border/90 hover:border-edge-strong',
       )}
       style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
     >
       <Handle
-        className="!size-1.5 !border-0 !bg-border"
+        className="!size-1.5 !border-0 !bg-edge-strong"
         isConnectable={false}
         position={Position.Left}
         type="target"
       />
 
       <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2">
-        <span className="shrink-0 text-muted-foreground">
+        <span className={cn('grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--juice-w6)] text-muted-foreground transition-colors', selected && 'bg-signal-soft text-signal')}>
           <Icon className="size-4" strokeWidth={1.75} />
         </span>
 
         <div className="min-w-0 flex-1 self-stretch">
           <div className="flex items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate font-mono text-[13px] leading-tight font-medium">
+            <span className="min-w-0 flex-1 truncate font-mono text-[13px] leading-tight font-medium text-foreground">
               {node.label}
             </span>
             {node.remoteScope && node.kind === 'remote' && (
-              <span className="shrink-0 px-1 font-mono text-[8px] leading-3 text-muted-foreground">
+              <span className="shrink-0 rounded-[4px] bg-[var(--juice-w6)] px-1 py-0.5 font-mono text-[8px] leading-none text-muted-foreground">
                 REMOTE
               </span>
             )}
@@ -100,7 +100,7 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
             {node.description || '该节点没有提供说明'}
           </p>
 
-          <div className="mt-1 flex items-center gap-2 font-mono text-[9px] text-muted-foreground">
+          <div className="mt-1 flex items-center gap-2 font-mono text-[9px] text-ink-3">
             <span>{node.virtualRoot ? 'ROOT' : node.kind}</span>
             {expandable && (
               <span className="tabular-nums">
@@ -117,7 +117,7 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
             <button
               aria-expanded={node.expanded}
               aria-label={node.expanded ? `折叠 ${pathLabel}` : `展开 ${pathLabel}`}
-              className="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               data-expand-toggle
               disabled={node.loading}
               onClick={event => runAction(event, node, 'toggle')}
@@ -135,7 +135,7 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
           )}
           <button
             aria-label={`查看 ${pathLabel} 详情`}
-            className="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             onClick={event => runAction(event, node, 'inspect')}
             title="查看详情"
             type="button"
@@ -147,9 +147,9 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
               aria-expanded={node.commandsOpen === true}
               aria-label={node.commandsOpen ? `隐藏 ${pathLabel} 的命令` : `显示 ${pathLabel} 的命令`}
               className={cn(
-                'grid size-6 place-items-center rounded-md text-muted-foreground transition-colors',
-                'hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                node.commandsOpen && 'bg-secondary text-foreground',
+                'grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors',
+                'hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                node.commandsOpen && 'bg-signal-soft text-signal',
                 node.commandError && 'text-destructive',
               )}
               disabled={node.commandLoading}
@@ -167,7 +167,7 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
           {node.canMountChild && (
             <button
               aria-label={`在 ${pathLabel} 下挂载节点`}
-              className="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               onClick={event => runAction(event, node, 'add')}
               title="挂载子节点"
               type="button"
@@ -178,7 +178,7 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
           {node.canUnmountSelf && (
             <button
               aria-label={`卸载 ${pathLabel}`}
-              className="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               onClick={event => runAction(event, node, 'delete')}
               title="卸载节点"
               type="button"
@@ -190,7 +190,7 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
       </div>
 
       <Handle
-        className="!size-1.5 !border-0 !bg-border"
+        className="!size-1.5 !border-0 !bg-edge-strong"
         isConnectable={false}
         position={Position.Right}
         type="source"
@@ -208,26 +208,26 @@ function CommandCanvasNode({ node }: { node: InteractiveFlowNodeData }) {
   return (
     <div
       aria-label={`${pathLabel}，${node.description}`}
-      className="group relative flex overflow-hidden rounded-[14px] border border-edge-strong bg-panel text-left transition-colors hover:border-input"
+      className="group relative flex overflow-hidden rounded-[14px] border border-border/90 bg-card text-left shadow-[var(--juice-shadow-slab)] transition-colors hover:border-edge-strong"
       style={{ width: COMMAND_NODE_WIDTH, height: COMMAND_NODE_HEIGHT }}
     >
       <Handle
-        className="!size-1.5 !border-0 !bg-input"
+        className="!size-1.5 !border-0 !bg-edge-strong"
         isConnectable={false}
         position={Position.Left}
         type="target"
       />
 
       <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2">
-        <span className="grid size-8 shrink-0 place-items-center text-muted-foreground">
+        <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--juice-w6)] text-muted-foreground">
           {isOverflow ? <ArrowUpRight className="size-4" /> : <TerminalSquare className="size-4" />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-mono text-[12px] leading-tight font-medium">{node.label}</p>
+          <p className="truncate font-mono text-[12px] leading-tight font-medium text-foreground">{node.label}</p>
           <p className="mt-1 truncate text-[10px] leading-4 text-muted-foreground" title={node.description}>
             {node.description}
           </p>
-          <div className="mt-1 flex items-center gap-1.5 font-mono text-[9px] text-muted-foreground">
+          <div className="mt-1 flex items-center gap-1.5 font-mono text-[9px] text-ink-3">
             {isOverflow
               ? <span>完整目录</span>
               : (
@@ -247,7 +247,7 @@ function CommandCanvasNode({ node }: { node: InteractiveFlowNodeData }) {
 
         <button
           aria-label={isOverflow ? `查看 ${node.path} 的完整命令目录` : `调用 ${node.commandName}`}
-          className="nodrag nowheel grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="nodrag nowheel grid size-7 shrink-0 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           onClick={event => runAction(event, node, action)}
           title={isOverflow ? '查看完整命令目录' : '打开调用面板'}
           type="button"

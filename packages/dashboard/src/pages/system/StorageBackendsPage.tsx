@@ -1,4 +1,5 @@
 import { parseStorageWrite, type StorageBackendView } from '@tool-bridge/sdk/client'
+import { Spinner } from '@tokenroll/juice/primitives'
 import { Plus, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmAction } from '@/components/ConfirmAction'
@@ -47,7 +48,7 @@ export function StorageBackendsPage() {
     } catch { setError('请填写完整的连接信息。凭证仅用于本次保存。') }
   }
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="workspace-page max-w-6xl space-y-5">
       <PageHeader
         actions={(
           <div className="flex gap-2">
@@ -72,10 +73,10 @@ export function StorageBackendsPage() {
         title="存储后端"
       />
       {editing && (
-        <section className="border-t py-5">
-          <h2 className="mb-4 text-lg font-semibold">{editing === 'new' ? '新建 S3 后端' : `轮换凭证 · ${editing.name}`}</h2>
+        <section className="tb-slab rounded-[16px] p-5 sm:p-6">
+          <h2 className="mb-4 text-base font-semibold tracking-tight">{editing === 'new' ? '新建 S3 后端' : `轮换凭证 · ${editing.name}`}</h2>
           {editing === 'new' && (
-            <div className="mb-4 grid gap-2">
+            <div className="mb-4 grid gap-1.5">
               <Label htmlFor="backend-name">名称</Label>
               <Input id="backend-name" onChange={event => setName(event.target.value)} value={name} />
             </div>
@@ -83,45 +84,47 @@ export function StorageBackendsPage() {
           <StorageConnectionFields credentialsOnly={editing !== 'new'} disabled={busy} onChange={setConnection} value={connection} />
           <p className="mt-4 text-xs text-muted-foreground">凭证加密保存，不会回显。存储位置创建后不可修改；更换位置请添加新后端。</p>
           <div className="mt-5 flex gap-2">
-            <Button disabled={busy} onClick={() => void submit()}>保存</Button>
+            <Button disabled={busy} loading={busy} onClick={() => void submit()}>保存</Button>
             <Button disabled={busy} onClick={reset} variant="outline">取消</Button>
           </div>
         </section>
       )}
-      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      {notice && <p className="text-sm text-ok" role="status">{notice}</p>}
-      {backends.isError && <p role="alert">读取失败，需要部署管理员权限。</p>}
-      {backends.isPending && <p role="status">正在读取存储后端…</p>}
+      {error && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">{error}</p>}
+      {notice && <p className="rounded-[12px] border border-ok/30 bg-ok-soft px-4 py-3 text-sm text-ok" role="status">{notice}</p>}
+      {backends.isError && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">读取失败，需要部署管理员权限。</p>}
+      {backends.isPending && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          <Spinner size="xs" />
+          正在读取存储后端…
+        </p>
+      )}
       <div className="grid gap-4 lg:grid-cols-2">
         {backends.data?.items.map(backend => (
-          <section className="min-w-0 border-t py-5" key={backend.id}>
+          <section className="tb-slab min-w-0 rounded-[16px] p-5" key={backend.id}>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold">{backend.name}</h2>
-              {backend.active && <Badge>新上传默认</Badge>}
-              <Badge variant="outline">{backend.validated ? '已验证' : '待验证'}</Badge>
+              <h2 className="text-base font-semibold tracking-tight">{backend.name}</h2>
+              {backend.active && <Badge variant="signal">新上传默认</Badge>}
+              <Badge variant={backend.validated ? 'ok' : 'outline'}>{backend.validated ? '已验证' : '待验证'}</Badge>
             </div>
-            <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+            <dl className="tb-well mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 p-3.5 text-sm">
               <dt className="text-muted-foreground">服务地址</dt>
-              <dd className="break-all">{backend.endpoint}</dd>
+              <dd className="break-all font-mono text-xs">{backend.endpoint}</dd>
               <dt className="text-muted-foreground">Bucket</dt>
-              <dd className="break-all">{backend.bucket}</dd>
+              <dd className="break-all font-mono text-xs">{backend.bucket}</dd>
               <dt className="text-muted-foreground">Region</dt>
-              <dd>{backend.region}</dd>
+              <dd className="font-mono text-xs">{backend.region}</dd>
               <dt className="text-muted-foreground">配置版本</dt>
-              <dd>
+              <dd className="font-mono text-xs tabular-nums">
                 {backend.revision}
-                {' '}
-                · 凭证
-                {' '}
+                {' · 凭证 '}
                 {backend.credentialGeneration}
               </dd>
             </dl>
             {backend.validation && (
-              <p className="mt-3 text-xs text-muted-foreground">
+              <p className="mt-3 text-xs tabular-nums text-muted-foreground">
                 最近验证：
                 {new Date(backend.validation.at).toLocaleString()}
-                {' '}
-                · 清理
+                {' · 清理'}
                 {backend.validation.cleanupSucceeded ? '完成' : '失败'}
               </p>
             )}

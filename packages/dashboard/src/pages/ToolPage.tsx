@@ -32,24 +32,24 @@ export function ToolPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-7 lg:px-10">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <Button asChild size="sm" variant="ghost">
           <Link to={from}>
             <ArrowLeft />
             {returnLabel}
           </Link>
         </Button>
-        <Button asChild size="sm" variant="ghost">
+        <Button asChild size="sm" variant="outline">
           <Link to={`/nodes/${encodeTreePath(path)}`}>
             <ArrowUpRight />
             查看所属节点
           </Link>
         </Button>
       </div>
-      <header className="mb-7 flex min-w-0 items-start gap-3">
+      <header className="mb-6 flex min-w-0 items-start gap-3 border-b border-border/80 pb-5">
         <div className="min-w-0 flex-1">
-          <h1 className="mt-1 break-words text-2xl font-semibold tracking-tight">{tool || '选择一个命令'}</h1>
-          <p className="mt-2 break-all font-mono text-xs text-muted-foreground">
+          <h1 className="break-words font-mono text-2xl font-semibold tracking-tight">{tool || '选择一个命令'}</h1>
+          <p className="mt-1.5 inline-flex max-w-full items-center rounded-[6px] bg-[var(--juice-w6)] px-2 py-0.5 break-all font-mono text-xs text-muted-foreground">
             /
             {path}
           </p>
@@ -59,8 +59,8 @@ export function ToolPage() {
       {help.isPending
         ? (
             <div aria-label="正在加载工具" className="grid gap-5 lg:grid-cols-2">
-              <Skeleton className="h-96" />
-              <Skeleton className="h-96" />
+              <Skeleton className="h-96 rounded-[16px]" />
+              <Skeleton className="h-96 rounded-[16px]" />
             </div>
           )
         : help.isError

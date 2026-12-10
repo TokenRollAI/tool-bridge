@@ -91,7 +91,7 @@ export function DevicesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+    <div className="workspace-page">
       <PageHeader
         actions={(
           <>
@@ -123,7 +123,7 @@ export function DevicesPage() {
           </DialogHeader>
           <div className="grid gap-5 py-2">
             <div className="min-w-0">
-              <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted-foreground">
+              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
                 在目标机器执行命令，保持进程运行。连接成功后，设备声明的 shell / fs
                 工具将出现在设备列表与能力树中。
               </p>
@@ -133,7 +133,7 @@ export function DevicesPage() {
                   需要具备 register 权限的 SK
                 </span>
                 <Link
-                  className="inline-flex items-center gap-1 text-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+                  className="inline-flex items-center gap-1 text-foreground underline decoration-border underline-offset-4 hover:text-signal"
                   onClick={() => changeConnectOpen(false)}
                   to="/manage/sk"
                 >
@@ -143,14 +143,14 @@ export function DevicesPage() {
               </div>
             </div>
 
-            <div className="min-w-0 py-2">
+            <div className="tb-well min-w-0 p-3.5">
               <div className="mb-2 flex items-center justify-between gap-3">
-                <span className="font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
+                <span className="font-mono text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
                   连接命令
                 </span>
                 <CopyButton label="复制 connect 命令" value={connectCmd} />
               </div>
-              <code className="block overflow-x-auto rounded-md bg-tone-subtle px-3 py-3 font-mono text-xs leading-5 whitespace-nowrap text-foreground">
+              <code className="block overflow-x-auto rounded-[8px] border border-border/70 bg-card px-3 py-2.5 font-mono text-xs leading-5 whitespace-nowrap text-foreground">
                 {connectCmd}
               </code>
               <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
@@ -158,10 +158,11 @@ export function DevicesPage() {
               </p>
             </div>
           </div>
-          <Button onClick={() => {
-            changeConnectOpen(false)
-            void refresh()
-          }}
+          <Button
+            onClick={() => {
+              changeConnectOpen(false)
+              void refresh()
+            }}
           >
             已运行命令，刷新设备列表
           </Button>
@@ -174,17 +175,17 @@ export function DevicesPage() {
         </p>
       )}
 
-      <section className="mt-4 min-w-0">
-        <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+      <section className="tb-slab mt-4 min-w-0 overflow-hidden rounded-[16px]">
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold">设备会话</h2>
+            <h2 className="text-sm font-semibold tracking-tight">设备会话</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               离线设备保留注册路径，重新连接后自动复用。
             </p>
           </div>
           <p
             aria-live="polite"
-            className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
+            className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground"
           >
             <Clock3 className="size-3.5" />
             {list.isRefetching
@@ -197,7 +198,7 @@ export function DevicesPage() {
 
         {list.isPending
           ? (
-              <div className="grid gap-2 p-4">
+              <div className="grid gap-2.5 p-4">
                 <Skeleton className="h-10 w-full" />
                 <Skeleton className="h-10 w-4/6" />
               </div>
@@ -254,7 +255,7 @@ export function DevicesPage() {
                           <TableCell>
                             <div className="flex items-center gap-2 sm:gap-3">
                               <div className="min-w-0">
-                                <Link className="block max-w-32 truncate font-mono text-xs text-foreground hover:underline sm:max-w-64 sm:text-sm" to={`/nodes/${encodeTreePath(device.path)}?tab=invoke`}>{device.path}</Link>
+                                <Link className="block max-w-32 truncate font-mono text-xs font-medium text-foreground hover:underline sm:max-w-64 sm:text-[13px]" to={`/nodes/${encodeTreePath(device.path)}?tab=invoke`}>{device.path}</Link>
                                 <p className="mt-0.5 hidden text-xs text-muted-foreground sm:block">设备</p>
                                 <div className="mt-1.5 sm:hidden"><PresenceBadge state={presence.state} /></div>
                               </div>
@@ -268,12 +269,6 @@ export function DevicesPage() {
                               {device.description || '设备通过反向通道注册的能力集合'}
                             </p>
                           </TableCell>
-                          {/*
-                            最近活动优先取 lastSeenAt(存活观察:hello / 心跳 / 成功调用)。
-                            心跳刷 lastSeenAt 但**不动** updatedAt(心跳不是元数据变更),所以
-                            updatedAt 只能表示"注册信息最后一次改动",拿它当活跃度会低报。
-                            旧数据没有 lastSeenAt 时回落到 updatedAt。
-                          */}
                           <TableCell className="hidden lg:table-cell" title={presence.lastSeenAt ?? device.updatedAt}>
                             <p className="font-mono text-xs text-foreground">
                               {formatActivity(presence.lastSeenAt ?? device.updatedAt)}

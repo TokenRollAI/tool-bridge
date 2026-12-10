@@ -4,7 +4,6 @@ import {
   Copy,
   KeyRound,
   KeySquare,
-  Loader2,
   Plus,
   Search,
   ShieldOff,
@@ -98,14 +97,14 @@ function ScopeGroup({
                 occurrences.set(baseKey, occurrence)
                 return (
                   <span
-                    className={`inline-flex max-w-full flex-wrap items-center break-all rounded-md border text-[10px] ${
+                    className={`inline-flex max-w-full flex-wrap items-center break-all rounded-[8px] border text-[10px] ${
                       danger
-                        ? 'border-destructive/25 bg-destructive/[0.04]'
-                        : 'border-border bg-tone-subtle'
+                        ? 'border-destructive/25 bg-destructive-soft/60'
+                        : 'border-border/80 bg-[var(--juice-w4)]'
                     }`}
                     key={`${baseKey}:${occurrence}`}
                   >
-                    <code className="border-r px-1.5 py-1 font-mono font-medium">{scope.pattern}</code>
+                    <code className="border-r border-border/70 px-1.5 py-1 font-mono font-medium">{scope.pattern}</code>
                     <span className="px-1.5 py-1 font-mono text-muted-foreground">
                       {scope.actions.join(' · ')}
                     </span>
@@ -133,7 +132,7 @@ function ScopeSummary({ scopes, registerPaths }: { registerPaths?: string[], sco
           <div className="flex flex-wrap gap-1">
             {registerPaths.map(path => (
               <code
-                className="rounded border border-edge-strong bg-primary/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-foreground"
+                className="rounded-[6px] border border-border bg-[var(--juice-w6)] px-1.5 py-0.5 font-mono text-[10px] text-foreground"
                 key={path}
               >
                 {path}
@@ -148,7 +147,7 @@ function ScopeSummary({ scopes, registerPaths }: { registerPaths?: string[], sco
 
 function Lifecycle({ sk, status }: { sk: SecretKeyInfo, status: SkStatus }) {
   return (
-    <div className="grid gap-1.5 text-[11px]">
+    <div className="grid gap-1.5 text-[11px] tabular-nums">
       <div className="flex items-center justify-between gap-2">
         <span className="text-muted-foreground">签发</span>
         <time className="font-mono" dateTime={sk.createdAt}>
@@ -178,10 +177,7 @@ function Lifecycle({ sk, status }: { sk: SecretKeyInfo, status: SkStatus }) {
 function StatusBadge({ status }: { status: SkStatus }) {
   if (status === 'disabled') {
     return (
-      <Badge
-        className="border-destructive/35 bg-destructive/[0.04] text-destructive"
-        variant="outline"
-      >
+      <Badge variant="destructive">
         <span className="size-1.5 rounded-full bg-current" />
         disabled
       </Badge>
@@ -189,14 +185,14 @@ function StatusBadge({ status }: { status: SkStatus }) {
   }
   if (status === 'expired') {
     return (
-      <Badge className="border-warn/35 bg-warn/[0.04] text-warn" variant="outline">
+      <Badge variant="warn">
         <span className="size-1.5 rounded-full bg-current" />
         expired
       </Badge>
     )
   }
   return (
-    <Badge className="border-ok/35 bg-ok/[0.04] text-ok" variant="outline">
+    <Badge variant="ok">
       <span className="size-1.5 rounded-full bg-current" />
       active
     </Badge>
@@ -240,7 +236,6 @@ function CreateSkDialog({
           onIssued({ id: data.key.id, secret: data.secret })
           resetDraft()
           invalidate('sk-list')
-          // 明文已转移到不可意外关闭的一次性结果弹窗，立即清除 mutation data 副本。
           setTimeout(() => invoke.reset(), 0)
         },
         onError: error => setErr(error.message),
@@ -272,7 +267,7 @@ function CreateSkDialog({
         onPointerDownOutside={event => invoke.isPending && event.preventDefault()}
         showCloseButton={!invoke.isPending}
       >
-        <DialogHeader className="border-b px-5 py-5 sm:px-6">
+        <DialogHeader className="border-b border-border/80 px-5 py-5 sm:px-6">
           <DialogTitle>签发 Secret Key</DialogTitle>
           <DialogDescription>
             从身份开始，再定义权限与生命周期。deny 始终优先，无匹配默认拒绝。
@@ -283,7 +278,7 @@ function CreateSkDialog({
           <SkFormFields disabled={invoke.isPending} onChange={setForm} state={form} />
           {err && (
             <p
-              className="rounded-md border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-xs text-destructive"
+              className="rounded-[10px] border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-xs text-destructive"
               role="alert"
             >
               {err}
@@ -291,7 +286,7 @@ function CreateSkDialog({
           )}
         </div>
 
-        <DialogFooter className="border-t bg-background px-5 py-4 sm:px-6">
+        <DialogFooter className="border-t border-border/80 bg-card px-5 py-4 sm:px-6">
           <Button
             disabled={invoke.isPending}
             onClick={() => setOpen(false)}
@@ -300,8 +295,7 @@ function CreateSkDialog({
           >
             取消
           </Button>
-          <Button disabled={invoke.isPending} onClick={submit}>
-            {invoke.isPending && <Loader2 className="animate-spin" />}
+          <Button disabled={invoke.isPending} loading={invoke.isPending} onClick={submit}>
             {invoke.isPending ? '正在签发…' : '签发并显示一次明文'}
           </Button>
         </DialogFooter>
@@ -321,8 +315,6 @@ export function SkPage() {
 
   const refresh = () => invalidate('sk-list')
 
-  // 不吞 rejection:onError 已 toast,拒绝向上传递让 ConfirmAction 的禁用弹窗保留、允许重试;
-  // 启用路径的调用方自行 .catch 掉。
   const setDisabled = (sk: SecretKeyInfo, disabled: boolean) =>
     invoke.mutateAsync(
       { commandPath: 'system/sk/update', args: { id: sk.id, patch: { disabled } } },
@@ -366,7 +358,7 @@ export function SkPage() {
   const hasFilters = needle !== '' || statusFilter !== 'all'
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+    <div className="workspace-page">
       <PageHeader
         actions={<CreateSkDialog onIssued={setIssued} />}
         description={(
@@ -381,29 +373,26 @@ export function SkPage() {
       />
 
       {!list.isPending && !list.isError && (
-        <p aria-label="Secret Key 状态概览" className="mt-6 text-sm text-muted-foreground">
+        <p aria-label="Secret Key 状态概览" className="mt-5 text-sm tabular-nums text-muted-foreground">
           {`已加载 ${all.length} 把 · 有效 ${statusCounts.active} · 已禁用 ${statusCounts.disabled} · 已过期 ${statusCounts.expired}`}
         </p>
       )}
 
-      <section aria-label="SK 列表" className="mt-6 min-w-0">
-        <div className="flex flex-col gap-3 border-b bg-muted/10 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between">
+      <section aria-label="SK 列表" className="tb-slab mt-4 min-w-0 overflow-hidden rounded-[16px]">
+        <div className="flex flex-col gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="grid size-8 shrink-0 place-items-center rounded-md border bg-background text-foreground">
+            <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-foreground shadow-[var(--juice-shadow-pill)]">
               <KeySquare aria-hidden="true" className="size-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-medium">访问身份</h2>
-              <p className="text-xs text-muted-foreground">
+              <h2 className="text-sm font-semibold tracking-tight">访问身份</h2>
+              <p className="text-xs tabular-nums text-muted-foreground">
                 已加载
                 {' '}
                 {all.length}
-                {' '}
-                把，当前显示
-                {' '}
+                {' 把，当前显示 '}
                 {items.length}
-                {' '}
-                把
+                {' 把'}
               </p>
             </div>
           </div>
@@ -419,22 +408,22 @@ export function SkPage() {
                 value={filter}
               />
             </div>
-            <fieldset className="flex min-w-0 overflow-x-auto rounded-md border bg-background p-0.5">
+            <fieldset className="flex min-w-0 gap-1 overflow-x-auto rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)]">
               <legend className="sr-only">按状态过滤</legend>
               {STATUS_FILTERS.map((option) => {
                 const count = option.value === 'all' ? all.length : statusCounts[option.value]
                 return (
                   <Button
                     aria-pressed={statusFilter === option.value}
-                    className="gap-1.5"
+                    className={statusFilter === option.value ? 'gap-1.5 bg-card text-foreground shadow-[var(--juice-shadow-pill)]' : 'gap-1.5'}
                     key={option.value}
                     onClick={() => setStatusFilter(option.value)}
                     size="xs"
                     type="button"
-                    variant={statusFilter === option.value ? 'secondary' : 'ghost'}
+                    variant="ghost"
                   >
                     {option.label}
-                    <span className="font-mono text-[10px] text-muted-foreground">{count}</span>
+                    <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{count}</span>
                   </Button>
                 )
               })}
@@ -496,7 +485,7 @@ export function SkPage() {
                   <div className="overflow-x-auto">
                     <Table className="w-full">
                       <TableHeader>
-                        <TableRow className="bg-muted/15">
+                        <TableRow>
                           <TableHead className="w-[270px]">身份与用途</TableHead>
                           <TableHead className="hidden md:table-cell">权限边界</TableHead>
                           <TableHead className="hidden w-[170px] lg:table-cell">生命周期</TableHead>
@@ -519,17 +508,16 @@ export function SkPage() {
                                       {sk.description || '未填写用途说明'}
                                     </p>
                                     <div className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                                      <span className="uppercase tracking-[0.12em]">id</span>
+                                      <span className="uppercase tracking-[0.1em]">id</span>
                                       <code className="max-w-40 truncate font-mono">{sk.id}</code>
                                       <CopyButton label="复制 id" value={sk.id} />
                                     </div>
                                   </div>
                                 </div>
                               </TableCell>
-                              <TableCell className="hidden py-4 md:table-cell">
+                              <TableCell className="hidden py-4 tabular-nums md:table-cell">
                                 {sk.scopes.length}
-                                {' '}
-                                条规则
+                                {' 条规则'}
                               </TableCell>
                               <TableCell className="hidden py-4 lg:table-cell">
                                 <Lifecycle sk={sk} status={status} />
@@ -544,32 +532,30 @@ export function SkPage() {
                                   </DialogTrigger>
                                   <DialogContent className="inset-y-0 right-0 left-auto flex h-svh max-h-svh w-full max-w-full translate-x-0 translate-y-0 flex-col overflow-y-auto rounded-none border-y-0 bg-panel sm:max-w-[420px]">
                                     <DialogHeader>
-                                      <DialogTitle>{sk.owner}</DialogTitle>
+                                      <DialogTitle className="font-mono">{sk.owner}</DialogTitle>
                                       <DialogDescription>{sk.description || '访问密钥详情'}</DialogDescription>
                                     </DialogHeader>
-                                    <code className="break-all text-xs">{sk.id}</code>
+                                    <code className="tb-well break-all px-3 py-2 font-mono text-xs">{sk.id}</code>
                                     <StatusBadge status={status} />
-                                    <h3 className="mt-3 text-sm font-semibold">权限边界</h3>
+                                    <h3 className="mt-2 text-sm font-semibold">权限边界</h3>
                                     <ScopeSummary registerPaths={sk.registerPaths} scopes={sk.scopes} />
                                     <Lifecycle sk={sk} status={status} />
-                                    <div className="mt-3 flex gap-2 border-t pt-4">
+                                    <div className="mt-3 flex gap-2 border-t border-border/80 pt-4">
                                       {sk.disabled
                                         ? (
-                                      // 启用是恢复访问，非破坏性，直接点击。
                                             <Button
                                               aria-label="启用"
                                               disabled={invoke.isPending}
                                               onClick={() => { void setDisabled(sk, false).catch(() => {}) }}
                                               size="sm"
                                               title="启用"
-                                              variant="ghost"
+                                              variant="outline"
                                             >
                                               <Check />
                                               启用
                                             </Button>
                                           )
                                         : (
-                                      // 禁用会立即拒绝该 SK 的所有请求，与吊销的确认标准对齐。
                                             <ConfirmAction
                                               actionLabel="禁用"
                                               description={<p>禁用后该 SK 的所有请求会立即被拒绝（引用它的 Agent/设备随即断开）。可随时重新启用。</p>}
@@ -581,7 +567,7 @@ export function SkPage() {
                                                   disabled={invoke.isPending}
                                                   size="sm"
                                                   title="禁用"
-                                                  variant="ghost"
+                                                  variant="outline"
                                                 >
                                                   <Ban />
                                                   禁用
@@ -631,9 +617,9 @@ export function SkPage() {
       </section>
 
       <Dialog open={issued !== null}>
-        <DialogContent className="p-4 sm:p-6" showCloseButton={false}>
+        <DialogContent className="p-5 sm:p-6" showCloseButton={false}>
           <DialogHeader>
-            <div className="mb-1 grid size-10 place-items-center rounded-lg border border-edge-strong bg-primary/10 text-foreground">
+            <div className="mb-1 grid size-10 place-items-center rounded-[10px] bg-signal-soft text-signal">
               <KeyRound aria-hidden="true" className="size-5" />
             </div>
             <DialogTitle className="text-base">SK 已签发，明文仅显示这一次</DialogTitle>
@@ -641,10 +627,10 @@ export function SkPage() {
               服务端只存 sha256 哈希。关闭后无法找回，请立即复制到安全的凭证管理器。
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-2 rounded-lg border bg-muted/15 p-3">
+          <div className="tb-well grid gap-2 p-3">
             <p className="font-mono text-[11px] text-muted-foreground">{issued?.id}</p>
             <div className="flex items-start gap-2">
-              <code className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2.5 font-mono text-xs leading-5 break-all">
+              <code className="min-w-0 flex-1 rounded-[8px] border border-border/80 bg-card px-3 py-2.5 font-mono text-xs leading-5 break-all">
                 {issued?.secret}
               </code>
               <Button

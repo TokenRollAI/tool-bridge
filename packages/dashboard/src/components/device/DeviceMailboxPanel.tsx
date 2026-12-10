@@ -3,7 +3,6 @@ import {
   Ban,
   Eye,
   Inbox,
-  Loader2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -46,7 +45,6 @@ import { EmptyState } from '@/components/EmptyState'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
 
 const STATE_LABEL: Record<DeviceOperationState, string> = {
   cancelled: '已取消',
@@ -59,15 +57,15 @@ const STATE_LABEL: Record<DeviceOperationState, string> = {
   succeeded: '成功',
 }
 
-const STATE_TONE: Record<DeviceOperationState, string> = {
-  cancelled: 'border-muted-foreground/25 text-muted-foreground',
-  claimed: 'border-edge-strong bg-primary/5 text-foreground',
-  expired: 'border-warn/30 bg-warn/5 text-warn',
-  failed: 'border-destructive/30 bg-destructive/5 text-destructive',
-  queued: 'border-transparent bg-secondary text-secondary-foreground',
-  rejected: 'border-destructive/30 bg-destructive/5 text-destructive',
-  result_unknown: 'border-warn/30 bg-warn/5 text-warn',
-  succeeded: 'border-ok/30 bg-ok/5 text-ok',
+const STATE_VARIANT: Record<DeviceOperationState, 'destructive' | 'info' | 'ok' | 'outline' | 'secondary' | 'warn'> = {
+  cancelled: 'outline',
+  claimed: 'info',
+  expired: 'warn',
+  failed: 'destructive',
+  queued: 'secondary',
+  rejected: 'destructive',
+  result_unknown: 'warn',
+  succeeded: 'ok',
 }
 
 function formatTime(value: string): string {
@@ -77,7 +75,7 @@ function formatTime(value: string): string {
 
 function OperationStateBadge({ state }: { state: DeviceOperationState }) {
   return (
-    <Badge className={cn('font-normal', STATE_TONE[state])} variant="outline">
+    <Badge variant={STATE_VARIANT[state]}>
       {STATE_LABEL[state]}
     </Badge>
   )
@@ -86,14 +84,14 @@ function OperationStateBadge({ state }: { state: DeviceOperationState }) {
 function AmbiguityNotice({ operation }: { operation: DeviceOperationDetail }) {
   if (operation.state === 'result_unknown') {
     return (
-      <div className="rounded-md bg-warn-soft p-3 text-xs leading-5 text-warn">
+      <div className="rounded-[12px] border border-warn/30 bg-warn-soft p-3.5 text-xs leading-5 text-warn">
         设备已确认命令开始执行，但无法恢复结果；不要在没有业务幂等保障时直接重试。
       </div>
     )
   }
   if (operation.state === 'expired' && operation.executionMayHaveOccurred) {
     return (
-      <div className="rounded-md bg-warn-soft p-3 text-xs leading-5 text-warn">
+      <div className="rounded-[12px] border border-warn/30 bg-warn-soft p-3.5 text-xs leading-5 text-warn">
         租约期间设备失联且操作过期：服务端无法证明它是否执行过，业务副作用可能已经发生。
       </div>
     )
@@ -142,18 +140,17 @@ function OperationDetailDialog({
               <div className="grid gap-4 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <OperationStateBadge state={operation.state} />
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs tabular-nums text-muted-foreground">
                     第
                     {operation.attempt}
-                    {' '}
-                    次 claim
+                    {' 次 claim'}
                   </span>
                   {operation.cancelRequestedAt && (
                     <Badge variant="outline">已请求取消</Badge>
                   )}
                 </div>
                 <AmbiguityNotice operation={operation} />
-                <dl className="grid gap-x-5 gap-y-3 py-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
+                <dl className="tb-well grid gap-x-5 gap-y-2.5 p-4 sm:grid-cols-[8rem_minmax(0,1fr)]">
                   <dt className="text-muted-foreground">目标命令</dt>
                   <dd className="break-all font-mono text-xs">{operation.targetPath}</dd>
                   <dt className="text-muted-foreground">设备</dt>
@@ -161,28 +158,26 @@ function OperationDetailDialog({
                   <dt className="text-muted-foreground">调用方快照</dt>
                   <dd className="break-all font-mono text-xs">
                     {operation.caller.owner}
-                    {' '}
-                    ·
-                    {' '}
+                    {' · '}
                     {operation.caller.keyId}
                   </dd>
                   <dt className="text-muted-foreground">traceId</dt>
                   <dd className="break-all font-mono text-xs">{operation.traceId}</dd>
                   <dt className="text-muted-foreground">创建时间</dt>
-                  <dd>{formatTime(operation.createdAt)}</dd>
+                  <dd className="tabular-nums">{formatTime(operation.createdAt)}</dd>
                   <dt className="text-muted-foreground">过期时间</dt>
-                  <dd>{formatTime(operation.expiresAt)}</dd>
+                  <dd className="tabular-nums">{formatTime(operation.expiresAt)}</dd>
                   {operation.terminalAt && (
                     <>
                       <dt className="text-muted-foreground">终结时间</dt>
-                      <dd>{formatTime(operation.terminalAt)}</dd>
+                      <dd className="tabular-nums">{formatTime(operation.terminalAt)}</dd>
                     </>
                   )}
                 </dl>
                 {operation.result !== undefined && (
                   <div>
                     <p className="mb-2 text-xs font-medium">结果</p>
-                    <pre className="max-h-72 overflow-auto rounded-md bg-tone-subtle p-3 font-mono text-xs whitespace-pre-wrap break-words">
+                    <pre className="tb-well max-h-72 overflow-auto p-3 font-mono text-xs whitespace-pre-wrap break-words">
                       {JSON.stringify(operation.result, null, 2)}
                     </pre>
                   </div>
@@ -190,7 +185,7 @@ function OperationDetailDialog({
                 {operation.error && (
                   <div>
                     <p className="mb-2 text-xs font-medium text-destructive">错误</p>
-                    <pre className="max-h-72 overflow-auto rounded-md border border-destructive/20 bg-destructive/5 p-3 font-mono text-xs whitespace-pre-wrap break-words">
+                    <pre className="max-h-72 overflow-auto rounded-[10px] border border-destructive/25 bg-destructive-soft p-3 font-mono text-xs whitespace-pre-wrap break-words text-destructive">
                       {JSON.stringify(operation.error, null, 2)}
                     </pre>
                   </div>
@@ -199,8 +194,8 @@ function OperationDetailDialog({
             )}
         <DialogFooter>
           {cancellable && (
-            <Button disabled={cancel.isPending} onClick={requestCancel} variant="destructive">
-              {cancel.isPending ? <Loader2 className="animate-spin" /> : <Ban />}
+            <Button disabled={cancel.isPending} loading={cancel.isPending} onClick={requestCancel} variant="destructive">
+              {!cancel.isPending && <Ban />}
               {operation?.state === 'claimed' ? '请求取消' : '取消操作'}
             </Button>
           )}
@@ -223,7 +218,7 @@ function MailboxTable({
 
   if (list.isPending) {
     return (
-      <div className="grid gap-2 p-4">
+      <div className="grid gap-2.5 p-4">
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-5/6" />
       </div>
@@ -261,7 +256,7 @@ function MailboxTable({
             <TableRow key={operation.operationId}>
               <TableCell>
                 <button
-                  className="max-w-52 truncate font-mono text-xs hover:text-foreground hover:underline"
+                  className="max-w-52 truncate font-mono text-xs font-medium hover:text-signal hover:underline"
                   onClick={() => onSelect(operation.operationId)}
                   type="button"
                 >
@@ -278,8 +273,8 @@ function MailboxTable({
               <TableCell className="max-w-80">
                 <p className="truncate font-mono text-xs">{operation.targetPath}</p>
               </TableCell>
-              <TableCell className="font-mono text-xs">{operation.attempt}</TableCell>
-              <TableCell className="text-xs">{formatTime(operation.updatedAt)}</TableCell>
+              <TableCell className="font-mono text-xs tabular-nums">{operation.attempt}</TableCell>
+              <TableCell className="text-xs tabular-nums">{formatTime(operation.updatedAt)}</TableCell>
               <TableCell>
                 <Button
                   aria-label={`查看操作 ${operation.operationId}`}
@@ -320,10 +315,10 @@ export function DeviceMailboxPanel({ targets }: { targets: DeviceMailboxTarget[]
   }, [deviceId, targets])
 
   return (
-    <section className="mt-8 min-w-0">
-      <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+    <section className="tb-slab mt-6 min-w-0 overflow-hidden rounded-[16px]">
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3">
         <div>
-          <h2 className="text-sm font-semibold">Durable Mailbox</h2>
+          <h2 className="text-sm font-semibold tracking-tight">Durable Mailbox</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             操作由命令调用面的 delivery 策略创建；这里负责查询和取消。
           </p>

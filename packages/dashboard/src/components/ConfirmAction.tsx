@@ -1,5 +1,4 @@
 import { type ReactNode, useState } from 'react'
-import { Loader2 } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -71,8 +70,7 @@ export function ConfirmAction({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
-          <Button disabled={pending} onClick={() => void confirm()} variant="destructive">
-            {pending && <Loader2 className="animate-spin" />}
+          <Button disabled={pending} loading={pending} onClick={() => void confirm()} variant="destructive">
             {actionLabel}
           </Button>
         </AlertDialogFooter>

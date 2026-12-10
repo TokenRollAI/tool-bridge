@@ -1,4 +1,4 @@
-import { Loader2, MessageSquarePlus, Minus, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
+import { MessageSquarePlus, Minus, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -36,18 +36,15 @@ function FeedbackDetail({ path, id }: { id: string, path: string }) {
     return <p className="px-3.5 pb-3 text-xs text-destructive">{detail.error.message}</p>
   }
   return (
-    <div className="min-w-0 border-t bg-background/40 px-3.5 py-2.5">
+    <div className="min-w-0 border-t border-border/70 bg-[var(--juice-w4)] px-3.5 py-2.5">
       <p className="whitespace-pre-wrap break-words text-sm">{detail.data.detail}</p>
-      <p className="mt-1.5 break-all font-mono text-[11px] text-muted-foreground">
+      <p className="mt-1.5 break-all font-mono text-[11px] tabular-nums text-muted-foreground">
         {detail.data.id}
-        {' '}
-        · +
+        {' · +'}
         {detail.data.up}
         /-
         {detail.data.down}
-        {' '}
-        ·
-        {' '}
+        {' · '}
         {detail.data.at ? new Date(detail.data.at).toLocaleString() : '-'}
       </p>
     </div>
@@ -84,8 +81,8 @@ function FeedbackRow({
   })
 
   return (
-    <div className="bg-card/60">
-      <div className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:gap-2.5 sm:px-3.5">
+    <div className="bg-card">
+      <div className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-2.5 sm:px-3.5">
         <button
           aria-expanded={expanded}
           className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left sm:flex-nowrap sm:gap-2.5"
@@ -94,11 +91,11 @@ function FeedbackRow({
         >
           <Badge
             className="font-mono tabular-nums"
-            variant={item.score < 0 ? 'secondary' : 'outline'}
+            variant={item.score < 0 ? 'secondary' : item.score > 0 ? 'ok' : 'outline'}
           >
             {item.score > 0 ? `+${item.score}` : item.score}
           </Badge>
-          <span className="min-w-0 flex-1 truncate text-sm">{item.title}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
           {item.score <= HIDE_SCORE && (
             <Badge className="text-[10px]" variant="secondary">
               已从 ~help 隐藏
@@ -238,8 +235,7 @@ function SubmitDialog({ path }: { path: string }) {
           )}
         </div>
         <DialogFooter>
-          <Button disabled={submit.isPending} onClick={doSubmit}>
-            {submit.isPending && <Loader2 className="animate-spin" />}
+          <Button disabled={submit.isPending} loading={submit.isPending} onClick={doSubmit}>
             提交
           </Button>
         </DialogFooter>
@@ -285,7 +281,7 @@ export function FeedbackPanel({ path }: { path: string }) {
                 </EmptyState>
               )
             : (
-                <div className="grid gap-px overflow-hidden rounded-md border">
+                <div className="tb-slab divide-y divide-border/70 overflow-hidden rounded-[14px]">
                   {items.map(f => (
                     <FeedbackRow
                       expanded={expanded === f.id}

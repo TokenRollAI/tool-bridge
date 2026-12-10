@@ -498,7 +498,7 @@ export function PluginsPage() {
   const enabledCount = items.filter(plugin => plugin.enabled).length
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+    <div className="workspace-page">
       <PageHeader
         actions={(
           <>
@@ -510,7 +510,7 @@ export function PluginsPage() {
           <>
             从发布源安装插件，也可以手动注册已有服务。要把插件导出加到能力树，请前往
             <Link
-              className="mx-1 text-foreground underline underline-offset-3"
+              className="mx-1 text-foreground underline underline-offset-3 hover:text-signal"
               to="/manage/registry"
             >
               节点注册
@@ -518,7 +518,6 @@ export function PluginsPage() {
             挂载。
           </>
         )}
-        eyebrow="CONTROL PLANE / PROVIDERS"
         title="插件"
       />
 
@@ -527,16 +526,16 @@ export function PluginsPage() {
         下面那张表只列 external plugin —— 内置集成不落库,故永远不会出现在里面。
       */}
       <section className="mt-6">
-        <h2 className="mb-3 text-sm font-semibold">内置集成目录</h2>
+        <h2 className="mb-3 text-sm font-semibold tracking-tight">内置集成目录</h2>
         <BuiltinCatalog />
       </section>
 
-      <section className="mt-6 flex flex-col gap-3 border-b py-3.5 sm:flex-row sm:items-center">
-        <span className="grid size-9 shrink-0 place-items-center rounded-md border bg-background/70 text-foreground">
+      <section className="tb-slab mt-6 flex flex-col gap-3 rounded-[16px] p-4 sm:flex-row sm:items-center">
+        <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[var(--juice-w6)] text-foreground">
           <FileCheck2 className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">生命周期与健康状态彼此独立</p>
+          <p className="text-sm font-semibold">生命周期与健康状态彼此独立</p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
             Enabled 只决定平台是否允许调用；注册或连接契约字段更新时会自动探活并校验
             {' '}
@@ -547,25 +546,24 @@ export function PluginsPage() {
         </div>
         {!list.isPending && !list.isError && (
           <div className="flex shrink-0 flex-wrap gap-1.5 text-[10px]">
-            <Badge className="border-ok/35 text-ok" variant="outline">
+            <Badge variant="ok">
               {enabledCount}
-              {' '}
-              enabled
+              {' enabled'}
             </Badge>
-            <Badge className="text-muted-foreground" variant="outline">
+            <Badge variant="outline">
               {items.length - enabledCount}
-              {' '}
-              disabled
+              {' disabled'}
             </Badge>
             <Badge variant="secondary">
               当前已加载
+              {' '}
               {items.length}
             </Badge>
           </div>
         )}
       </section>
 
-      <div className="mt-4 min-w-0">
+      <div className="tb-slab mt-4 min-w-0 overflow-hidden rounded-[16px]">
         {list.isPending
           ? (
               <div className="grid gap-3 p-4">

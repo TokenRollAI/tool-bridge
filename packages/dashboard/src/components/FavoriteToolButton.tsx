@@ -15,11 +15,11 @@ export function FavoriteToolButton({ path, tool }: { path: string, tool: string 
       onClick={() => {
         if (toggleFavorite(scope, { path, tool }) === 'full') toast.error('最多收藏 50 个工具，请先移除不再使用的收藏')
       }}
-      size="icon"
+      size="icon-sm"
       title={selected ? '取消收藏' : '收藏到工作台'}
       variant="ghost"
     >
-      <Star className={cn(selected && 'fill-primary/20 text-foreground')} />
+      <Star className={cn('transition-colors', selected ? 'fill-signal/25 text-signal' : 'text-muted-foreground')} />
     </Button>
   )
 }

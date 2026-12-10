@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-/** 页面定位与动作的统一入口：分区标签、无衬线标题、说明和右侧动作。 */
+/** 页面定位与动作的统一入口：无衬线标题、说明和右侧动作。 */
 export function PageHeader({
   title,
   description,
@@ -15,7 +15,7 @@ export function PageHeader({
   return (
     <header className="flex flex-col items-stretch gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:gap-x-6">
       <div className="min-w-0 flex-1">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px] text-balance">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-[-0.025em] text-balance sm:text-[26px]">{title}</h1>
         {description && (
           <p className="mt-1.5 max-w-3xl text-sm leading-6 break-words text-muted-foreground">
             {description}

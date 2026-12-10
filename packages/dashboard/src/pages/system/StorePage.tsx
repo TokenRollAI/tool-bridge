@@ -4,7 +4,6 @@ import {
   HardDrive,
   Info,
   Link2,
-  Loader2,
   RefreshCw,
   Share2,
   Trash2,
@@ -73,11 +72,11 @@ function ObjectFacts({ object }: { object: StoreObjectDescriptor }) {
     ['Checksum', object.checksum ? `${object.checksum.algorithm}:${object.checksum.value}` : '—'],
   ]
   return (
-    <dl className="overflow-hidden rounded-lg border">
+    <dl className="overflow-hidden rounded-[12px] border border-border/80">
       {facts.map(([label, value]) => (
-        <div className="grid grid-cols-[7rem_minmax(0,1fr)] border-b last:border-b-0" key={label}>
-          <dt className="border-r bg-muted/25 px-3 py-2 text-xs text-muted-foreground">{label}</dt>
-          <dd className="min-w-0 break-all px-3 py-2 font-mono text-xs">{value}</dd>
+        <div className="grid grid-cols-[7rem_minmax(0,1fr)] border-b border-border/70 last:border-b-0" key={label}>
+          <dt className="border-r border-border/70 bg-[var(--juice-w4)] px-3 py-2 text-xs text-muted-foreground">{label}</dt>
+          <dd className="min-w-0 break-all px-3 py-2 font-mono text-xs tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>
@@ -115,27 +114,27 @@ function SharePanel({
   share: StoreShareGrant
 }) {
   return (
-    <section className="mt-4 rounded-lg border border-edge-strong bg-primary/[0.035] p-4">
+    <section className="tb-slab mt-4 rounded-[14px] border border-signal/35 bg-signal-soft/45 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium">短期分享已创建</p>
-          <p className="mt-1 font-mono text-xs text-muted-foreground">
+          <p className="text-sm font-semibold">短期分享已创建</p>
+          <p className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
             {share.shareId}
             {' · '}
             {displayTime(share.expiresAt)}
-            {' '}
-            到期
+            {' 到期'}
           </p>
         </div>
         <div className="flex gap-2">
           <CopyButton label="复制一次性分享链接" size="icon-sm" value={share.$ref} variant="outline" />
           <Button
             disabled={revoking}
+            loading={revoking}
             onClick={() => void onRevoke(share.shareId)}
             size="sm"
             variant="outline"
           >
-            {revoking ? <Loader2 className="animate-spin" /> : <Unlink />}
+            {!revoking && <Unlink />}
             撤销
           </Button>
         </div>
@@ -233,7 +232,7 @@ export function StorePage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+    <div className="workspace-page">
       <PageHeader
         actions={(
           <div className="flex gap-2">
@@ -241,8 +240,8 @@ export function StorePage() {
               <RefreshCw className={list.isRefetching ? 'animate-spin' : ''} />
               刷新
             </Button>
-            <Button disabled={upload.isPending} onClick={() => fileInput.current?.click()} size="sm">
-              {upload.isPending ? <Loader2 className="animate-spin" /> : <FileUp />}
+            <Button disabled={upload.isPending} loading={upload.isPending} onClick={() => fileInput.current?.click()} size="sm">
+              {!upload.isPending && <FileUp />}
               上传对象
             </Button>
             <input
@@ -254,15 +253,14 @@ export function StorePage() {
           </div>
         )}
         description="部署级私有对象存储。设备产物与普通附件不需要挂载 Context，也不暴露 bucket key 或磁盘路径。"
-        eyebrow="SYSTEM / STORE"
         title="文件存储"
       />
 
-      <section className="mt-6 grid gap-3 border-t py-5 lg:grid-cols-[minmax(0,1fr)_12rem_auto] lg:items-end">
+      <section className="tb-slab mt-6 grid gap-3 rounded-[16px] p-4 lg:grid-cols-[minmax(0,1fr)_14rem_auto] lg:items-end">
         <div>
           <label className="text-xs font-medium" htmlFor="share-ttl">分享有效期（秒）</label>
           <Input
-            className="mt-1.5"
+            className="mt-1.5 font-mono tabular-nums"
             id="share-ttl"
             min="1"
             onChange={event => setShareTtl(event.target.value)}
@@ -282,19 +280,20 @@ export function StorePage() {
         </div>
         <Button
           disabled={!revokeId.trim() || revoke.isPending}
+          loading={revoke.isPending}
           onClick={() => void revokeShare(revokeId.trim())}
           variant="outline"
         >
-          <Unlink />
+          {!revoke.isPending && <Unlink />}
           撤销分享
         </Button>
       </section>
 
       {share && <SharePanel onRevoke={revokeShare} revoking={revoke.isPending} share={share} />}
 
-      <section className="mt-4 min-w-0">
+      <section className="tb-slab mt-5 min-w-0 overflow-hidden rounded-[16px]">
         {list.isPending && (
-          <div className="space-y-2 p-4">
+          <div className="space-y-2.5 p-4">
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-full" />
@@ -329,7 +328,7 @@ export function StorePage() {
                       <p className="truncate text-sm font-medium" title={object.filename || object.uri}>
                         {object.filename || object.uri.slice('store://default/'.length)}
                       </p>
-                      <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground" title={object.uri}>
+                      <p className="mt-0.5 truncate font-mono text-[10.5px] text-muted-foreground" title={object.uri}>
                         {object.contentType}
                         {' · '}
                         {object.uri}
@@ -339,8 +338,8 @@ export function StorePage() {
                       <p>{object.owner || '—'}</p>
                       <p className="text-muted-foreground">{object.producer || '—'}</p>
                     </TableCell>
-                    <TableCell className="font-mono text-xs">{humanStoreSize(object.size)}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{displayTime(object.readyAt)}</TableCell>
+                    <TableCell className="font-mono text-xs tabular-nums">{humanStoreSize(object.size)}</TableCell>
+                    <TableCell className="text-xs tabular-nums text-muted-foreground">{displayTime(object.readyAt)}</TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
                         <Button aria-label="查看对象详情" onClick={() => setStatUri(object.uri)} size="icon-sm" variant="ghost">

@@ -1,6 +1,7 @@
-import { ArrowUpRight, Loader2, Search, SearchX, X } from 'lucide-react'
 import { Link, useLocation, useSearchParams } from 'react-router'
+import { ArrowUpRight, Search, SearchX, X } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
+import { Spinner } from '@tokenroll/juice/primitives'
 import type { ToolSearchPage } from '@/lib/types'
 import type { ApiError } from '@/lib/api'
 import { FavoriteToolButton } from '@/components/FavoriteToolButton'
@@ -10,6 +11,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { toolHref } from '@/lib/toolNavigation'
+import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { useToolSearch } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -44,7 +46,7 @@ function PartialSourceSummary({ sources }: { sources: SearchSource[] }) {
   return (
     <div
       aria-live="polite"
-      className="border-b border-amber-500/20 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-600 dark:text-amber-400"
+      className="border-b border-warn/25 bg-warn-soft/75 px-4 py-3 text-xs text-warn"
       role="status"
     >
       <p className="font-medium">{sources.some(source => source.status === 'index_capacity') ? '搜索索引已达容量上限，部分工具可能尚未收录。' : '部分联邦来源未完成，结果可能不完整。'}</p>
@@ -110,7 +112,7 @@ export function SearchPage() {
           <Input
             aria-label="工具搜索关键词"
             autoComplete="off"
-            className="h-11 bg-background pr-10 pl-10 text-sm"
+            className="h-10 pr-10 pl-9.5 text-sm"
             maxLength={1024}
             onChange={event => setDraft(event.target.value)}
             placeholder="工具名称、说明或反馈关键词"
@@ -121,7 +123,7 @@ export function SearchPage() {
               aria-label="清空搜索关键词"
               className="absolute top-1/2 right-1.5 -translate-y-1/2"
               onClick={() => setDraft('')}
-              size="icon-sm"
+              size="icon-xs"
               type="button"
               variant="ghost"
             >
@@ -131,7 +133,7 @@ export function SearchPage() {
         </div>
         <select
           aria-label="搜索范围"
-          className="h-11 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-10 rounded-[10px] border border-border/80 bg-[var(--juice-w4)] px-3 text-sm text-foreground shadow-[var(--juice-well-inset)] transition-[background-color,border-color,box-shadow] outline-none hover:border-edge-strong focus-visible:border-ring focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/25"
           onChange={(event) => {
             const value = event.target.value
             setFederation(value === 'local' || value === 'recursive' ? value : 'auto')
@@ -142,23 +144,23 @@ export function SearchPage() {
           <option value="recursive">递归联邦</option>
           <option value="local">仅本实例</option>
         </select>
-        <Button className="h-11 sm:w-28" disabled={!draft.trim()} type="submit">
+        <Button className="h-10 sm:w-28" disabled={!draft.trim()} type="submit">
           <Search />
           搜索
         </Button>
       </form>
 
-      <div className="mt-4 min-h-[24rem] overflow-hidden rounded-lg border bg-card/35">
+      <div className="tb-slab mt-5 min-h-[24rem] overflow-hidden rounded-[16px]">
         {!query
           ? (
-              <EmptyState className="m-4" icon={Search} title="输入关键词开始搜索" />
+              <EmptyState className="m-5" icon={Search} title="输入关键词开始搜索" />
             )
           : search.isPending
             ? (
-                <div aria-label="正在搜索工具" className="grid gap-2 p-4">
-                  <Skeleton className="h-20 w-full" />
-                  <Skeleton className="h-20 w-5/6" />
-                  <Skeleton className="h-20 w-3/4" />
+                <div aria-label="正在搜索工具" className="grid gap-3 p-5">
+                  <Skeleton className="h-20 w-full rounded-[12px]" />
+                  <Skeleton className="h-20 w-5/6 rounded-[12px]" />
+                  <Skeleton className="h-20 w-3/4 rounded-[12px]" />
                 </div>
               )
             : search.isError
@@ -169,7 +171,7 @@ export function SearchPage() {
                         重试
                       </Button>
                     )}
-                    className="m-4"
+                    className="m-5"
                     icon={SearchX}
                     title={errorTitle(search.error)}
                     tone="danger"
@@ -181,44 +183,44 @@ export function SearchPage() {
                 ? (
                     <>
                       {partial && <PartialSourceSummary sources={degradedSources} />}
-                      <EmptyState className="m-4" icon={SearchX} title="没有可见的匹配工具" />
+                      <EmptyState className="m-5" icon={SearchX} title="没有可见的匹配工具" />
                     </>
                   )
                 : (
                     <>
                       {partial && <PartialSourceSummary sources={degradedSources} />}
-                      <div className="border-b px-4 py-3">
+                      <div className="border-b border-border/70 bg-[var(--juice-w4)] px-4 py-2.5">
                         <p aria-live="polite" className="text-xs text-muted-foreground">
                           已加载
                           {' '}
-                          <span className="font-mono text-foreground tabular-nums">
+                          <span className="font-mono font-medium text-foreground tabular-nums">
                             {items.length}
                           </span>
                           {' '}
                           个工具
                         </p>
                       </div>
-                      <ul aria-label="工具搜索结果" className="divide-y">
+                      <ul aria-label="工具搜索结果" className="divide-y divide-border/60">
                         {items.map(({ path, relevance, source, tool }) => (
                           <li className="flex min-w-0 items-center" key={`${source?.path ?? ''}\u0000${path}\u0000${tool.name}`}>
                             <Link
                               className={cn(
-                                'group grid min-w-0 flex-1 gap-3 px-4 py-4 transition-colors sm:grid-cols-[minmax(12rem,0.7fr)_minmax(0,1fr)_auto] sm:items-center',
-                                'hover:bg-secondary/45 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none',
+                                'group grid min-w-0 flex-1 gap-3 px-4 py-3.5 transition-colors sm:grid-cols-[minmax(12rem,0.7fr)_minmax(0,1fr)_auto] sm:items-center',
+                                'hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none',
                               )}
                               state={{ from: `${location.pathname}${location.search}` }}
                               to={toolHref(path, tool.name)}
                             >
                               <div className="min-w-0">
-                                <p className="truncate font-mono text-sm font-medium text-foreground">
+                                <p className="truncate font-mono text-[13px] font-medium text-foreground">
                                   {tool.name}
                                 </p>
-                                <p className="mt-1 truncate text-xs text-foreground">
+                                <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
                                   {path}
                                 </p>
                                 <p
                                   aria-label={`来源 ${sourceName(source?.path ?? '')}`}
-                                  className="mt-1 truncate text-xs text-muted-foreground"
+                                  className="mt-0.5 truncate text-[11px] text-ink-3"
                                 >
                                   来源 ·
                                   {' '}
@@ -228,27 +230,27 @@ export function SearchPage() {
                               <p className="min-w-0 text-sm leading-5 break-words text-muted-foreground">
                                 {tool.description || '无说明'}
                               </p>
-                              <div className="flex items-center gap-2 sm:justify-end">
-                                <span
+                              <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                                <Badge
                                   aria-label={`关键词覆盖 ${relevance.matchedTermCount}/${relevance.totalTermCount}`}
-                                  className="rounded-sm border px-1.5 py-0.5 text-xs text-muted-foreground"
                                   title={`覆盖率 ${Math.round(relevance.coverage * 100)}%`}
+                                  variant="outline"
                                 >
                                   覆盖
                                   {' '}
                                   {relevance.matchedTermCount}
                                   /
                                   {relevance.totalTermCount}
-                                </span>
+                                </Badge>
                                 {tool.effect && (
-                                  <span className="rounded-sm border px-1.5 py-0.5 text-xs text-muted-foreground">
+                                  <Badge variant="secondary">
                                     {tool.effect === 'read' ? '读取' : tool.effect === 'write' ? '写入' : tool.effect}
-                                  </span>
+                                  </Badge>
                                 )}
                                 {tool.confirm === true && (
-                                  <span className="rounded-sm border border-amber-500/25 bg-amber-500/[0.06] px-1.5 py-0.5 text-xs text-amber-500">
+                                  <Badge variant="warn">
                                     需要确认
-                                  </span>
+                                  </Badge>
                                 )}
                                 <ArrowUpRight
                                   aria-hidden="true"
@@ -276,7 +278,7 @@ export function SearchPage() {
           aria-live="polite"
           className="mt-3 flex items-center gap-2 text-xs text-muted-foreground"
         >
-          <Loader2 className="size-3.5 animate-spin" />
+          <Spinner size="xs" />
           正在刷新结果
         </p>
       )}

@@ -2,7 +2,6 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Loader2,
   LockKeyhole,
   Plus,
   RefreshCw,
@@ -45,7 +44,7 @@ import { cn } from '@/lib/utils'
 function TrustFact({ label, value }: { label: string, value: string }) {
   return (
     <div className="px-3 py-2.5 sm:px-4">
-      <p className="font-mono text-[9px] tracking-[0.12em] text-muted-foreground uppercase">
+      <p className="font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase">
         {label}
       </p>
       <p className="mt-0.5 whitespace-nowrap text-[11px] font-medium">{value}</p>
@@ -127,7 +126,6 @@ function SetSecretDialog({
   }
 
   const requestOpenChange = (next: boolean) => {
-    // 请求发出后不允许界面表现成“已取消”；等待 settled 后再清理明文。
     if (invoke.isPending) return
     onOpenChange(next)
     if (!next) reset()
@@ -150,7 +148,6 @@ function SetSecretDialog({
           setValue('')
           setShowValue(false)
           setErr(null)
-          // mutation variables 含凭证明文；成功回调后立即丢弃 observer 状态。
           setTimeout(() => invoke.reset(), 0)
         },
         onError: error => setErr(error.message),
@@ -166,8 +163,8 @@ function SetSecretDialog({
         onPointerDownOutside={event => invoke.isPending && event.preventDefault()}
         showCloseButton={!invoke.isPending}
       >
-        <DialogHeader className="border-b px-5 py-5 sm:px-6">
-          <div className="mb-1 grid size-10 place-items-center rounded-lg border border-edge-strong bg-primary/[0.07] text-foreground">
+        <DialogHeader className="border-b border-border/80 px-5 py-5 sm:px-6">
+          <div className="mb-1 grid size-10 place-items-center rounded-[10px] bg-[var(--juice-w6)] text-foreground">
             {isRotation ? <RefreshCw className="size-5" /> : <LockKeyhole className="size-5" />}
           </div>
           <DialogTitle>
@@ -203,7 +200,7 @@ function SetSecretDialog({
           </div>
 
           {(isRotation || mayRotateUnloaded) && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-warn/30 bg-warn/[0.045] px-3 py-2.5 text-xs">
+            <div className="flex items-start gap-2.5 rounded-[10px] border border-warn/30 bg-warn-soft/75 px-3.5 py-2.5 text-xs">
               <RefreshCw aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warn" />
               <p>
                 <span className="font-medium text-warn">
@@ -254,7 +251,7 @@ function SetSecretDialog({
 
           {err && (
             <p
-              className="rounded-md border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-xs text-destructive"
+              className="rounded-[10px] border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-xs text-destructive"
               role="alert"
             >
               {err}
@@ -262,7 +259,7 @@ function SetSecretDialog({
           )}
         </div>
 
-        <DialogFooter className="border-t bg-background px-5 py-4 sm:px-6">
+        <DialogFooter className="border-t border-border/80 bg-card px-5 py-4 sm:px-6">
           <Button
             disabled={invoke.isPending}
             onClick={() => requestOpenChange(false)}
@@ -271,18 +268,8 @@ function SetSecretDialog({
           >
             取消
           </Button>
-          <Button disabled={invoke.isPending} onClick={submit}>
-            {invoke.isPending
-              ? (
-                  <Loader2 className="animate-spin" />
-                )
-              : isRotation
-                ? (
-                    <RefreshCw />
-                  )
-                : (
-                    <Plus />
-                  )}
+          <Button disabled={invoke.isPending} loading={invoke.isPending} onClick={submit}>
+            {!invoke.isPending && (isRotation ? <RefreshCw /> : <Plus />)}
             {invoke.isPending
               ? '正在写入…'
               : isRotation
@@ -323,7 +310,7 @@ export function SecretsPage() {
   const openEditor = (initialName = '') => setEditor({ open: true, initialName })
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+    <div className="workspace-page">
       <PageHeader
         actions={(
           <Button onClick={() => openEditor()} size="sm">
@@ -332,27 +319,22 @@ export function SecretsPage() {
           </Button>
         )}
         description="把上游凭证留在网关信任边界内；业务节点只保存 authRef，不接触凭证明文。"
-        eyebrow="AUTH / CREDENTIAL VAULT"
         title="服务凭证"
       />
 
       <section
         aria-label="SecretStore 信任边界"
-        className="relative mt-6 overflow-hidden rounded-xl border border-ok/25 bg-ok/[0.035] p-4 sm:p-5"
+        className="tb-slab mt-6 rounded-[16px] border border-ok/25 p-4 sm:p-5"
       >
-        <div className="pointer-events-none absolute top-0 right-0 size-40 translate-x-1/3 -translate-y-1/2 rounded-full bg-ok/10 blur-3xl" />
-        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-lg border border-ok/30 bg-background/70 text-ok">
+            <div className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-ok-soft text-ok">
               <ShieldCheck aria-hidden="true" className="size-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold">只写不读的凭证边界</h2>
-                <Badge
-                  className="border-ok/30 bg-ok/[0.05] font-mono text-[10px] text-ok"
-                  variant="outline"
-                >
+                <Badge className="font-mono text-[10px]" variant="ok">
                   WRITE ONLY
                 </Badge>
               </div>
@@ -362,7 +344,7 @@ export function SecretsPage() {
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-3 divide-x divide-border rounded-lg border bg-background/60 text-center">
+          <div className="tb-well grid grid-cols-3 divide-x divide-border text-center">
             <TrustFact label="保存" value="加密落库" />
             <TrustFact label="引用" value="仅 authRef" />
             <TrustFact label="读取" value="不可回显" />
@@ -372,21 +354,20 @@ export function SecretsPage() {
 
       <section
         aria-label="凭证引用列表"
-        className="mt-6 min-w-0"
+        className="tb-slab mt-5 min-w-0 overflow-hidden rounded-[16px]"
       >
-        <div className="flex flex-col gap-3 border-b bg-muted/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="grid size-8 shrink-0 place-items-center rounded-md border bg-background text-foreground">
+            <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-foreground shadow-[var(--juice-shadow-pill)]">
               <LockKeyhole aria-hidden="true" className="size-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-medium">引用目录</h2>
-              <p className="text-xs text-muted-foreground">
+              <h2 className="text-sm font-semibold tracking-tight">引用目录</h2>
+              <p className="text-xs tabular-nums text-muted-foreground">
                 已加载
                 {' '}
                 {all.length}
-                {' '}
-                个引用名
+                {' 个引用名'}
                 {needle && `，匹配 ${items.length} 个`}
               </p>
             </div>
@@ -459,7 +440,7 @@ export function SecretsPage() {
                   <div className="overflow-x-auto">
                     <Table className="min-w-[760px]">
                       <TableHeader>
-                        <TableRow className="bg-muted/15">
+                        <TableRow>
                           <TableHead>引用身份</TableHead>
                           <TableHead className="w-[220px]">信任边界</TableHead>
                           <TableHead className="w-[210px]">最近更新</TableHead>
@@ -473,7 +454,7 @@ export function SecretsPage() {
                           <TableRow className="group" key={secret.name}>
                             <TableCell className="py-4">
                               <div className="flex items-start gap-3">
-                                <div className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/20 text-muted-foreground">
+                                <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--juice-w6)] text-muted-foreground">
                                   <KeyRound aria-hidden="true" className="size-3.5" />
                                 </div>
                                 <div className="min-w-0">
@@ -501,7 +482,7 @@ export function SecretsPage() {
                                 值不可读取或回显
                               </div>
                             </TableCell>
-                            <TableCell className="py-4">
+                            <TableCell className="py-4 tabular-nums">
                               <time
                                 dateTime={secret.updatedAt}
                                 title={new Date(secret.updatedAt).toLocaleString()}
