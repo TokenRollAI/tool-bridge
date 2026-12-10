@@ -5,7 +5,7 @@ function Table({ className, ...props }: React.ComponentProps<'table'>) {
   return (
     <div className="relative w-full overflow-x-auto" data-slot="table-container">
       <table
-        className={cn('w-full caption-bottom text-sm', className)}
+        className={cn('w-full caption-bottom text-sm tabular-nums', className)}
         data-slot="table"
         {...props}
       />
@@ -39,7 +39,7 @@ function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
 function TableFooter({ className, ...props }: React.ComponentProps<'tfoot'>) {
   return (
     <tfoot
-      className={cn('border-t bg-muted/50 font-medium [&>tr]:last:border-b-0', className)}
+      className={cn('border-t bg-[var(--juice-w4)] font-medium [&>tr]:last:border-b-0', className)}
       data-slot="table-footer"
       {...props}
     />
@@ -50,7 +50,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
   return (
     <tr
       className={cn(
-        'border-b transition-colors hover:bg-muted/35 focus-within:bg-muted/35 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted',
+        'border-b border-border/60 transition-colors hover:bg-[var(--juice-w4)] focus-within:bg-[var(--juice-w4)] has-aria-expanded:bg-[var(--juice-w6)] data-[state=selected]:bg-[var(--juice-w6)]',
         className,
       )}
       data-slot="table-row"
@@ -63,7 +63,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   return (
     <th
       className={cn(
-        'h-11 px-4 text-left align-middle font-mono text-[10px] font-medium tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
+        'h-10 px-4 text-left align-middle font-mono text-[10.5px] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
         className,
       )}
       data-slot="table-head"

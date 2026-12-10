@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@tokenroll/juice/tailwind.css";
 @plugin '@tailwindcss/typography';
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/ibm-plex-mono/400.css";
@@ -10,81 +11,149 @@
 
 @custom-variant dark (&:is(.dark *));
 
-:root {
-  --background: #FFFFFF;
-  --panel: #F6F6F8;
-  --rail: #F6F6F8;
-  --card: #FFFFFF;
-  --popover: #FFFFFF;
-  --panel-raised: #EEEEF2;
-  --foreground: #09090B;
-  --card-foreground: #09090B;
-  --popover-foreground: #09090B;
-  --primary: #09090B;
-  --primary-foreground: #FFFFFF;
-  --secondary: #EFEFF3;
-  --secondary-foreground: #09090B;
-  --muted: #EFEFF3;
-  --muted-foreground: #52525B;
-  --accent: #E4E4EA;
-  --accent-foreground: #09090B;
-  --border: #E4E4E8;
-  --input: #6D6D78;
-  --ring: #8A5A00;
-  --ok: #146C43;
-  --ok-soft: #E8F6EE;
-  --warn: #8A5A00;
-  --warn-soft: #FFF4D1;
-  --destructive: #B92534;
-  --destructive-foreground: #FFFFFF;
-  --destructive-soft: #FFF0F2;
-  --signal: #8A5A00;
-  --signal-soft: #FFF4D1;
-  --info: #0369A1;
-  --info-soft: #E8F4FD;
-  --ink-3: #686872;
-  --tone-subtle: #F7F7F9;
-  --edge-strong: #D4D4DC;
-  --radius: 0.5rem;
-  --scrim: #09090B73;
+/*
+ * Porcelain + Electric Juice (Light) & Neutral Obsidian + Rim Light (Dark)
+ * Anchored in @tokenroll/juice@0.5.0 DESIGN.md + Uizze console references
+ * (Bisonflow, Pipedream, Reactive Resume, JSON Crack, RunOS).
+ */
+:root,
+.juice-root[data-theme="light"] {
+  --background: #f6f6f4;
+  --panel: #eeeeeb;
+  --rail: #eeeeeb;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --panel-raised: #e8e8e4;
+  --foreground: #0f0f0e;
+  --card-foreground: #0f0f0e;
+  --popover-foreground: #0f0f0e;
+  --primary: #0f0f0e;
+  --primary-foreground: #ffffff;
+  --secondary: #ecece8;
+  --secondary-foreground: #0f0f0e;
+  --muted: #ecece8;
+  --muted-foreground: #5c5c57;
+  --accent: #e5e5e0;
+  --accent-foreground: #0f0f0e;
+  --border: #e2e2dc;
+  --input: #c6c6be;
+  --ring: #ff5a1f;
+  --ok: #0f7a36;
+  --ok-soft: #dcfce7;
+  --warn: #a15c00;
+  --warn-soft: #fef3c7;
+  --destructive: #c8281a;
+  --destructive-foreground: #ffffff;
+  --destructive-soft: #fee2e2;
+  --signal: #d23d06;
+  --signal-soft: #ffe9df;
+  --info: #1d5fd6;
+  --info-soft: #dbeafe;
+  --ink-3: #6c6c66;
+  --tone-subtle: #f2f2ee;
+  --edge-strong: #d0d0c9;
+  --radius: 10px;
+  --scrim: rgb(15 15 14 / 0.42);
+
+  /* Preserve Electric Juice vibrant signal independently of monochrome --primary */
+  --juice-bg: #f6f6f4;
+  --juice-canvas: #eeeeeb;
+  --juice-card: #ffffff;
+  --juice-raised: #ffffff;
+  --juice-ink: #0f0f0e;
+  --juice-signal: #ff5a1f;
+  --juice-on-signal: #0f0f0e;
+  --juice-signal-ink: #d23d06;
+  --juice-signal-tint: #ffe9df;
+  --juice-control-active: #ff5a1f;
+  --juice-on-control-active: #0f0f0e;
+  --juice-ring: #ff5a1f;
+  --juice-danger: #c8281a;
+  --juice-danger-ink: #c8281a;
+  --juice-danger-tint: #fee2e2;
+  --juice-font-ui: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif;
+  --juice-font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --fill-slab: #ffffff;
+  --fill-on: #0f0f0e;
+  --juice-soft: color-mix(in oklab, var(--fill-on) 76%, var(--fill-slab));
+  --juice-mute: color-mix(in oklab, var(--fill-on) 58%, var(--fill-slab));
+  --juice-faint: color-mix(in oklab, var(--fill-on) 40%, var(--fill-slab));
+  --juice-w4: color-mix(in oklab, var(--fill-on) 3.5%, var(--fill-slab));
+  --juice-w6: color-mix(in oklab, var(--fill-on) 5%, var(--fill-slab));
+  --juice-w12: color-mix(in oklab, var(--fill-on) 10%, var(--fill-slab));
+  --juice-w20: color-mix(in oklab, var(--fill-on) 18%, var(--fill-slab));
+  --juice-edge: color-mix(in oklab, var(--fill-on) 9.5%, transparent);
 }
 
-.dark {
-  --background: #09090B;
-  --panel: #101013;
-  --rail: #101013;
-  --card: #16161A;
-  --popover: #16161A;
-  --panel-raised: #1E1E24;
-  --foreground: #F4F4F6;
-  --card-foreground: #F4F4F6;
-  --popover-foreground: #F4F4F6;
-  --primary: #F4F4F6;
-  --primary-foreground: #09090B;
-  --secondary: #1E1E24;
-  --secondary-foreground: #F4F4F6;
-  --muted: #1E1E24;
-  --muted-foreground: #B4B4BC;
-  --accent: #292932;
-  --accent-foreground: #F4F4F6;
-  --border: #242429;
-  --input: #8C8C96;
-  --ring: #F5C451;
-  --ok: #6EE7A8;
-  --ok-soft: #13291E;
-  --warn: #F5C451;
-  --warn-soft: #2A2210;
-  --destructive: #FF9DA6;
-  --destructive-foreground: #2B0B12;
-  --destructive-soft: #381D23;
-  --signal: #F5C451;
-  --signal-soft: #2A2210;
-  --info: #7DD3FC;
-  --info-soft: #12283A;
-  --ink-3: #8A8A94;
-  --tone-subtle: #141418;
-  --edge-strong: #383842;
-  --scrim: #000000B8;
+.dark,
+[data-theme="dark"],
+.juice-root[data-theme="dark"] {
+  --background: #0c0c0b;
+  --panel: #141413;
+  --rail: #141413;
+  --card: #1b1b1a;
+  --popover: #242423;
+  --panel-raised: #242423;
+  --foreground: #f3f3f0;
+  --card-foreground: #f3f3f0;
+  --popover-foreground: #f3f3f0;
+  --primary: #f3f3f0;
+  --primary-foreground: #0f0f0e;
+  --secondary: #222220;
+  --secondary-foreground: #f3f3f0;
+  --muted: #1e1e1c;
+  --muted-foreground: #a5a59f;
+  --accent: #2a2a28;
+  --accent-foreground: #f3f3f0;
+  --border: #282826;
+  --input: #42423e;
+  --ring: #ff6a2e;
+  --ok: #3ddc84;
+  --ok-soft: #122a1d;
+  --warn: #ffc247;
+  --warn-soft: #2c2210;
+  --destructive: #ff6b5e;
+  --destructive-foreground: #1b0907;
+  --destructive-soft: #361715;
+  --signal: #ff6a2e;
+  --signal-soft: #2e1a12;
+  --info: #5ea2ff;
+  --info-soft: #12243b;
+  --ink-3: #8a8a84;
+  --tone-subtle: #151514;
+  --edge-strong: #3b3b38;
+  --scrim: rgb(0 0 0 / 0.72);
+
+  /* Electric Juice Dark (Luminous Tangerine + Rim Light) */
+  --juice-bg: #0c0c0b;
+  --juice-canvas: #141413;
+  --juice-card: #1b1b1a;
+  --juice-raised: #242423;
+  --juice-ink: #f3f3f0;
+  --juice-signal: #ff6a2e;
+  --juice-on-signal: #0f0f0e;
+  --juice-signal-ink: #ff8552;
+  --juice-signal-tint: #2e1a12;
+  --juice-control-active: #ff6a2e;
+  --juice-on-control-active: #0f0f0e;
+  --juice-ring: #ff6a2e;
+  --juice-danger: #ff6b5e;
+  --juice-danger-ink: #ff8a80;
+  --juice-danger-tint: #361715;
+  --juice-font-ui: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif;
+  --juice-font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --fill-slab: #1b1b1a;
+  --fill-on: #f3f3f0;
+  --juice-soft: color-mix(in oklab, var(--fill-on) 86%, var(--fill-slab));
+  --juice-mute: color-mix(in oklab, var(--fill-on) 64%, var(--fill-slab));
+  --juice-faint: color-mix(in oklab, var(--fill-on) 44%, var(--fill-slab));
+  --juice-w4: color-mix(in oklab, var(--fill-on) 4.5%, var(--fill-slab));
+  --juice-w6: color-mix(in oklab, var(--fill-on) 7%, var(--fill-slab));
+  --juice-w12: color-mix(in oklab, var(--fill-on) 14%, var(--fill-slab));
+  --juice-w20: color-mix(in oklab, var(--fill-on) 23%, var(--fill-slab));
+  --juice-edge: color-mix(in oklab, var(--fill-on) 10%, transparent);
 }
 
 @theme inline {
@@ -122,12 +191,12 @@
   --color-edge-strong: var(--edge-strong);
   --color-ink-3: var(--ink-3);
   --color-scrim: var(--scrim);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: var(--radius);
-  --radius-lg: var(--radius);
-  --radius-xl: 14px;
-  --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', monospace;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
 @layer base {
@@ -141,11 +210,17 @@
     height: 100%;
     overflow: hidden;
   }
+  .juice-root {
+    height: 100%;
+    min-height: 0;
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss01", "ss03", "calt";
   }
   ::selection {
-    @apply bg-primary/25;
+    background: color-mix(in oklab, var(--juice-signal) 26%, transparent);
+    color: var(--foreground);
   }
   /* 细滚动条(工业面板密度;Firefox 走 scrollbar-width) */
   * {
@@ -158,7 +233,7 @@
   }
   ::-webkit-scrollbar-thumb {
     background: var(--border);
-    border-radius: 4px;
+    border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
     background: var(--muted-foreground);
@@ -168,11 +243,37 @@
   }
 }
 
-.tb-canvas { background-color: var(--background); }
+.tb-canvas {
+  background-color: var(--background);
+}
 
 @layer components {
   .workspace-page {
-    @apply mx-auto w-full max-w-7xl px-4 py-6 sm:px-7 lg:px-10 lg:py-9;
+    @apply mx-auto w-full max-w-7xl px-4 py-6 sm:px-7 lg:px-10 lg:py-8;
+  }
+
+  /* Concentric hardware slab with selectable developer text */
+  .tb-slab {
+    border-radius: 16px;
+    background: var(--card);
+    color: var(--card-foreground);
+    box-shadow: var(--juice-shadow-slab);
+    user-select: text;
+  }
+
+  /* Inset well for grouped metadata, filters, and technical readouts */
+  .tb-well {
+    border-radius: 10px;
+    background: var(--juice-w4);
+    box-shadow: var(--juice-well-inset);
+  }
+
+  /* Raised floating overlay surface (dialogs, command palette, popovers) */
+  .tb-pop {
+    --fill-slab: var(--popover);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--juice-shadow-pop);
   }
 }
 
@@ -190,20 +291,29 @@
 /* 触屏扩大真实交互目标，不改变桌面信息密度。 */
 @media (pointer: coarse) {
   [data-slot="button"],
-  [data-slot="command-item"] { min-height: 48px; }
+  [data-slot="command-item"] { min-height: 44px; }
   [data-slot="select-trigger"],
-  [data-slot="input"] { min-height: 48px; }
-  [data-size^="icon"] { min-width: 48px; }
+  [data-slot="input"] { min-height: 44px; }
+  [data-size^="icon"] { min-width: 44px; }
   [data-slot="input"],
   [data-slot="textarea"],
   select { font-size: 16px; }
 }
 
 /* React Flow 控件/小地图与主题 token 对齐(库默认是浅色硬编码)。 */
+.tb-canvas .react-flow__controls {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 0;
+  box-shadow: var(--juice-shadow-pop);
+  background: var(--popover);
+}
+
 .tb-canvas .react-flow__controls-button {
   border-color: var(--border);
-  background: var(--card);
+  background: var(--popover);
   color: var(--foreground);
+  transition: background-color 140ms var(--juice-out), color 140ms var(--juice-out);
 }
 
 .tb-canvas .react-flow__controls-button:hover {
