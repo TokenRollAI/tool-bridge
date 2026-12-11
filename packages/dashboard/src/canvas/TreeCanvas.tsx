@@ -16,6 +16,7 @@ import { Spinner } from '@tokenroll/juice/primitives'
 import { useTheme } from 'next-themes'
 import dagre from '@dagrejs/dagre'
 import '@xyflow/react/dist/style.css'
+import { Card, Surface } from '@/components/ui/card'
 import { useSession } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
 import { useTree } from '@/lib/queries'
@@ -241,10 +242,10 @@ function CanvasInner({
   if (tree.isPending) {
     return (
       <div className="grid h-full place-items-center">
-        <div className="tb-slab flex items-center gap-2.5 px-4 py-3 text-sm text-muted-foreground">
+        <Surface className="flex items-center gap-2.5 rounded-[14px] px-4 py-3 text-sm text-muted-foreground" variant="slab">
           <Spinner size="xs" />
           正在加载工作树…
-        </div>
+        </Surface>
       </div>
     )
   }
@@ -252,7 +253,7 @@ function CanvasInner({
   if (tree.isError) {
     return (
       <div className="grid h-full place-items-center px-6">
-        <div className="tb-slab max-w-sm rounded-[16px] border border-destructive/30 p-5 text-center">
+        <Card className="max-w-sm rounded-[16px] border border-destructive/30 p-5 text-center" variant="slab">
           <CircleAlert className="mx-auto size-6 text-destructive" />
           <p className="mt-3 text-sm font-medium">工作树加载失败</p>
           <p className="mt-1 text-xs break-words text-muted-foreground">{tree.error?.message}</p>
@@ -260,7 +261,7 @@ function CanvasInner({
             <RefreshCw />
             重试
           </Button>
-        </div>
+        </Card>
       </div>
     )
   }
@@ -296,7 +297,7 @@ function CanvasInner({
       <MiniMap
         ariaLabel="能力树导航缩略图"
         bgColor={colorMode === 'dark' ? '#1b1b1a' : '#ffffff'}
-        className="!rounded-[14px] !border !border-border/80 !shadow-[var(--juice-shadow-pop)] max-sm:!hidden"
+        className="!overflow-hidden !rounded-[14px] !border !border-border/80 !p-1.5 !shadow-[var(--juice-shadow-pop)] max-sm:!hidden"
         maskColor={colorMode === 'dark' ? 'rgb(0 0 0 / 0.52)' : 'rgb(15 15 14 / 0.14)'}
         maskStrokeColor={colorMode === 'dark' ? '#ff6a2e' : '#d23d06'}
         maskStrokeWidth={1.5}
@@ -304,8 +305,9 @@ function CanvasInner({
         nodeColor={minimapNodeColor}
         nodeStrokeColor={colorMode === 'dark' ? '#f3f3f0' : '#0f0f0e'}
         nodeStrokeWidth={1}
+        offsetScale={1.25}
         pannable
-        style={{ width: 176, height: 112 }}
+        style={{ width: 184, height: 118 }}
       />
     </ReactFlow>
   )

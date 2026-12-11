@@ -1,11 +1,12 @@
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { useCallback, useState } from 'react'
+import { Breadcrumbs } from '@tokenroll/juice/primitives'
+import { useCallback, useMemo, useState } from 'react'
 import { GitBranch } from 'lucide-react'
 import { MountDialog } from '@/pages/system/forms/MountDialog'
 import { decodeTreePath, encodeTreePath } from '@/lib/path'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { useInvalidate, useInvoke } from '@/lib/queries'
-import { Button } from '@/components/ui/button'
+import { Surface } from '@/components/ui/card'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import { type CanvasActionTarget, TreeCanvas } from './TreeCanvas'
@@ -15,7 +16,7 @@ function parentPath(path: string): string {
   return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
 }
 
-/** 以 `/` 为总根的可点击路径，帮助用户建立主树 → 子树的层级感。 */
+/** 以 `/` 为总根的可点击路径，使用 Juice Breadcrumbs（原生处理根 `/` 去重）。 */
 function CanvasBreadcrumb({
   selectedPath,
   onNavigate,
@@ -23,45 +24,34 @@ function CanvasBreadcrumb({
   onNavigate: (path: string) => void
   selectedPath: string | null
 }) {
-  const parts = selectedPath?.split('/').filter(Boolean) ?? []
-  return (
-    <nav
-      aria-label="当前能力树路径"
-      className="flex min-w-0 items-center gap-1 overflow-x-auto font-mono text-[11px]"
-    >
-      <GitBranch className="size-3.5 shrink-0 text-signal" />
-      <Button
-        className={cn(
-          'h-auto shrink-0 rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] hover:bg-accent hover:text-foreground',
-          selectedPath === '' ? 'bg-signal-soft font-medium text-signal' : 'text-muted-foreground',
-        )}
-        onClick={() => onNavigate('')}
-        size="xs"
-        variant="ghost"
-      >
-        /
-      </Button>
-      {parts.map((part, index) => {
+  const items = useMemo(() => {
+    const parts = selectedPath?.split('/').filter(Boolean) ?? []
+    return [
+      {
+        current: selectedPath === '' || selectedPath === null,
+        label: '/',
+        onClick: () => onNavigate(''),
+      },
+      ...parts.map((part, index) => {
         const path = parts.slice(0, index + 1).join('/')
-        const active = path === selectedPath
-        return (
-          <span className="flex shrink-0 items-center gap-1" key={path}>
-            <span aria-hidden className="text-muted-foreground/55">/</span>
-            <Button
-              className={cn(
-                'h-auto rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] hover:bg-accent hover:text-foreground',
-                active ? 'bg-signal-soft font-medium text-signal' : 'text-muted-foreground',
-              )}
-              onClick={() => onNavigate(path)}
-              size="xs"
-              variant="ghost"
-            >
-              {part}
-            </Button>
-          </span>
-        )
-      })}
-    </nav>
+        return {
+          current: path === selectedPath,
+          label: part,
+          onClick: () => onNavigate(path),
+        }
+      }),
+    ]
+  }, [onNavigate, selectedPath])
+
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto font-mono text-[11px]">
+      <GitBranch className="size-3.5 shrink-0 text-signal" />
+      <Breadcrumbs
+        ariaLabel="当前能力树路径"
+        className="text-[11px]"
+        items={items}
+      />
+    </div>
   )
 }
 
@@ -77,8 +67,6 @@ export function CanvasPage() {
   const invalidate = useInvalidate()
   const [mountTarget, setMountTarget] = useState<CanvasActionTarget | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CanvasActionTarget | null>(null)
-  // splat 是原始 pathname 片段(react-router 不替消费者解码);逐段解码回真实节点路径,
-  // 再去尾斜杠。`undefined`(index 路由)= 未选中,不能塌成空串 —— 空串是根节点的合法路径。
   const selectedPath = splat === undefined ? null : decodeTreePath(splat).replace(/\/+$/, '')
   const selectedTool = searchParams.get('tool') ?? undefined
   const openCommandDirectory = searchParams.get('tab') === 'invoke'
@@ -142,17 +130,22 @@ export function CanvasPage() {
           selectedPath={selectedPath}
         />
 
-        <div className="tb-pop absolute top-3 left-3 z-10 flex max-w-[calc(100%-5.5rem)] items-center gap-2 rounded-[12px] border border-border/70 px-2.5 py-1.5">
+        <Surface
+          className="tb-pop absolute top-3 left-3 z-10 flex max-w-[calc(100%-5.5rem)] items-center gap-2 rounded-[12px] border border-border/70 px-2.5 py-1.5"
+          variant="glass"
+        >
           <CanvasBreadcrumb onNavigate={select} selectedPath={selectedPath} />
-        </div>
+        </Surface>
       </div>
 
       {open && (
-        <aside
+        <Surface
+          as="aside"
           className={cn(
-            'flex h-full w-full flex-col border-l border-border/80 bg-panel',
+            'flex h-full w-full flex-col rounded-none border-0 border-l border-border/80 bg-panel',
             'lg:w-[420px] lg:shrink-0',
           )}
+          variant="flat"
         >
           <NodeInspector
             initialTool={selectedTool}
@@ -162,7 +155,7 @@ export function CanvasPage() {
             onUnmounted={onUnmounted}
             path={selectedPath}
           />
-        </aside>
+        </Surface>
       )}
 
       {mountTarget && (

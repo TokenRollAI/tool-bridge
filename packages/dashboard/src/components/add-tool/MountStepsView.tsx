@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, RotateCcw, X } from 'lucide-react'
 import { Spinner } from '@tokenroll/juice/primitives'
 import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { MountStep, StepState } from './mountDiagnostics'
 
@@ -39,57 +40,59 @@ export function MountStepsView({ steps }: { steps: MountStep[] }) {
   return (
     <ol className="grid gap-2">
       {steps.map((step, index) => (
-        <li
-          className={cn(
-            'tb-slab rounded-[14px] border px-4 py-3',
-            step.state === 'failed'
-              ? 'border-destructive/35 bg-destructive-soft/50'
-              : step.state === 'rolled-back'
-                ? 'border-warn/35 bg-warn-soft/50'
-                : step.state === 'done'
-                  ? 'border-ok/30 bg-ok-soft/35'
-                  : 'border-border/70',
-          )}
-          key={step.key}
-        >
-          <div className="flex items-center gap-3">
-            <span className="grid size-6 shrink-0 place-items-center">
-              <StepIcon state={step.state} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2">
-                <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <span className="text-sm font-medium text-foreground">{step.label}</span>
-              </span>
-            </span>
-            <Badge
-              variant={
-                step.state === 'failed'
-                  ? 'destructive'
+        <li key={step.key}>
+          <Card
+            className={cn(
+              'rounded-[14px] border px-4 py-3',
+              step.state === 'failed'
+                ? 'border-destructive/35 bg-destructive-soft/50'
+                : step.state === 'rolled-back'
+                  ? 'border-warn/35 bg-warn-soft/50'
                   : step.state === 'done'
-                    ? 'ok'
-                    : step.state === 'rolled-back'
-                      ? 'warn'
-                      : 'secondary'
-              }
-            >
-              {STATE_LABEL[step.state]}
-            </Badge>
-          </div>
-
-          {step.diagnosis && (
-            <div className="mt-2.5 ml-9 rounded-[10px] border border-destructive/25 bg-card px-3 py-2.5">
-              <p className="flex items-center gap-1.5 text-xs font-medium text-destructive">
-                <AlertTriangle className="size-3.5" />
-                {step.diagnosis.title}
-              </p>
-              <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-                {step.diagnosis.hint}
-              </p>
+                    ? 'border-ok/30 bg-ok-soft/35'
+                    : 'border-border/70',
+            )}
+            variant="slab"
+          >
+            <div className="flex items-center gap-3">
+              <span className="grid size-6 shrink-0 place-items-center">
+                <StepIcon state={step.state} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <span className="text-sm font-medium text-foreground">{step.label}</span>
+                </span>
+              </span>
+              <Badge
+                variant={
+                  step.state === 'failed'
+                    ? 'destructive'
+                    : step.state === 'done'
+                      ? 'ok'
+                      : step.state === 'rolled-back'
+                        ? 'warn'
+                        : 'secondary'
+                }
+              >
+                {STATE_LABEL[step.state]}
+              </Badge>
             </div>
-          )}
+
+            {step.diagnosis && (
+              <div className="mt-2.5 ml-9 rounded-[10px] border border-destructive/25 bg-card px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-destructive">
+                  <AlertTriangle className="size-3.5" />
+                  {step.diagnosis.title}
+                </p>
+                <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                  {step.diagnosis.hint}
+                </p>
+              </div>
+            )}
+          </Card>
         </li>
       ))}
     </ol>

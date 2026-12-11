@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   WifiOff,
 } from 'lucide-react'
+import { CopySnippet } from '@tokenroll/juice/primitives'
 import { Link, useSearchParams } from 'react-router'
 import { useState } from 'react'
 import {
@@ -22,7 +23,6 @@ import { DeviceMailboxPanel } from '@/components/device/DeviceMailboxPanel'
 import { mailboxTargetForRegistryNode } from '@/lib/deviceMailbox'
 import { PaginationFooter } from '@/components/PaginationFooter'
 import { PresenceBadge } from '@/components/PresenceBadge'
-import { CopyButton } from '@/components/CopyButton'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -30,6 +30,7 @@ import { useSession } from '@/lib/session-context'
 import { derivePresence } from '@/lib/presence'
 import { Button } from '@/components/ui/button'
 import { useRegistryList } from '@/lib/queries'
+import { Card } from '@/components/ui/card'
 import { encodeTreePath } from '@/lib/path'
 import { cn } from '@/lib/utils'
 
@@ -143,17 +144,14 @@ export function DevicesPage() {
               </div>
             </div>
 
-            <div className="tb-well min-w-0 p-3.5">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <span className="font-mono text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
-                  连接命令
-                </span>
-                <CopyButton label="复制 connect 命令" value={connectCmd} />
-              </div>
-              <code className="block overflow-x-auto rounded-[8px] border border-border/70 bg-card px-3 py-2.5 font-mono text-xs leading-5 whitespace-nowrap text-foreground">
-                {connectCmd}
-              </code>
-              <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+            <div className="min-w-0 space-y-2">
+              <CopySnippet
+                code={connectCmd}
+                copiedLabel="已复制"
+                copyLabel="复制 connect 命令"
+                label="连接命令"
+              />
+              <p className="text-[11px] leading-5 text-muted-foreground">
                 登录档案中的 SK 会由 CLI 提示输入或读取本机配置，不会写入这条命令。
               </p>
             </div>
@@ -175,7 +173,7 @@ export function DevicesPage() {
         </p>
       )}
 
-      <section className="tb-slab mt-4 min-w-0 overflow-hidden rounded-[16px]">
+      <Card as="section" className="mt-4 min-w-0 overflow-hidden rounded-[16px]" variant="slab">
         <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold tracking-tight">设备会话</h2>
@@ -212,10 +210,10 @@ export function DevicesPage() {
                       重试
                     </Button>
                   )}
-                  className="m-4"
                   icon={WifiOff}
                   title="设备状态读取失败"
                   tone="danger"
+                  variant="inline"
                 >
                   <p>{list.error.message}</p>
                 </EmptyState>
@@ -229,9 +227,9 @@ export function DevicesPage() {
                         连接第一台设备
                       </Button>
                     )}
-                    className="m-4"
                     icon={Cpu}
                     title="还没有设备接入"
+                    variant="inline"
                   >
                     <p>连接一台电脑或服务器，即可在这里查看和使用它声明的工具。</p>
                   </EmptyState>
@@ -308,7 +306,7 @@ export function DevicesPage() {
             unit="台设备"
           />
         )}
-      </section>
+      </Card>
 
       <DeviceMailboxPanel
         targets={devices.flatMap(({ node }) => {

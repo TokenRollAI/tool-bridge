@@ -1,5 +1,5 @@
+import { ArrowLeft, ArrowUpRight, TerminalSquare, TriangleAlert } from 'lucide-react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, ArrowUpRight, TerminalSquare } from 'lucide-react'
 import { useProcessSessionCommands } from '@/lib/useProcessSessionCommands'
 import { DeviceSessionPanel } from '@/components/node/DeviceSessionPanel'
 import { CommandWorkspace } from '@/components/node/CommandWorkspace'
@@ -8,11 +8,22 @@ import { decodeTreePath, encodeTreePath } from '@/lib/path'
 import { safeToolReturnPath } from '@/lib/toolNavigation'
 import { CmdPanel } from '@/components/node/CmdPanel'
 import { sessionCommands } from '@/lib/deviceSession'
+import { CopyButton } from '@/components/CopyButton'
 import { EmptyState } from '@/components/EmptyState'
+import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSession } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { useHelp } from '@/lib/queries'
+
+const SCOPE_LABEL = {
+  admin: '管理',
+  call: '执行',
+  read: '读取',
+  register: '注册',
+  write: '写入',
+} as const
 
 /** 独立调用页只持有定位信息；表单、确认与执行继续由 CmdPanel 单点负责。 */
 export function ToolPage() {
@@ -29,10 +40,13 @@ export function ToolPage() {
   const returnLabel = from.startsWith('/search')
     ? '返回搜索结果'
     : from === '/' ? '返回工作台' : from.startsWith('/nodes/') || from === '/canvas' ? '返回能力树' : from.startsWith('/manage/devices') ? '返回设备' : '返回工具列表'
+  const copyablePath = command
+    ? `/${command.path.replace(/^\/+/, '')}`
+    : `/${path}`
 
   return (
     <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-7 lg:px-10">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Button asChild size="sm" variant="ghost">
           <Link to={from}>
             <ArrowLeft />
@@ -46,16 +60,33 @@ export function ToolPage() {
           </Link>
         </Button>
       </div>
-      <header className="mb-6 flex min-w-0 items-start gap-3 border-b border-border/80 pb-5">
-        <div className="min-w-0 flex-1">
-          <h1 className="break-words font-mono text-2xl font-semibold tracking-tight">{tool || '选择一个命令'}</h1>
-          <p className="mt-1.5 inline-flex max-w-full items-center rounded-[6px] bg-[var(--juice-w6)] px-2 py-0.5 break-all font-mono text-xs text-muted-foreground">
-            /
-            {path}
-          </p>
-        </div>
-        {command && <FavoriteToolButton path={path} tool={command.name} />}
-      </header>
+
+      <PageHeader
+        bordered
+        className="mb-6"
+        description={command?.h}
+        subtitle={(
+          <span className="inline-flex max-w-full items-center gap-1 rounded-[7px] bg-[var(--juice-w6)] py-0.5 pr-1 pl-2 font-mono text-xs text-muted-foreground">
+            <span className="truncate">{copyablePath}</span>
+            <CopyButton className="size-5 shrink-0" label="复制命令路径" value={copyablePath} />
+          </span>
+        )}
+        title={<span className="font-mono">{tool || '选择一个命令'}</span>}
+        titleMeta={command && (
+          <>
+            <FavoriteToolButton path={path} tool={command.name} />
+            <Badge variant="outline">{SCOPE_LABEL[command.scope]}</Badge>
+            {command.effect && command.effect !== command.scope && (
+              <Badge variant={command.effect === 'destructive' ? 'warn' : 'secondary'}>
+                {command.effect === 'destructive' && <TriangleAlert className="size-2.5" />}
+                {{ destructive: '破坏性操作', read: '读取操作', write: '写入操作' }[command.effect] ?? command.effect}
+              </Badge>
+            )}
+            {command.confirm && <Badge variant="destructive">需确认</Badge>}
+          </>
+        )}
+      />
+
       {help.isPending
         ? (
             <div aria-label="正在加载工具" className="grid gap-5 lg:grid-cols-2">
@@ -82,6 +113,7 @@ export function ToolPage() {
                 ? (
                     <CmdPanel
                       cmd={command}
+                      hideHeader
                       key={`${active?.id}:${active?.baseUrl}:${revision}:${path}:${command.name}`}
                       lazySchema={help.data?.node.kind === 'mcp' || help.data?.node.kind === 'http'}
                       path={path}

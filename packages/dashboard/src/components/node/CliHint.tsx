@@ -1,8 +1,10 @@
+import { CodeBlock, CodeBlockCode, CodeBlockHeader } from '@tokenroll/juice/primitives'
 import { SquareTerminal } from 'lucide-react'
 import { useState } from 'react'
 import { CopyButton } from '@/components/CopyButton'
 import { useSession } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
+import { Surface } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 
 /** shell 单引号安全包裹。 */
@@ -21,12 +23,14 @@ export function CliHint({
   args,
   delivery,
   idempotencyKey,
+  mode = 'collapsible',
   ttlSeconds,
 }: {
   args: unknown
   commandPath: string
   delivery?: 'fallback' | 'mailbox' | 'realtime'
   idempotencyKey?: string
+  mode?: 'collapsible' | 'inline'
   ttlSeconds?: number
 }) {
   const [open, setOpen] = useState(false)
@@ -54,8 +58,30 @@ export function CliHint({
     `-d ${sq(argsJson)}`,
   ].join(' \\\n  ')
 
+  if (mode === 'inline') {
+    return (
+      <div className="grid min-w-0 gap-3">
+        {[
+          { cmd: tb, filename: 'tb CLI', language: 'bash' },
+          { cmd: curl, filename: 'cURL', language: 'bash' },
+        ].map(({ cmd, filename, language }) => (
+          <CodeBlock key={filename}>
+            <CodeBlockHeader
+              code={cmd}
+              copiedLabel="已复制"
+              copyLabel="复制命令"
+              filename={filename}
+              language={language}
+            />
+            <CodeBlockCode code={cmd} />
+          </CodeBlock>
+        ))}
+      </div>
+    )
+  }
+
   return (
-    <div className="tb-well mt-2 min-w-0 max-w-full rounded-[12px] px-3.5 py-2.5">
+    <Surface className="mt-2 min-w-0 max-w-full rounded-[12px] px-3.5 py-2.5" variant="recessed">
       <Button
         aria-expanded={open}
         className={cn(
@@ -90,6 +116,6 @@ export function CliHint({
           ))}
         </div>
       )}
-    </div>
+    </Surface>
   )
 }

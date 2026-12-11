@@ -32,6 +32,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebounced } from '@/lib/useDebounced'
 import { Button } from '@/components/ui/button'
+import { Surface } from '@/components/ui/card'
 import { toast } from '@/components/ui/toast'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -246,7 +247,7 @@ function SkillDetailPane({
   const s = skill.data
 
   return (
-    <aside className="hidden min-w-0 overflow-hidden rounded-xl border bg-card/35 lg:sticky lg:top-4 lg:flex lg:min-h-[40rem] lg:max-h-[calc(100dvh-8rem)] lg:flex-col">
+    <Surface as="aside" className="hidden min-w-0 overflow-hidden rounded-xl border bg-card/35 lg:sticky lg:top-4 lg:flex lg:min-h-[40rem] lg:max-h-[calc(100dvh-8rem)] lg:flex-col" variant="flat">
       {id === null
         ? (
             <div className="grid min-h-[40rem] place-items-center p-8 text-center">
@@ -263,7 +264,7 @@ function SkillDetailPane({
           )
         : (
             <>
-              <header className="flex min-h-16 items-start justify-between gap-4 border-b px-4 py-3.5">
+              <div className="flex min-h-16 items-start justify-between gap-4 border-b px-4 py-3.5">
                 <div className="min-w-0">
                   <p className="font-mono text-[9px] tracking-[0.14em] text-muted-foreground">SKILL</p>
                   <h2 className="mt-1 break-words text-sm font-medium">{s?.name ?? id}</h2>
@@ -294,7 +295,7 @@ function SkillDetailPane({
                     />
                   )}
                 </div>
-              </header>
+              </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto p-4">
                 {skill.isPending
@@ -344,7 +345,7 @@ function SkillDetailPane({
               )}
             </>
           )}
-    </aside>
+    </Surface>
   )
 }
 
@@ -660,7 +661,7 @@ export function SkillBrowser({ path, cmds }: { cmds: HelpCmd[], path: string }) 
   return (
     <section className="grid min-w-0 gap-4 lg:grid-cols-[minmax(360px,0.9fr)_minmax(420px,1.1fr)] lg:items-start">
       <section className="min-w-0 overflow-hidden rounded-xl border bg-card/35">
-        <header className="flex min-h-14 items-center justify-between gap-3 border-b px-3.5 py-3 sm:px-4">
+        <div className="flex min-h-14 items-center justify-between gap-3 border-b px-3.5 py-3 sm:px-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <BookMarked className="size-4 text-indigo-400" />
@@ -692,7 +693,7 @@ export function SkillBrowser({ path, cmds }: { cmds: HelpCmd[], path: string }) 
               </Button>
             )}
           </div>
-        </header>
+        </div>
 
         {canSearch && (
           <div className="border-b bg-background/25 p-3">

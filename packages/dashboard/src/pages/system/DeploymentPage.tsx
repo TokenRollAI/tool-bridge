@@ -1,9 +1,11 @@
 import type { DeploymentStatus } from '@tool-bridge/sdk/client'
+import { Alert, CopySnippet } from '@tokenroll/juice/primitives'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { SchemaFields } from '@/components/SchemaFields'
 import { PageHeader } from '@/components/PageHeader'
+import { Card, Surface } from '@/components/ui/card'
 import { useConn } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -32,7 +34,7 @@ function DeploymentEditor({ status, schema, refresh }: { refresh: () => Promise<
   const effective = status.effective
   return (
     <div className="space-y-5">
-      <section className="tb-slab rounded-[16px] p-5">
+      <Card as="section" className="rounded-[16px] p-5" variant="slab">
         <div className="flex flex-wrap items-center gap-3 text-sm tabular-nums">
           <Badge variant="outline">
             状态：
@@ -58,33 +60,33 @@ function DeploymentEditor({ status, schema, refresh }: { refresh: () => Promise<
           </p>
         )}
         {effective && (
-          <p className="tb-well mt-3 px-3.5 py-2.5 break-all font-mono text-xs text-muted-foreground">
+          <Surface className="mt-3 rounded-[10px] px-3.5 py-2.5 break-all font-mono text-xs text-muted-foreground" variant="recessed">
             当前运行：
             {effective.image}
             {' · '}
             {effective.bindAddress}
             :
             {effective.hostPort}
-          </p>
+          </Surface>
         )}
-      </section>
+      </Card>
       {!status.agentConnected && (
-        <section className="tb-slab space-y-3 rounded-[16px] p-5">
+        <Card as="section" className="space-y-3 rounded-[16px] p-5" variant="slab">
           <h2 className="text-sm font-semibold tracking-tight">连接部署主机上的执行器</h2>
           <p className="text-sm text-muted-foreground">先用 tb login 保存此实例的管理员档案，再在部署主机执行：</p>
-          <code className="tb-well block overflow-x-auto p-3 font-mono text-xs">tb deployment agent --compose ./docker-compose.yml</code>
+          <CopySnippet code="tb deployment agent --compose ./docker-compose.yml" copiedLabel="已复制" copyLabel="复制命令" />
           <p className="text-xs text-muted-foreground">执行器只更新 app 服务。挂载目录必须位于所选 Compose 文件目录内。</p>
-        </section>
+        </Card>
       )}
       {effective && (
-        <section className="tb-slab rounded-[16px] p-5 sm:p-6">
+        <Card as="section" className="rounded-[16px] p-5 sm:p-6" variant="slab">
           <h2 className="mb-5 text-base font-semibold tracking-tight">应用部署设置</h2>
           <SchemaFields disabled={busy || running} fields={configSchemaFields(schema)} idPrefix="deployment" onChange={setSettings} value={settings} />
           <p className="mt-4 text-xs leading-5 text-muted-foreground">新数据目录必须为空。执行器会停止应用并复制原实例引导数据、保留密钥与权限；实例身份不一致或健康检查失败时恢复旧配置。修改访问端口后，请通过新端口重新打开管理界面。</p>
           <Button className="mt-5" disabled={busy || running} loading={busy} onClick={() => void save()}>保存并提交部署任务</Button>
-        </section>
+        </Card>
       )}
-      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+      {error && <Alert role="alert" tone="danger">{error}</Alert>}
     </div>
   )
 }
@@ -106,7 +108,7 @@ export function DeploymentPage() {
         description="由部署主机上的受限执行器应用镜像、端口与挂载设置，并验证实际运行的实例。"
         title="应用部署"
       />
-      {(status.isError || schema.isError) && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">无法读取部署状态，请确认管理员权限及当前服务地址。</p>}
+      {(status.isError || schema.isError) && <Alert role="alert" tone="danger">无法读取部署状态，请确认管理员权限及当前服务地址。</Alert>}
       {status.data && schema.data && <DeploymentEditor key={`${status.data.revision}:${Boolean(status.data.effective)}`} refresh={status.refetch} schema={schema.data} status={status.data} />}
     </div>
   )

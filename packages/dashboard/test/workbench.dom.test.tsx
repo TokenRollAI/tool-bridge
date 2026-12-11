@@ -6,11 +6,12 @@ import { SessionContext, type SessionState } from '@/lib/session-context'
 import { toggleFavorite } from '@/lib/favorites'
 import { historyScope } from '@/lib/history'
 
-const mocks = vi.hoisted(() => ({ useHelp: vi.fn(), useHistory: vi.fn(), useRegistryList: vi.fn(), invoke: vi.fn() }))
+const mocks = vi.hoisted(() => ({ useHelp: vi.fn(), useHistory: vi.fn(), useRegistryList: vi.fn(), useTree: vi.fn(), invoke: vi.fn() }))
 vi.mock('@/lib/queries', () => ({
   useHelp: mocks.useHelp,
   useHistory: mocks.useHistory,
   useRegistryList: mocks.useRegistryList,
+  useTree: mocks.useTree,
   useToolHelp: () => ({ isPending: false, isError: false }),
   useInvoke: () => ({ mutateAsync: mocks.invoke, isPending: false }),
   useInvalidate: () => vi.fn(),
@@ -48,6 +49,7 @@ describe('工作台到工具调用', () => {
     session = { active: { id: `workbench-${sequence++}`, name: '测试连接', baseUrl: 'https://one.test', sk: 'test' }, revision: 1, profiles: [], conn: null, login: vi.fn(), logout: vi.fn(), removeProfile: vi.fn(), switchTo: vi.fn() }
     mocks.useHistory.mockReturnValue([])
     mocks.useRegistryList.mockReturnValue({ data: { items: [] }, isPending: false, isError: false })
+    mocks.useTree.mockReturnValue({ data: { path: '', kind: 'directory', children: [] }, isPending: false, isError: false })
     mocks.useHelp.mockReturnValue({ data: { node: { kind: 'tool' }, cmds: [{ name: 'forecast', path: '/actual/weather/forecast', scope: 'read' }] }, isPending: false, isError: false })
   })
 

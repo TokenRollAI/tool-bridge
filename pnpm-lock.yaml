@@ -279,8 +279,8 @@ importers:
         specifier: ^16.3.2
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tokenroll/juice':
-        specifier: ^0.5.0
-        version: 0.5.0(@types/react@19.2.17)(motion@12.43.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: file:/Users/djj/.gemini/antigravity-cli/brain/5d4019ad-880e-41ae-9c2a-724f9428fd4a/scratch/juice-pack/tokenroll-juice-0.5.0.tgz
+        version: file:../../.gemini/antigravity-cli/brain/5d4019ad-880e-41ae-9c2a-724f9428fd4a/scratch/juice-pack/tokenroll-juice-0.5.0.tgz(@types/react@19.2.17)(motion@12.43.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tool-bridge/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -2266,8 +2266,9 @@ packages:
       '@types/react-dom':
         optional: true
 
-  '@tokenroll/juice@0.5.0':
-    resolution: {integrity: sha512-KL7uT2Wpvyqpgw8GD0gMXtEWnNdE40/Y8vfleGzTsdx/OJ4oBbFivxvR8vmNOA1IxF7hLmgJ0E7c0yN9MDQnfg==}
+  '@tokenroll/juice@file:../../.gemini/antigravity-cli/brain/5d4019ad-880e-41ae-9c2a-724f9428fd4a/scratch/juice-pack/tokenroll-juice-0.5.0.tgz':
+    resolution: {integrity: sha512-zUtRTmw1PnbXGaJiVeTvTBtmIH2avf6SVlbBpQav317I7/cTuSZi6X/cymj/XAbk1xYGJ5ckHDxe2iGkVbvaag==, tarball: file:../../.gemini/antigravity-cli/brain/5d4019ad-880e-41ae-9c2a-724f9428fd4a/scratch/juice-pack/tokenroll-juice-0.5.0.tgz}
+    version: 0.5.0
     hasBin: true
     peerDependencies:
       motion: ^11.18.2 || ^12.0.0 || ^14.0.0
@@ -6769,7 +6770,7 @@ snapshots:
       '@types/react': 19.2.17
       '@types/react-dom': 19.2.3(@types/react@19.2.17)
 
-  '@tokenroll/juice@0.5.0(@types/react@19.2.17)(motion@12.43.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@tokenroll/juice@file:../../.gemini/antigravity-cli/brain/5d4019ad-880e-41ae-9c2a-724f9428fd4a/scratch/juice-pack/tokenroll-juice-0.5.0.tgz(@types/react@19.2.17)(motion@12.43.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       clsx: 2.1.1
       lucide-react: 1.66.0(@types/react@19.2.17)(react@19.2.7)

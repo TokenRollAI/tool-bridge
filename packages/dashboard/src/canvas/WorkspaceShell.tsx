@@ -1,26 +1,43 @@
-import { ChevronDown, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun } from 'lucide-react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { ChevronDown, Copy, Moon, Plus, Settings, Sun } from 'lucide-react'
+import { AppHeader, AppShell, Sidebar } from '@tokenroll/juice/primitives'
 import { useEffect, useRef, useState } from 'react'
-import { Kbd } from '@tokenroll/juice/primitives'
 import { useTheme } from 'next-themes'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { type ManageLink, RESOURCE_LINKS, SETTINGS_LINKS, WORKSPACE_LINKS } from '@/components/layout/navigation'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { AddToolWizard } from '@/components/add-tool/AddToolWizard'
 import { CommandPalette } from '@/components/CommandPalette'
 import { useSession } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { useHealthz } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+
+function isLinkActive(pathname: string, to: string): boolean {
+  if (to === '/') return pathname === '/'
+  if (to === '/tools') return pathname === '/tools' || pathname.startsWith('/tools/') || pathname === '/search'
+  if (to === '/canvas') return pathname === '/canvas' || pathname.startsWith('/nodes/')
+  return pathname === to || pathname.startsWith(`${to}/`)
+}
 
 function ConnectionMenu() {
   const { active, profiles, switchTo, logout } = useSession()
   const navigate = useNavigate()
   const health = useHealthz()
   const status = health.isError ? '网关不可达' : health.data?.healthy ? '网关运行正常' : '正在检查网关'
+  const gatewayUrl = active?.baseUrl || window.location.origin
+
+  async function copyGatewayUrl() {
+    try {
+      await navigator.clipboard.writeText(gatewayUrl)
+      toast.success('已复制网关地址')
+    } catch {
+      toast.error('无法访问剪贴板')
+    }
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -40,9 +57,18 @@ function ConnectionMenu() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel>
-          <span className="text-foreground">当前连接</span>
-          <span className="mt-1 block truncate font-mono text-[11px] font-normal text-muted-foreground">{active?.baseUrl || window.location.origin}</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-foreground">当前连接</span>
+            <span className={cn('text-[11px] font-medium', health.isError ? 'text-destructive' : health.data?.healthy ? 'text-ok' : 'text-muted-foreground')}>
+              {health.isError ? '离线' : health.data?.healthy ? '在线' : '检查中'}
+            </span>
+          </div>
+          <span className="mt-1 block truncate font-mono text-[11px] font-normal text-muted-foreground">{gatewayUrl}</span>
         </DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => void copyGatewayUrl()}>
+          <Copy className="size-3.5 text-muted-foreground" />
+          <span>复制网关地址</span>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         {profiles.map(profile => (
           <DropdownMenuItem
@@ -63,90 +89,79 @@ function ConnectionMenu() {
   )
 }
 
-function RailLink({ item, collapsed }: { collapsed: boolean, item: ManageLink }) {
+function SidebarNavLink({ item }: { item: ManageLink }) {
   const location = useLocation()
   const { icon: Icon, label, to } = item
-  const related = (to === '/tools' && location.pathname === '/search') || (to === '/canvas' && location.pathname.startsWith('/nodes/'))
-  const link = (
-    <NavLink
-      aria-label={label}
-      className={({ isActive }) => {
-        const active = isActive || related
-        return cn(
-          'group/rail relative flex min-h-11 touch-manipulation items-center gap-2.5 rounded-[10px] px-2.5 text-[13px] font-medium text-muted-foreground transition-[background-color,color,box-shadow] lg:min-h-[34px] hover:bg-[var(--juice-w6)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-          active && 'bg-card text-foreground shadow-[var(--juice-shadow-pill)]',
-          collapsed && 'justify-center px-0',
-        )
-      }}
-      end={to === '/'}
-      to={to}
+  const active = isLinkActive(location.pathname, to)
+  return (
+    <Sidebar.Item
+      active={active}
+      asChild
+      icon={<Icon className={cn('size-4', active && 'text-signal')} strokeWidth={1.75} />}
+      label={label}
     >
-      {({ isActive }) => {
-        const active = isActive || related
-        return (
-          <>
-            {active && !collapsed && (
-              <span aria-hidden="true" className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-signal" />
-            )}
-            <Icon className={cn('size-4 shrink-0 transition-colors', active ? 'text-signal' : 'text-muted-foreground group-hover/rail:text-foreground')} strokeWidth={1.75} />
-            {!collapsed && <span className="truncate">{label}</span>}
-          </>
-        )
-      }}
-    </NavLink>
+      <NavLink end={to === '/'} to={to}>{label}</NavLink>
+    </Sidebar.Item>
   )
-  return collapsed
-    ? (
-        <Tooltip>
-          <TooltipTrigger asChild>{link}</TooltipTrigger>
-          <TooltipContent side="right">{label}</TooltipContent>
-        </Tooltip>
-      )
-    : link
 }
 
-function Navigation({ collapsed }: { collapsed: boolean }) {
+function ShellSidebarContent() {
   const location = useLocation()
   const inSettings = SETTINGS_LINKS.some(item => item.to === location.pathname)
   const [settingsOpen, setSettingsOpen] = useState(inSettings)
+
   useEffect(() => {
     if (inSettings) setSettingsOpen(true)
   }, [inSettings])
+
   return (
-    <TooltipProvider delayDuration={200}>
-      <nav aria-label="工作区导航" className="flex flex-col gap-0.5 px-2.5 py-3">
-        {WORKSPACE_LINKS.map(item => <RailLink collapsed={collapsed} item={item} key={item.to} />)}
-        <div className="my-3 h-px bg-border/80" />
-        {!collapsed && <p className="mb-1.5 px-2.5 text-[11px] font-medium text-ink-3">资源管理</p>}
-        {RESOURCE_LINKS.map(item => <RailLink collapsed={collapsed} item={item} key={item.to} />)}
-        <div className="my-3 h-px bg-border/80" />
-        {collapsed
-          ? <RailLink collapsed item={SETTINGS_LINKS[0]!} />
-          : (
-              <>
-                <Button
-                  aria-controls="workspace-settings"
-                  aria-expanded={settingsOpen}
-                  className="min-h-11 w-full justify-start rounded-[10px] px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-[var(--juice-w6)] hover:text-foreground lg:min-h-[34px] [&_.j-btn-content]:w-full [&_.j-btn-content]:gap-2.5"
-                  onClick={() => setSettingsOpen(value => !value)}
-                  variant="ghost"
-                >
-                  <Settings className="size-4 shrink-0" strokeWidth={1.75} />
-                  <span>实例管理</span>
-                  <ChevronDown className={cn('ml-auto size-3.5 transition-transform duration-150', settingsOpen && 'rotate-180')} />
-                </Button>
-                <div className="mt-0.5 flex flex-col gap-0.5" hidden={!settingsOpen} id="workspace-settings">
-                  {SETTINGS_LINKS.map(item => <RailLink collapsed={false} item={item} key={item.to} />)}
-                </div>
-              </>
-            )}
-      </nav>
-    </TooltipProvider>
+    <Sidebar.Root>
+      <Sidebar.Header>
+        <Link
+          aria-label="Tool Bridge 工作台"
+          className="flex min-w-0 items-center gap-2.5 rounded-[8px] px-1 py-1 text-foreground transition-colors hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          to="/"
+        >
+          <img alt="" className="size-6 shrink-0 dark:invert" src="/ui/icon-light.png" />
+          <span className="truncate text-sm font-semibold tracking-tight [.j-sidebar[data-collapsed=true]_&]:hidden">
+            Tool Bridge
+          </span>
+        </Link>
+      </Sidebar.Header>
+
+      <Sidebar.Content ariaLabel="工作区导航">
+        <Sidebar.Group>
+          {WORKSPACE_LINKS.map(item => <SidebarNavLink item={item} key={item.to} />)}
+        </Sidebar.Group>
+
+        <Sidebar.Separator />
+
+        <Sidebar.Group>
+          <Sidebar.GroupLabel>资源管理</Sidebar.GroupLabel>
+          {RESOURCE_LINKS.map(item => <SidebarNavLink item={item} key={item.to} />)}
+        </Sidebar.Group>
+
+        <Sidebar.Separator />
+
+        <Sidebar.CollapsibleGroup
+          collapsedSlot={<SidebarNavLink item={SETTINGS_LINKS[0]!} />}
+          icon={<Settings className="size-4" strokeWidth={1.75} />}
+          label="实例管理"
+          onOpenChange={setSettingsOpen}
+          open={settingsOpen}
+        >
+          {SETTINGS_LINKS.map(item => <SidebarNavLink item={item} key={item.to} />)}
+        </Sidebar.CollapsibleGroup>
+      </Sidebar.Content>
+
+      <Sidebar.Footer>
+        <Sidebar.CollapseTrigger collapseLabel="收起侧栏" expandLabel="展开侧栏" />
+      </Sidebar.Footer>
+    </Sidebar.Root>
   )
 }
 
 export function WorkspaceShell() {
-  const navigationTrigger = useRef<HTMLButtonElement>(null)
   const paletteTrigger = useRef<HTMLButtonElement>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -167,97 +182,76 @@ export function WorkspaceShell() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [addOpen, paletteOpen])
+
   useEffect(() => {
     setMobileRailOpen(false)
   }, [location.pathname, location.search])
+
   useEffect(() => {
     setPaletteOpen(false)
     setAddOpen(false)
   }, [revision])
 
   return (
-    <div className="flex h-svh overflow-hidden bg-background">
-      <aside className={cn('hidden shrink-0 flex-col border-r border-border/80 bg-panel transition-[width] duration-200 lg:flex', railCollapsed ? 'w-[58px]' : 'w-[224px]')}>
-        <NavLink
-          aria-label="Tool Bridge 工作台"
-          className={cn(
-            'flex h-[52px] shrink-0 items-center gap-2.5 border-b border-border/60 px-3.5 transition-colors hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-            railCollapsed && 'justify-center px-0',
-          )}
-          to="/"
-        >
-          <img alt="" className="size-6 shrink-0 dark:invert" src="/ui/icon-light.png" />
-          {!railCollapsed && <span className="truncate text-sm font-semibold tracking-tight text-foreground">Tool Bridge</span>}
-        </NavLink>
-        <div className="min-h-0 flex-1 overflow-y-auto"><Navigation collapsed={railCollapsed} /></div>
-        <Button
-          aria-label={railCollapsed ? '展开侧栏' : '收起侧栏'}
-          className={cn(
-            'h-11 w-full shrink-0 rounded-none border-t border-border/70 px-4 text-xs font-medium text-muted-foreground hover:bg-[var(--juice-w4)] hover:text-foreground',
-            railCollapsed ? 'justify-center px-0' : 'justify-start [&_.j-btn-content]:gap-2.5',
-          )}
-          onClick={() => setRailCollapsed(value => !value)}
-          variant="ghost"
-        >
-          {railCollapsed
-            ? <PanelLeftOpen className="size-4" />
-            : (
-                <>
-                  <PanelLeftClose className="size-4" />
-                  <span>收起侧栏</span>
-                </>
-              )}
-        </Button>
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-[52px] shrink-0 items-center gap-2 border-b border-border/80 bg-background/90 px-3 backdrop-blur-sm sm:gap-2.5 sm:px-6">
-          <Button aria-label="打开导航" className="lg:hidden" onClick={() => setMobileRailOpen(true)} ref={navigationTrigger} size="icon-sm" variant="ghost"><Menu /></Button>
-          <Button
-            aria-label="搜索工具、设备或操作"
-            className="mr-auto h-9 min-w-0 flex-1 justify-start rounded-[10px] border border-border/75 bg-[var(--juice-w4)] px-3 text-sm font-normal text-muted-foreground shadow-[var(--juice-well-inset)] hover:border-edge-strong hover:bg-[var(--juice-w6)] hover:text-foreground sm:max-w-[360px] [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-2.5"
-            onClick={() => setPaletteOpen(true)}
-            ref={paletteTrigger}
-            variant="ghost"
-          >
-            <Search className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate text-left text-[13px]">搜索工具、设备或操作…</span>
-            <Kbd className="ml-auto hidden md:inline-flex">{isMac ? '⌘ K' : 'Ctrl K'}</Kbd>
-          </Button>
-          <AddToolWizard
-            key={`${active?.id}:${revision}:add`}
-            onOpenChange={setAddOpen}
-            open={addOpen}
-            trigger={(
-              <Button aria-label="添加工具" size="sm" variant="secondary">
-                <Plus />
-                <span className="hidden sm:inline">添加工具</span>
+    <AppShell.Root
+      collapsed={railCollapsed}
+      collapsedWidth={64}
+      mobileOpen={mobileRailOpen}
+      onCollapsedChange={setRailCollapsed}
+      onMobileOpenChange={setMobileRailOpen}
+      sidebarWidth={228}
+    >
+      <AppShell.Sidebar
+        mobileDescription="切换工作区、资源管理与实例设置"
+        mobileTitle="Tool Bridge 导航"
+      >
+        <ShellSidebarContent />
+      </AppShell.Sidebar>
+
+      <AppShell.Body>
+        <AppShell.Header>
+          <AppHeader.Root>
+            <AppHeader.Left className="min-w-0 flex-1">
+              <AppHeader.MobileTrigger label="打开导航菜单" />
+              <AppHeader.SearchTrigger
+                aria-label="搜索工具、设备或操作"
+                className="w-full max-w-[340px]"
+                onClick={() => setPaletteOpen(true)}
+                placeholder="搜索工具、设备或操作…"
+                ref={paletteTrigger}
+                shortcut={isMac ? '⌘K' : 'Ctrl K'}
+              />
+            </AppHeader.Left>
+            <AppHeader.Right>
+              <AddToolWizard
+                key={`${active?.id}:${revision}:add`}
+                onOpenChange={setAddOpen}
+                open={addOpen}
+                trigger={(
+                  <Button aria-label="添加工具" size="sm" variant="secondary">
+                    <Plus />
+                    <span className="hidden sm:inline">添加工具</span>
+                  </Button>
+                )}
+              />
+              <Button
+                aria-label="切换主题"
+                onClick={() => setTheme(resolvedTheme === 'light' ? 'dark' : 'light')}
+                size="icon-sm"
+                variant="ghost"
+              >
+                {resolvedTheme === 'light' ? <Moon /> : <Sun />}
               </Button>
-            )}
-          />
-          <Button aria-label="切换主题" onClick={() => setTheme(resolvedTheme === 'light' ? 'dark' : 'light')} size="icon-sm" variant="ghost">{resolvedTheme === 'light' ? <Moon /> : <Sun />}</Button>
-          <ConnectionMenu />
-        </header>
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto" key={`${active?.id}:${active?.baseUrl}:${revision}`}><Outlet /></main>
-      </div>
-      <Dialog onOpenChange={setMobileRailOpen} open={mobileRailOpen}>
-        <DialogContent
-          className="inset-y-0 left-0 flex h-auto max-h-none w-64 max-w-[85vw] flex-col gap-0 rounded-none border-y-0 border-l-0 bg-panel p-0 sm:max-w-64"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            navigationTrigger.current?.focus()
-          }}
-          side="left"
-        >
-          <DialogHeader className="shrink-0 border-b border-border/80 px-4 py-3.5 text-left">
-            <DialogTitle className="flex items-center gap-2.5 text-sm">
-              <img alt="" className="size-5 shrink-0 dark:invert" src="/ui/icon-light.png" />
-              Tool Bridge
-            </DialogTitle>
-            <DialogDescription className="sr-only">工作区与管理页面导航</DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto"><Navigation collapsed={false} /></div>
-        </DialogContent>
-      </Dialog>
+              <ConnectionMenu />
+            </AppHeader.Right>
+          </AppHeader.Root>
+        </AppShell.Header>
+
+        <AppShell.Main key={`${active?.id}:${active?.baseUrl}:${revision}`}>
+          <Outlet />
+        </AppShell.Main>
+      </AppShell.Body>
+
       <CommandPalette
         key={`${active?.id}:${revision}`}
         onAddTool={() => setAddOpen(true)}
@@ -268,6 +262,6 @@ export function WorkspaceShell() {
         onOpenChange={setPaletteOpen}
         open={paletteOpen}
       />
-    </div>
+    </AppShell.Root>
   )
 }

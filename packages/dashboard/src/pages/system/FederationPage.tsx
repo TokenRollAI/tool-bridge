@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react'
+import { Alert, StatStrip } from '@tokenroll/juice/primitives'
 import { useState } from 'react'
 import type { FederationHost } from '@/lib/types'
 import {
@@ -33,6 +34,7 @@ import { useFederationList, useInvalidate, useInvoke } from '@/lib/queries'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
+import { Card, Surface } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
@@ -75,33 +77,6 @@ function MatchExample({ ok = false, value }: { ok?: boolean, value: string }) {
   )
 }
 
-function MetricCard({
-  icon: Icon,
-  label,
-  value,
-  suffix,
-}: {
-  icon: typeof Globe
-  label: string
-  suffix: string
-  value: number
-}) {
-  return (
-    <div className="tb-slab rounded-[16px] p-4">
-      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span>{label}</span>
-        <Icon className="size-4" />
-      </div>
-      <p className="mt-2.5 flex items-baseline gap-2">
-        <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
-        <span className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
-          {suffix}
-        </span>
-      </p>
-    </div>
-  )
-}
-
 function HostLayer({
   icon: Icon,
   title,
@@ -120,7 +95,7 @@ function HostLayer({
   title: string
 }) {
   return (
-    <section className="tb-slab min-w-0 overflow-hidden rounded-[16px]">
+    <Card as="section" className="min-w-0 overflow-hidden rounded-[16px]" variant="slab">
       <div className="flex min-h-20 items-start gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-4">
         <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-muted-foreground shadow-[var(--juice-shadow-pill)]">
           <Icon className="size-3.5" />
@@ -188,7 +163,7 @@ function HostLayer({
               </TableBody>
             </Table>
           )}
-    </section>
+    </Card>
   )
 }
 
@@ -368,14 +343,14 @@ export function FederationPage() {
         title="联邦连接"
       />
 
-      <section className="tb-slab mt-6 min-w-0 rounded-[16px]">
-        <div className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] lg:items-center">
+      <Alert className="mt-6" tone="warn">
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] lg:items-center">
           <div className="flex min-w-0 gap-3.5">
             <span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-signal-soft text-signal">
               <ShieldAlert className="size-4.5" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-base font-semibold tracking-tight">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
                 白名单是 remote 请求的网络闸门
               </h2>
               <p className="mt-1.5 max-w-3xl text-sm leading-6 text-muted-foreground">
@@ -384,24 +359,19 @@ export function FederationPage() {
               </p>
             </div>
           </div>
-          <div className="tb-well grid gap-2 p-3.5 font-mono text-[11px]">
+          <Surface className="grid gap-2 rounded-[10px] p-3.5 font-mono text-[11px]" variant="recessed">
             <MatchExample ok value="example.com → api.example.com" />
             <MatchExample ok value="example.com → example.com" />
             <MatchExample value="example.com ↛ example.com.evil.test" />
-          </div>
+          </Surface>
         </div>
-      </section>
+      </Alert>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <MetricCard icon={Globe} label="当前生效" suffix="hosts" value={items.length} />
-        <MetricCard icon={Lock} label="部署基线" suffix="env" value={envItems.length} />
-        <MetricCard
-          icon={ServerCog}
-          label="运行时叠加"
-          suffix="runtime"
-          value={runtimeItems.length}
-        />
-      </div>
+      <StatStrip.Root className="mt-4" columns={3}>
+        <StatStrip.Item icon={<Globe className="size-3.5" />} label="当前生效" meta="hosts" tone="signal" value={items.length} />
+        <StatStrip.Item icon={<Lock className="size-3.5" />} label="部署基线" meta="env" value={envItems.length} />
+        <StatStrip.Item icon={<ServerCog className="size-3.5" />} label="运行时叠加" meta="runtime" value={runtimeItems.length} />
+      </StatStrip.Root>
 
       {list.isPending
         ? (

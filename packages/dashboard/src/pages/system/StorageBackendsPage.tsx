@@ -1,5 +1,5 @@
 import { parseStorageWrite, type StorageBackendView } from '@tool-bridge/sdk/client'
-import { Spinner } from '@tokenroll/juice/primitives'
+import { Alert, KeyValueList, Spinner } from '@tokenroll/juice/primitives'
 import { Plus, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmAction } from '@/components/ConfirmAction'
@@ -10,6 +10,7 @@ import { useConn } from '@/lib/session-context'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Card } from '@/components/ui/card'
 import { invoke } from '@/lib/api'
 import { StorageConnectionFields } from './forms/StorageConnectionFields'
 import { EMPTY_STORAGE_CONNECTION } from './forms/storageConnection'
@@ -73,7 +74,7 @@ export function StorageBackendsPage() {
         title="存储后端"
       />
       {editing && (
-        <section className="tb-slab rounded-[16px] p-5 sm:p-6">
+        <Card as="section" className="rounded-[16px] p-5 sm:p-6" variant="slab">
           <h2 className="mb-4 text-base font-semibold tracking-tight">{editing === 'new' ? '新建 S3 后端' : `轮换凭证 · ${editing.name}`}</h2>
           {editing === 'new' && (
             <div className="mb-4 grid gap-1.5">
@@ -87,11 +88,11 @@ export function StorageBackendsPage() {
             <Button disabled={busy} loading={busy} onClick={() => void submit()}>保存</Button>
             <Button disabled={busy} onClick={reset} variant="outline">取消</Button>
           </div>
-        </section>
+        </Card>
       )}
-      {error && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">{error}</p>}
-      {notice && <p className="rounded-[12px] border border-ok/30 bg-ok-soft px-4 py-3 text-sm text-ok" role="status">{notice}</p>}
-      {backends.isError && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">读取失败，需要部署管理员权限。</p>}
+      {error && <Alert role="alert" tone="danger">{error}</Alert>}
+      {notice && <Alert role="status" tone="ok">{notice}</Alert>}
+      {backends.isError && <Alert role="alert" tone="danger">读取失败，需要部署管理员权限。</Alert>}
       {backends.isPending && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
           <Spinner size="xs" />
@@ -100,26 +101,18 @@ export function StorageBackendsPage() {
       )}
       <div className="grid gap-4 lg:grid-cols-2">
         {backends.data?.items.map(backend => (
-          <section className="tb-slab min-w-0 rounded-[16px] p-5" key={backend.id}>
+          <Card as="section" className="min-w-0 rounded-[16px] p-5" key={backend.id} variant="slab">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold tracking-tight">{backend.name}</h2>
               {backend.active && <Badge variant="signal">新上传默认</Badge>}
               <Badge variant={backend.validated ? 'ok' : 'outline'}>{backend.validated ? '已验证' : '待验证'}</Badge>
             </div>
-            <dl className="tb-well mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 p-3.5 text-sm">
-              <dt className="text-muted-foreground">服务地址</dt>
-              <dd className="break-all font-mono text-xs">{backend.endpoint}</dd>
-              <dt className="text-muted-foreground">Bucket</dt>
-              <dd className="break-all font-mono text-xs">{backend.bucket}</dd>
-              <dt className="text-muted-foreground">Region</dt>
-              <dd className="font-mono text-xs">{backend.region}</dd>
-              <dt className="text-muted-foreground">配置版本</dt>
-              <dd className="font-mono text-xs tabular-nums">
-                {backend.revision}
-                {' · 凭证 '}
-                {backend.credentialGeneration}
-              </dd>
-            </dl>
+            <KeyValueList.Root className="mt-4">
+              <KeyValueList.Item label="服务地址" value={backend.endpoint} />
+              <KeyValueList.Item label="Bucket" value={backend.bucket} />
+              <KeyValueList.Item label="Region" value={backend.region} />
+              <KeyValueList.Item label="配置版本" value={`${backend.revision} · 凭证 ${backend.credentialGeneration}`} />
+            </KeyValueList.Root>
             {backend.validation && (
               <p className="mt-3 text-xs tabular-nums text-muted-foreground">
                 最近验证：
@@ -144,7 +137,7 @@ export function StorageBackendsPage() {
               {!backend.active && <Button disabled={busy || !backend.validated} onClick={() => void run('activate', { id: backend.id, expectedRevision: backend.revision, expectedActiveRevision: backend.activeRevision })} size="sm">用于新上传</Button>}
               {!backend.active && <ConfirmAction actionLabel="删除" description={<p>只有没有对象、会话和 Context 引用的后端可以删除。</p>} onConfirm={() => run('delete', { id: backend.id, expectedRevision: backend.revision })} title={`删除 ${backend.name}？`} trigger={<Button disabled={busy} size="sm" variant="outline">删除</Button>} />}
             </div>
-          </section>
+          </Card>
         ))}
       </div>
     </div>

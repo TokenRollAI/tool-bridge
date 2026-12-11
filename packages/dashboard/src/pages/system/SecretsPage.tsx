@@ -1,4 +1,12 @@
 import {
+  Alert,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  MaskedSecretField,
+  SegmentedControl,
+} from '@tokenroll/juice/primitives'
+import {
   Eye,
   EyeOff,
   KeyRound,
@@ -32,6 +40,7 @@ import { ConfirmAction } from '@/components/ConfirmAction'
 import { CopyButton } from '@/components/CopyButton'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
+import { Card, Surface } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
@@ -43,11 +52,11 @@ import { cn } from '@/lib/utils'
 
 function TrustFact({ label, value }: { label: string, value: string }) {
   return (
-    <div className="px-3 py-2.5 sm:px-4">
+    <div className="px-3 py-2 sm:px-4">
       <p className="font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase">
         {label}
       </p>
-      <p className="mt-0.5 whitespace-nowrap text-[11px] font-medium">{value}</p>
+      <p className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-foreground">{value}</p>
     </div>
   )
 }
@@ -101,6 +110,7 @@ function SetSecretDialog({
   const invalidate = useInvalidate()
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
+  const [inputMode, setInputMode] = useState<'multiline' | 'single'>('single')
   const [showValue, setShowValue] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -108,6 +118,7 @@ function SetSecretDialog({
     if (open) {
       setName(initialName)
       setValue('')
+      setInputMode('single')
       setShowValue(false)
       setErr(null)
     }
@@ -120,6 +131,7 @@ function SetSecretDialog({
   const reset = () => {
     setName('')
     setValue('')
+    setInputMode('single')
     setShowValue(false)
     setErr(null)
     invoke.reset()
@@ -200,49 +212,81 @@ function SetSecretDialog({
           </div>
 
           {(isRotation || mayRotateUnloaded) && (
-            <div className="flex items-start gap-2.5 rounded-[10px] border border-warn/30 bg-warn-soft/75 px-3.5 py-2.5 text-xs">
-              <RefreshCw aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warn" />
-              <p>
-                <span className="font-medium text-warn">
+            <Alert tone="warn">
+              <p className="text-xs leading-5">
+                <strong className="font-medium">
                   {isRotation ? '这是凭证轮换。' : '该名称可能已存在于未加载页。'}
-                </span>
+                </strong>
                 {' '}
                 {isRotation
                   ? '旧值不会被读取或展示，将被新值直接替换。'
                   : '继续写入即确认：若存在同名引用，旧值会被新值直接替换。'}
               </p>
-            </div>
+            </Alert>
           )}
 
-          <div className="grid gap-1.5">
-            <div className="flex items-center justify-between gap-3">
+          <div className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor="secret-value">凭证明文 *</Label>
-              <Button
-                aria-controls="secret-value"
-                aria-pressed={showValue}
-                onClick={() => setShowValue(current => !current)}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                {showValue ? <EyeOff /> : <Eye />}
-                {showValue ? '隐藏明文' : '显示明文'}
-              </Button>
+              <SegmentedControl
+                aria-label="凭证格式"
+                className="rounded-[8px] bg-[var(--juice-w6)] p-0.5 [&_.j-morph-pill]:bg-card [&_.j-seg-btn]:min-h-6 [&_.j-seg-btn]:rounded-[6px] [&_.j-seg-btn]:px-2 [&_.j-seg-btn]:text-[11px]"
+                onChange={setInputMode}
+                options={[
+                  { label: '单行密钥', value: 'single' },
+                  { label: '多行 / JSON', value: 'multiline' },
+                ]}
+                value={inputMode}
+              />
             </div>
-            <Textarea
-              autoComplete="new-password"
-              className={cn(
-                'min-h-40 resize-y font-mono text-xs leading-5',
-                !showValue && '[-webkit-text-security:disc] tracking-[0.16em]',
-              )}
-              id="secret-value"
-              onChange={event => setValue(event.target.value)}
-              placeholder={
-                showValue ? '{"accessKeyId":"…","secretAccessKey":"…"}' : '输入或粘贴凭证明文'
-              }
-              spellCheck={false}
-              value={value}
-            />
+
+            {inputMode === 'single'
+              ? (
+                  <MaskedSecretField
+                    autoComplete="new-password"
+                    className="font-mono text-xs"
+                    hideLabel="隐藏明文"
+                    id="secret-value"
+                    onChange={event => setValue(event.target.value)}
+                    onRevealedChange={setShowValue}
+                    placeholder="输入或粘贴 API Key / Token"
+                    revealed={showValue}
+                    revealLabel="显示明文"
+                    value={value}
+                  />
+                )
+              : (
+                  <div className="grid gap-1.5">
+                    <div className="flex justify-end">
+                      <Button
+                        aria-controls="secret-value"
+                        aria-pressed={showValue}
+                        onClick={() => setShowValue(current => !current)}
+                        size="xs"
+                        type="button"
+                        variant="ghost"
+                      >
+                        {showValue ? <EyeOff /> : <Eye />}
+                        {showValue ? '隐藏明文' : '显示明文'}
+                      </Button>
+                    </div>
+                    <Textarea
+                      autoComplete="new-password"
+                      className={cn(
+                        'min-h-36 resize-y font-mono text-xs leading-5',
+                        !showValue && '[-webkit-text-security:disc] tracking-[0.16em]',
+                      )}
+                      id="secret-value"
+                      onChange={event => setValue(event.target.value)}
+                      placeholder={
+                        showValue ? '{"accessKeyId":"…","secretAccessKey":"…"}' : '输入或粘贴多行凭证明文'
+                      }
+                      spellCheck={false}
+                      value={value}
+                    />
+                  </div>
+                )}
+
             <div className="flex items-start gap-2 text-[11px] leading-5 text-muted-foreground">
               <ShieldCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-ok" />
               明文默认遮蔽；关闭窗口会清空本地表单，保存成功后也会清除 mutation 缓存。
@@ -250,12 +294,9 @@ function SetSecretDialog({
           </div>
 
           {err && (
-            <p
-              className="rounded-[10px] border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-xs text-destructive"
-              role="alert"
-            >
+            <Alert role="alert" tone="danger">
               {err}
-            </p>
+            </Alert>
           )}
         </div>
 
@@ -322,18 +363,15 @@ export function SecretsPage() {
         title="服务凭证"
       />
 
-      <section
-        aria-label="SecretStore 信任边界"
-        className="tb-slab mt-6 rounded-[16px] border border-ok/25 p-4 sm:p-5"
-      >
+      <Alert aria-label="SecretStore 信任边界" className="mt-6" tone="ok">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-ok-soft text-ok">
-              <ShieldCheck aria-hidden="true" className="size-5" />
+            <div className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-ok-soft text-ok">
+              <ShieldCheck aria-hidden="true" className="size-4.5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold">只写不读的凭证边界</h2>
+                <h2 className="text-sm font-semibold text-foreground">只写不读的凭证边界</h2>
                 <Badge className="font-mono text-[10px]" variant="ok">
                   WRITE ONLY
                 </Badge>
@@ -344,17 +382,19 @@ export function SecretsPage() {
               </p>
             </div>
           </div>
-          <div className="tb-well grid grid-cols-3 divide-x divide-border text-center">
+          <Surface className="grid shrink-0 grid-cols-3 divide-x divide-border rounded-[10px] text-center" variant="recessed">
             <TrustFact label="保存" value="加密落库" />
             <TrustFact label="引用" value="仅 authRef" />
             <TrustFact label="读取" value="不可回显" />
-          </div>
+          </Surface>
         </div>
-      </section>
+      </Alert>
 
-      <section
+      <Card
         aria-label="凭证引用列表"
-        className="tb-slab mt-5 min-w-0 overflow-hidden rounded-[16px]"
+        as="section"
+        className="mt-5 min-w-0 overflow-hidden rounded-[16px]"
+        variant="slab"
       >
         <div className="flex flex-col gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
@@ -372,16 +412,18 @@ export function SecretsPage() {
               </p>
             </div>
           </div>
-          <div className="relative min-w-0 sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
+          <InputGroup className="min-w-0 sm:w-64">
+            <InputGroupAddon>
+              <Search className="size-3.5 text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
               aria-label="搜索凭证引用名"
-              className="h-9 w-full pl-9 font-mono text-xs"
+              className="font-mono text-xs"
               onChange={event => setFilter(event.target.value)}
               placeholder="搜索 authRef 引用名"
               value={filter}
             />
-          </div>
+          </InputGroup>
         </div>
 
         {list.isPending
@@ -400,10 +442,10 @@ export function SecretsPage() {
                       重新加载
                     </Button>
                   )}
-                  className="m-4"
                   icon={LockKeyhole}
                   title="无法加载凭证目录"
                   tone="danger"
+                  variant="inline"
                 >
                   <p>{list.error.message}</p>
                 </EmptyState>
@@ -425,9 +467,9 @@ export function SecretsPage() {
                             </Button>
                           )
                     }
-                    className="m-4"
                     icon={KeyRound}
                     title={needle ? '没有匹配的引用名' : '还没有保存任何凭证'}
+                    variant="inline"
                   >
                     <p>
                       {needle
@@ -539,7 +581,7 @@ export function SecretsPage() {
             unit="个凭证"
           />
         )}
-      </section>
+      </Card>
 
       <SetSecretDialog
         existingNames={all.map(secret => secret.name)}

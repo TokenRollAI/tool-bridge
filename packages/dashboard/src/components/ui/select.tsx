@@ -4,24 +4,14 @@ import type * as React from 'react'
 import {
   Select as JuiceSelect,
   type SelectRootProps,
-  useControllableState,
 } from '@tokenroll/juice/primitives'
 import {
   Children,
-  createContext,
   isValidElement,
   type ReactNode,
-  useContext,
   useMemo,
 } from 'react'
 import { cn } from '@/lib/utils'
-
-interface SelectLabelContextValue {
-  labels: Map<string, ReactNode>
-  value: string | undefined
-}
-
-const SelectLabelContext = createContext<SelectLabelContextValue | null>(null)
 
 function SelectItem({
   className,
@@ -42,11 +32,11 @@ function SelectItem({
   )
 }
 
-function collectSelectLabels(node: ReactNode, map: Map<string, ReactNode>): void {
+function collectSelectLabels(node: ReactNode, map: Record<string, ReactNode>): void {
   Children.forEach(node, (child) => {
     if (!isValidElement<{ children?: ReactNode, textValue?: string, value?: string }>(child)) return
     if (child.type === SelectItem && typeof child.props.value === 'string') {
-      map.set(child.props.value, child.props.textValue ?? child.props.children)
+      map[child.props.value] = child.props.textValue ?? child.props.children
       return
     }
     if (child.props.children !== undefined) {
@@ -55,42 +45,17 @@ function collectSelectLabels(node: ReactNode, map: Map<string, ReactNode>): void
   })
 }
 
-function Select({
-  children,
-  defaultValue,
-  onValueChange,
-  value,
-  ...props
-}: SelectRootProps) {
-  const [currentValue, setCurrentValue] = useControllableState<string | undefined>({
-    defaultValue,
-    onChange: (next) => {
-      if (next !== undefined) onValueChange?.(next)
-    },
-    value,
-  })
-
+function Select({ children, labels: explicitLabels, ...props }: SelectRootProps) {
   const labels = useMemo(() => {
-    const map = new Map<string, ReactNode>()
-    collectSelectLabels(children, map)
-    return map
-  }, [children])
-
-  const labelCtx = useMemo<SelectLabelContextValue>(
-    () => ({ labels, value: currentValue }),
-    [currentValue, labels],
-  )
+    const collected: Record<string, ReactNode> = {}
+    collectSelectLabels(children, collected)
+    return explicitLabels ? { ...collected, ...explicitLabels } : collected
+  }, [children, explicitLabels])
 
   return (
-    <SelectLabelContext.Provider value={labelCtx}>
-      <JuiceSelect.Root
-        onValueChange={setCurrentValue}
-        value={currentValue}
-        {...props}
-      >
-        {children}
-      </JuiceSelect.Root>
-    </SelectLabelContext.Provider>
+    <JuiceSelect.Root labels={labels} {...props}>
+      {children}
+    </JuiceSelect.Root>
   )
 }
 
@@ -98,17 +63,8 @@ function SelectGroup({ ...props }: React.ComponentProps<typeof JuiceSelect.Group
   return <JuiceSelect.Group data-slot="select-group" {...props} />
 }
 
-function SelectValue({
-  children,
-  ...props
-}: React.ComponentProps<typeof JuiceSelect.Value>) {
-  const ctx = useContext(SelectLabelContext)
-  const preloaded = ctx?.value !== undefined ? ctx.labels.get(ctx.value) : undefined
-  return (
-    <JuiceSelect.Value data-slot="select-value" {...props}>
-      {children ?? preloaded}
-    </JuiceSelect.Value>
-  )
+function SelectValue({ ...props }: React.ComponentProps<typeof JuiceSelect.Value>) {
+  return <JuiceSelect.Value data-slot="select-value" {...props} />
 }
 
 function SelectTrigger({

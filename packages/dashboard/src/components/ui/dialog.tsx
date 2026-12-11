@@ -29,17 +29,10 @@ interface DialogGuardContextValue {
 
 const DialogGuardContext = createContext<DialogGuardContextValue | null>(null)
 
-const PORTALLED_FLOATING_SELECTOR = [
-  '[data-slot="select-content"]',
-  '[data-slot="dropdown-menu-content"]',
-  '[data-slot="dropdown-menu-sub-content"]',
-  '.j-select-content',
-  '.j-menu-content',
-  '.j-popover-content',
-].join(', ')
+const FLOATING_LAYER_SELECTOR = '.j-select-content, .j-menu-content, .j-popover-content, [data-juice-floating], [role="listbox"], [role="menu"]'
 
-function isInsidePortalledFloatingLayer(path: EventTarget[]): boolean {
-  return path.some(node => node instanceof Element && node.matches(PORTALLED_FLOATING_SELECTOR))
+function isInsideFloatingLayer(path: EventTarget[]): boolean {
+  return path.some(node => node instanceof Element && node.matches(FLOATING_LAYER_SELECTOR))
 }
 
 function Dialog({
@@ -58,23 +51,19 @@ function Dialog({
   })
 
   useEffect(() => {
-    const onCaptureClick = (event: MouseEvent) => {
+    const onCapturePointerDown = (event: PointerEvent) => {
+      const { onInteractOutside, onPointerDownOutside } = handlersRef.current
+      if (!onInteractOutside && !onPointerDownOutside) {
+        blockNextCloseRef.current = false
+        return
+      }
       const content = contentRef.current
       if (!content) {
         blockNextCloseRef.current = false
         return
       }
       const path = event.composedPath()
-      if (path.includes(content)) {
-        blockNextCloseRef.current = false
-        return
-      }
-      if (isInsidePortalledFloatingLayer(path)) {
-        blockNextCloseRef.current = true
-        return
-      }
-      const { onInteractOutside, onPointerDownOutside } = handlersRef.current
-      if (!onInteractOutside && !onPointerDownOutside) {
+      if (path.includes(content) || isInsideFloatingLayer(path)) {
         blockNextCloseRef.current = false
         return
       }
@@ -83,8 +72,8 @@ function Dialog({
       onInteractOutside?.(guardEvent)
       blockNextCloseRef.current = guardEvent.defaultPrevented
     }
-    document.addEventListener('click', onCaptureClick, true)
-    return () => document.removeEventListener('click', onCaptureClick, true)
+    document.addEventListener('pointerdown', onCapturePointerDown, true)
+    return () => document.removeEventListener('pointerdown', onCapturePointerDown, true)
   }, [])
 
   const handleOpenChange = useCallback((next: boolean) => {

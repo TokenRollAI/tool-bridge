@@ -5,11 +5,21 @@ import {
   Info,
   Link2,
   RefreshCw,
+  Search,
   Share2,
   Trash2,
   Unlink,
+  X,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import {
+  Alert,
+  ButtonGroup,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  KeyValueList,
+} from '@tokenroll/juice/primitives'
+import { useMemo, useRef, useState } from 'react'
 import type { StoreObjectDescriptor, StoreShareGrant } from '@/lib/store'
 import {
   useStoreDelete,
@@ -46,6 +56,14 @@ import { toast } from '@/components/ui/toast'
 import { Label } from '@/components/ui/label'
 import { useInvalidate } from '@/lib/queries'
 import { Input } from '@/components/ui/input'
+import { Card } from '@/components/ui/card'
+
+const TTL_PRESETS = [
+  { label: '10m', seconds: '600' },
+  { label: '1h', seconds: '3600' },
+  { label: '24h', seconds: '86400' },
+  { label: '7d', seconds: '604800' },
+] as const
 
 function humanStoreSize(size: number): string {
   if (size < 1024) return `${size} B`
@@ -60,27 +78,29 @@ function displayTime(value: string): string {
 }
 
 function ObjectFacts({ object }: { object: StoreObjectDescriptor }) {
-  const facts = [
-    ['URI', object.uri],
-    ['类型', object.contentType],
-    ['大小', `${humanStoreSize(object.size)} (${object.size} bytes)`],
-    ['Owner', object.owner || '—'],
-    ['Producer', object.producer || '—'],
-    ['创建时间', displayTime(object.createdAt)],
-    ['就绪时间', displayTime(object.readyAt)],
-    ['到期时间', object.expiresAt ? displayTime(object.expiresAt) : '未设置'],
-    ['来源 Call', object.originCallId || '—'],
-    ['Checksum', object.checksum ? `${object.checksum.algorithm}:${object.checksum.value}` : '—'],
+  const facts: Array<{ action?: React.ReactNode, label: string, value: string }> = [
+    { action: <CopyButton label="复制 URI" value={object.uri} />, label: 'URI', value: object.uri },
+    { label: '类型', value: object.contentType },
+    { label: '大小', value: `${humanStoreSize(object.size)} (${object.size} bytes)` },
+    { label: 'Owner', value: object.owner || '—' },
+    { label: 'Producer', value: object.producer || '—' },
+    { label: '创建时间', value: displayTime(object.createdAt) },
+    { label: '就绪时间', value: displayTime(object.readyAt) },
+    { label: '到期时间', value: object.expiresAt ? displayTime(object.expiresAt) : '未设置' },
+    { label: '来源 Call', value: object.originCallId || '—' },
+    { label: 'Checksum', value: object.checksum ? `${object.checksum.algorithm}:${object.checksum.value}` : '—' },
   ]
   return (
-    <dl className="overflow-hidden rounded-[12px] border border-border/80">
-      {facts.map(([label, value]) => (
-        <div className="grid grid-cols-[7rem_minmax(0,1fr)] border-b border-border/70 last:border-b-0" key={label}>
-          <dt className="border-r border-border/70 bg-[var(--juice-w4)] px-3 py-2 text-xs text-muted-foreground">{label}</dt>
-          <dd className="min-w-0 break-all px-3 py-2 font-mono text-xs tabular-nums">{value}</dd>
-        </div>
+    <KeyValueList.Root>
+      {facts.map(fact => (
+        <KeyValueList.Item
+          action={fact.action}
+          key={fact.label}
+          label={fact.label}
+          value={fact.value}
+        />
       ))}
-    </dl>
+    </KeyValueList.Root>
   )
 }
 
@@ -95,7 +115,7 @@ function StoreStatDialog({ uri, onClose }: { onClose: () => void, uri: string | 
         </DialogHeader>
         {stat.isPending && <Skeleton className="h-64 w-full" />}
         {stat.isError && (
-          <EmptyState icon={Info} title="无法读取对象元数据" tone="danger">
+          <EmptyState icon={Info} title="无法读取对象元数据" tone="danger" variant="inline">
             请检查当前 SK 的 Store read scope 与对象 owner。
           </EmptyState>
         )}
@@ -115,10 +135,10 @@ function SharePanel({
   share: StoreShareGrant
 }) {
   return (
-    <section className="tb-slab mt-4 rounded-[14px] border border-signal/35 bg-signal-soft/45 p-4">
+    <Alert className="mt-4" tone="info">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-semibold">短期分享已创建</p>
+          <p className="text-sm font-semibold text-foreground">短期分享已创建</p>
           <p className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
             {share.shareId}
             {' · '}
@@ -143,7 +163,7 @@ function SharePanel({
       <p className="mt-2 text-xs leading-5 text-muted-foreground">
         分享链接是 bearer secret，仅通过复制按钮交付；不会写入 toast、调用历史或浏览器 URL。
       </p>
-    </section>
+    </Alert>
   )
 }
 
@@ -160,7 +180,20 @@ export function StorePage() {
   const [share, setShare] = useState<StoreShareGrant | null>(null)
   const [shareTtl, setShareTtl] = useState('3600')
   const [revokeId, setRevokeId] = useState('')
-  const objects = list.data?.pages.flatMap(page => page.items) ?? []
+  const [filterText, setFilterText] = useState('')
+  const objects = useMemo(
+    () => list.data?.pages.flatMap(page => page.items) ?? [],
+    [list.data?.pages],
+  )
+  const filteredObjects = useMemo(() => {
+    const needle = filterText.trim().toLowerCase()
+    if (!needle) return objects
+    return objects.filter(object =>
+      (object.filename ?? '').toLowerCase().includes(needle)
+      || object.uri.toLowerCase().includes(needle)
+      || object.contentType.toLowerCase().includes(needle),
+    )
+  }, [filterText, objects])
 
   const refresh = async () => {
     await list.refetch()
@@ -257,42 +290,97 @@ export function StorePage() {
         title="文件存储"
       />
 
-      <section className="tb-slab mt-6 grid gap-3 rounded-[16px] p-4 lg:grid-cols-[minmax(0,1fr)_14rem_auto] lg:items-end">
-        <div>
+      <Card as="section" className="mt-6 flex flex-wrap items-end gap-4 rounded-[16px] p-4" variant="slab">
+        <div className="space-y-1.5">
           <Label className="text-xs font-medium" htmlFor="share-ttl">分享有效期（秒）</Label>
-          <Input
-            className="mt-1.5 font-mono tabular-nums"
-            id="share-ttl"
-            min="1"
-            onChange={event => setShareTtl(event.target.value)}
-            type="number"
-            value={shareTtl}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              className="w-28 font-mono tabular-nums"
+              id="share-ttl"
+              min="1"
+              onChange={event => setShareTtl(event.target.value)}
+              type="number"
+              value={shareTtl}
+            />
+            <ButtonGroup>
+              {TTL_PRESETS.map(preset => (
+                <Button
+                  className="font-mono text-xs tabular-nums"
+                  key={preset.seconds}
+                  onClick={() => setShareTtl(preset.seconds)}
+                  size="sm"
+                  type="button"
+                  variant={shareTtl === preset.seconds ? 'secondary' : 'outline'}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </ButtonGroup>
+          </div>
         </div>
-        <div>
+
+        <div className="min-w-52 flex-1 space-y-1.5">
           <Label className="text-xs font-medium" htmlFor="revoke-share">撤销已有 share id</Label>
-          <Input
-            className="mt-1.5 font-mono"
-            id="revoke-share"
-            onChange={event => setRevokeId(event.target.value)}
-            placeholder="share_..."
-            value={revokeId}
-          />
+          <div className="flex gap-2">
+            <Input
+              className="min-w-0 flex-1 font-mono"
+              id="revoke-share"
+              onChange={event => setRevokeId(event.target.value)}
+              placeholder="share_..."
+              value={revokeId}
+            />
+            <Button
+              className="shrink-0"
+              disabled={!revokeId.trim() || revoke.isPending}
+              loading={revoke.isPending}
+              onClick={() => void revokeShare(revokeId.trim())}
+              variant="outline"
+            >
+              {!revoke.isPending && <Unlink />}
+              撤销分享
+            </Button>
+          </div>
         </div>
-        <Button
-          disabled={!revokeId.trim() || revoke.isPending}
-          loading={revoke.isPending}
-          onClick={() => void revokeShare(revokeId.trim())}
-          variant="outline"
-        >
-          {!revoke.isPending && <Unlink />}
-          撤销分享
-        </Button>
-      </section>
+      </Card>
 
       {share && <SharePanel onRevoke={revokeShare} revoking={revoke.isPending} share={share} />}
 
-      <section className="tb-slab mt-5 min-w-0 overflow-hidden rounded-[16px]">
+      <Card as="section" className="mt-5 min-w-0 overflow-hidden rounded-[16px]" variant="slab">
+        {objects.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3">
+            <InputGroup className="w-full sm:w-72">
+              <InputGroupAddon>
+                <Search className="size-3.5 text-muted-foreground" />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label="按文件名筛选对象"
+                className="font-mono text-xs"
+                onChange={event => setFilterText(event.target.value)}
+                placeholder="筛选文件名、类型或 URI…"
+                value={filterText}
+              />
+              {filterText && (
+                <InputGroupAddon className="pr-1">
+                  <Button
+                    aria-label="清空筛选"
+                    onClick={() => setFilterText('')}
+                    size="icon-xs"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <X />
+                  </Button>
+                </InputGroupAddon>
+              )}
+            </InputGroup>
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {filteredObjects.length}
+              {' / '}
+              {objects.length}
+              {' 个已加载对象'}
+            </span>
+          </div>
+        )}
         {list.isPending && (
           <div className="space-y-2.5 p-4">
             <Skeleton className="h-10 w-full" />
@@ -301,16 +389,24 @@ export function StorePage() {
           </div>
         )}
         {list.isError && (
-          <EmptyState className="m-4" icon={HardDrive} title="无法加载 Store 对象" tone="danger">
+          <EmptyState icon={HardDrive} title="无法加载 Store 对象" tone="danger" variant="inline">
             请检查当前 SK 的 system/store read scope 与网关状态。
           </EmptyState>
         )}
         {!list.isPending && !list.isError && objects.length === 0 && (
-          <EmptyState className="m-4" icon={HardDrive} title="还没有 Store 对象">
+          <EmptyState icon={HardDrive} title="还没有 Store 对象" variant="inline">
             上传本地文件，或让远程设备通过 call.uploadObject 返回拍照、视频等产物。
           </EmptyState>
         )}
-        {objects.length > 0 && (
+        {!list.isPending && !list.isError && objects.length > 0 && filteredObjects.length === 0 && (
+          <EmptyState
+            action={<Button onClick={() => setFilterText('')} size="sm" variant="outline">清除筛选</Button>}
+            icon={Search}
+            title="当前页无匹配对象"
+            variant="inline"
+          />
+        )}
+        {filteredObjects.length > 0 && (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -323,7 +419,7 @@ export function StorePage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {objects.map(object => (
+                {filteredObjects.map(object => (
                   <TableRow key={object.uri}>
                     <TableCell className="max-w-sm">
                       <p className="truncate text-sm font-medium" title={object.filename || object.uri}>
@@ -384,7 +480,7 @@ export function StorePage() {
           onLoadMore={() => void list.fetchNextPage()}
           unit="个对象"
         />
-      </section>
+      </Card>
 
       <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
         <Link2 className="size-3.5" />

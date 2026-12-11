@@ -1,4 +1,5 @@
 import { Activity, CircleCheck, CircleX, GitBranch, Plus, TerminalSquare, Trash2, X } from 'lucide-react'
+import { Alert } from '@tokenroll/juice/primitives'
 import { useNavigate } from 'react-router'
 import type { ApiError } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -10,6 +11,7 @@ import { MountDialog } from '@/pages/system/forms/MountDialog'
 import { SkillBrowser } from '@/components/node/SkillBrowser'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { NoteCard } from '@/components/node/NoteCard'
+import { Card, Surface } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { KindBadge } from '@/components/KindBadge'
 import { KIND_ICON } from '@/components/kind-icon'
@@ -45,7 +47,7 @@ function ChildList({
         <GitBranch className="size-4 text-muted-foreground" />
         <h3 className="text-sm font-semibold">子节点</h3>
       </div>
-      <div className="tb-slab grid divide-y divide-border/60 overflow-hidden rounded-[12px] p-1">
+      <Card className="grid divide-y divide-border/60 overflow-hidden rounded-[12px] p-1" variant="slab">
         {children?.map((ch) => {
           const name = ch.path.split('/').pop() ?? ch.path
           const target = path === '' ? ch.path : `${path}/${name}`
@@ -61,7 +63,7 @@ function ChildList({
             </Button>
           )
         })}
-      </div>
+      </Card>
     </section>
   )
 }
@@ -84,7 +86,7 @@ function InspectorFrame({
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
-      <header className="flex shrink-0 items-start gap-3 border-b border-border/80 px-5 py-4">
+      <Surface className="flex shrink-0 items-start gap-3 rounded-none border-0 border-b border-border/80 bg-panel px-5 py-4" variant="flat">
         {icon && (
           <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-card shadow-[var(--juice-shadow-pill)]">
             {icon}
@@ -112,7 +114,7 @@ function InspectorFrame({
         <Button aria-label="关闭" onClick={onClose} size="icon-sm" variant="ghost">
           <X />
         </Button>
-      </header>
+      </Surface>
       {children}
     </div>
   )
@@ -180,7 +182,7 @@ export function NodeInspector({
     return (
       <InspectorFrame onClose={onClose} path={path}>
         <div className="p-5">
-          <div className="rounded-[12px] border border-destructive/35 bg-destructive-soft px-4 py-3">
+          <Alert role="alert" tone="danger">
             <p className="font-mono text-xs text-destructive">
               {err.code}
               {' · HTTP '}
@@ -189,7 +191,7 @@ export function NodeInspector({
             <p className="mt-1 text-sm text-foreground">
               {err.status === 404 ? '节点不存在或当前 SK 无权可见(可见性即权限)' : err.message}
             </p>
-          </div>
+          </Alert>
         </div>
       </InspectorFrame>
     )

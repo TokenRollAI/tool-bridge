@@ -4,6 +4,7 @@ import {
   Eye,
   Inbox,
 } from 'lucide-react'
+import { Alert, KeyValueList } from '@tokenroll/juice/primitives'
 import { useEffect, useState } from 'react'
 import type {
   DeviceOperationDetail,
@@ -41,6 +42,7 @@ import {
 } from '@/lib/queries'
 import { PaginationFooter } from '@/components/PaginationFooter'
 import { EmptyState } from '@/components/EmptyState'
+import { Card, Surface } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
@@ -84,16 +86,16 @@ function OperationStateBadge({ state }: { state: DeviceOperationState }) {
 function AmbiguityNotice({ operation }: { operation: DeviceOperationDetail }) {
   if (operation.state === 'result_unknown') {
     return (
-      <div className="rounded-[12px] border border-warn/30 bg-warn-soft p-3.5 text-xs leading-5 text-warn">
+      <Alert tone="warn">
         设备已确认命令开始执行，但无法恢复结果；不要在没有业务幂等保障时直接重试。
-      </div>
+      </Alert>
     )
   }
   if (operation.state === 'expired' && operation.executionMayHaveOccurred) {
     return (
-      <div className="rounded-[12px] border border-warn/30 bg-warn-soft p-3.5 text-xs leading-5 text-warn">
+      <Alert tone="warn">
         租约期间设备失联且操作过期：服务端无法证明它是否执行过，业务副作用可能已经发生。
-      </div>
+      </Alert>
     )
   }
   return null
@@ -150,36 +152,25 @@ function OperationDetailDialog({
                   )}
                 </div>
                 <AmbiguityNotice operation={operation} />
-                <dl className="tb-well grid gap-x-5 gap-y-2.5 p-4 sm:grid-cols-[8rem_minmax(0,1fr)]">
-                  <dt className="text-muted-foreground">目标命令</dt>
-                  <dd className="break-all font-mono text-xs">{operation.targetPath}</dd>
-                  <dt className="text-muted-foreground">设备</dt>
-                  <dd className="break-all font-mono text-xs">{operation.deviceId}</dd>
-                  <dt className="text-muted-foreground">调用方快照</dt>
-                  <dd className="break-all font-mono text-xs">
-                    {operation.caller.owner}
-                    {' · '}
-                    {operation.caller.keyId}
-                  </dd>
-                  <dt className="text-muted-foreground">traceId</dt>
-                  <dd className="break-all font-mono text-xs">{operation.traceId}</dd>
-                  <dt className="text-muted-foreground">创建时间</dt>
-                  <dd className="tabular-nums">{formatTime(operation.createdAt)}</dd>
-                  <dt className="text-muted-foreground">过期时间</dt>
-                  <dd className="tabular-nums">{formatTime(operation.expiresAt)}</dd>
+                <KeyValueList.Root>
+                  <KeyValueList.Item label="目标命令" value={operation.targetPath} />
+                  <KeyValueList.Item label="设备" value={operation.deviceId} />
+                  <KeyValueList.Item label="调用方快照" value={`${operation.caller.owner} · ${operation.caller.keyId}`} />
+                  <KeyValueList.Item label="traceId" value={operation.traceId} />
+                  <KeyValueList.Item label="创建时间" value={formatTime(operation.createdAt)} />
+                  <KeyValueList.Item label="过期时间" value={formatTime(operation.expiresAt)} />
                   {operation.terminalAt && (
-                    <>
-                      <dt className="text-muted-foreground">终结时间</dt>
-                      <dd className="tabular-nums">{formatTime(operation.terminalAt)}</dd>
-                    </>
+                    <KeyValueList.Item label="终结时间" value={formatTime(operation.terminalAt)} />
                   )}
-                </dl>
+                </KeyValueList.Root>
                 {operation.result !== undefined && (
                   <div>
                     <p className="mb-2 text-xs font-medium">结果</p>
-                    <pre className="tb-well max-h-72 overflow-auto p-3 font-mono text-xs whitespace-pre-wrap break-words">
-                      {JSON.stringify(operation.result, null, 2)}
-                    </pre>
+                    <Surface className="max-h-72 overflow-auto rounded-[10px] p-3" variant="recessed">
+                      <pre className="font-mono text-xs whitespace-pre-wrap break-words">
+                        {JSON.stringify(operation.result, null, 2)}
+                      </pre>
+                    </Surface>
                   </div>
                 )}
                 {operation.error && (
@@ -226,14 +217,14 @@ function MailboxTable({
   }
   if (list.isError) {
     return (
-      <EmptyState className="m-4" icon={AlertTriangle} title="Mailbox 读取失败" tone="danger">
+      <EmptyState icon={AlertTriangle} title="Mailbox 读取失败" tone="danger" variant="inline">
         <p>{list.error.message}</p>
       </EmptyState>
     )
   }
   if (operations.length === 0) {
     return (
-      <EmptyState className="m-4" icon={Inbox} title="这个设备还没有持久化操作">
+      <EmptyState icon={Inbox} title="这个设备还没有持久化操作" variant="inline">
         <p>入队后，操作会等待设备主动 claim；设备当前无需在线。</p>
       </EmptyState>
     )
@@ -316,7 +307,7 @@ export function DeviceMailboxPanel({ targets }: { targets: DeviceMailboxTarget[]
   }, [deviceId, targets])
 
   return (
-    <section className="tb-slab mt-6 min-w-0 overflow-hidden rounded-[16px]">
+    <Card as="section" className="mt-6 min-w-0 overflow-hidden rounded-[16px]" variant="slab">
       <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Durable Mailbox</h2>
@@ -347,7 +338,7 @@ export function DeviceMailboxPanel({ targets }: { targets: DeviceMailboxTarget[]
       </div>
       {deviceId === ''
         ? (
-            <EmptyState className="m-4" icon={Inbox} title="先接入设备">
+            <EmptyState icon={Inbox} title="先接入设备" variant="inline">
               <p>Mailbox 操作按 deviceId 隔离；在设备命令调用面选择 mailbox 或 fallback。</p>
             </EmptyState>
           )
@@ -364,6 +355,6 @@ export function DeviceMailboxPanel({ targets }: { targets: DeviceMailboxTarget[]
           operationId={selectedOperation?.operationId ?? null}
         />
       )}
-    </section>
+    </Card>
   )
 }

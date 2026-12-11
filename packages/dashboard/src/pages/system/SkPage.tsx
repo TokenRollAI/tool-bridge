@@ -1,4 +1,13 @@
 import {
+  Alert,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  KeyValueList,
+  SegmentedControl,
+  StatStrip,
+} from '@tokenroll/juice/primitives'
+import {
   Ban,
   Check,
   Copy,
@@ -10,6 +19,16 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet'
 import {
   Dialog,
   DialogContent,
@@ -34,11 +53,11 @@ import { ConfirmAction } from '@/components/ConfirmAction'
 import { CopyButton } from '@/components/CopyButton'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
+import { Card, Surface } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
 import {
   buildSkWriteArgs,
   INITIAL_SK_FORM,
@@ -277,12 +296,9 @@ function CreateSkDialog({
         <div className="min-h-0 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
           <SkFormFields disabled={invoke.isPending} onChange={setForm} state={form} />
           {err && (
-            <p
-              className="rounded-[10px] border border-destructive/30 bg-destructive-soft px-3.5 py-2.5 text-xs text-destructive"
-              role="alert"
-            >
+            <Alert role="alert" tone="danger">
               {err}
-            </p>
+            </Alert>
           )}
         </div>
 
@@ -373,12 +389,15 @@ export function SkPage() {
       />
 
       {!list.isPending && !list.isError && (
-        <p aria-label="Secret Key 状态概览" className="mt-5 text-sm tabular-nums text-muted-foreground">
-          {`已加载 ${all.length} 把 · 有效 ${statusCounts.active} · 已禁用 ${statusCounts.disabled} · 已过期 ${statusCounts.expired}`}
-        </p>
+        <StatStrip.Root aria-label="Secret Key 状态概览" className="mt-6" columns={4}>
+          <StatStrip.Item label="已加载密钥" value={all.length} />
+          <StatStrip.Item label="有效" tone="ok" value={statusCounts.active} />
+          <StatStrip.Item label="已禁用" tone={statusCounts.disabled > 0 ? 'danger' : 'neutral'} value={statusCounts.disabled} />
+          <StatStrip.Item label="已过期" tone={statusCounts.expired > 0 ? 'warn' : 'neutral'} value={statusCounts.expired} />
+        </StatStrip.Root>
       )}
 
-      <section aria-label="SK 列表" className="tb-slab mt-4 min-w-0 overflow-hidden rounded-[16px]">
+      <Card aria-label="SK 列表" as="section" className="mt-5 min-w-0 overflow-hidden rounded-[16px]" variant="slab">
         <div className="flex flex-col gap-3 border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             <div className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-foreground shadow-[var(--juice-shadow-pill)]">
@@ -398,36 +417,36 @@ export function SkPage() {
           </div>
 
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="relative min-w-0 sm:w-64">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
+            <InputGroup className="min-w-0 sm:w-64">
+              <InputGroupAddon>
+                <Search className="size-3.5 text-muted-foreground" />
+              </InputGroupAddon>
+              <InputGroupInput
                 aria-label="搜索 Secret Key"
-                className="h-9 w-full pl-9 text-sm"
                 onChange={event => setFilter(event.target.value)}
                 placeholder="搜索 owner、用途或 id"
                 value={filter}
               />
+            </InputGroup>
+            <div className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <SegmentedControl
+                aria-label="按状态过滤"
+                className="w-max rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)] [&_.j-morph-pill]:bg-card [&_.j-morph-pill]:shadow-[var(--juice-shadow-pill)] [&_.j-seg-btn]:min-h-7 [&_.j-seg-btn]:rounded-[7px] [&_.j-seg-btn]:px-2.5 [&_.j-seg-btn]:text-xs"
+                onChange={setStatusFilter}
+                options={STATUS_FILTERS.map(option => ({
+                  label: (
+                    <>
+                      {option.label}
+                      <span className="ml-1.5 font-mono text-[10px] tabular-nums opacity-65">
+                        {option.value === 'all' ? all.length : statusCounts[option.value]}
+                      </span>
+                    </>
+                  ),
+                  value: option.value,
+                }))}
+                value={statusFilter}
+              />
             </div>
-            <fieldset className="flex min-w-0 gap-1 overflow-x-auto rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)]">
-              <legend className="sr-only">按状态过滤</legend>
-              {STATUS_FILTERS.map((option) => {
-                const count = option.value === 'all' ? all.length : statusCounts[option.value]
-                return (
-                  <Button
-                    aria-pressed={statusFilter === option.value}
-                    className={statusFilter === option.value ? 'gap-1.5 bg-card text-foreground shadow-[var(--juice-shadow-pill)]' : 'gap-1.5'}
-                    key={option.value}
-                    onClick={() => setStatusFilter(option.value)}
-                    size="xs"
-                    type="button"
-                    variant="ghost"
-                  >
-                    {option.label}
-                    <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{count}</span>
-                  </Button>
-                )
-              })}
-            </fieldset>
           </div>
         </div>
 
@@ -447,10 +466,10 @@ export function SkPage() {
                       重新加载
                     </Button>
                   )}
-                  className="m-4"
                   icon={ShieldOff}
                   title="无法加载 Secret Key"
                   tone="danger"
+                  variant="inline"
                 >
                   <p>{list.error.message}</p>
                 </EmptyState>
@@ -474,9 +493,9 @@ export function SkPage() {
                           )
                         : undefined
                     }
-                    className="m-4"
                     icon={KeySquare}
                     title={hasFilters ? '没有符合当前条件的 SK' : '还没有签发任何 SK'}
+                    variant="inline"
                   >
                     <p>{hasFilters ? '调整搜索词或状态过滤。' : '从右上角签发一把最小权限 SK。'}</p>
                   </EmptyState>
@@ -486,7 +505,7 @@ export function SkPage() {
                     <Table className="w-full">
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="w-[270px]">身份与用途</TableHead>
+                          <TableHead className="w-[300px]">身份与标识</TableHead>
                           <TableHead className="hidden md:table-cell">权限边界</TableHead>
                           <TableHead className="hidden w-[170px] lg:table-cell">生命周期</TableHead>
                           <TableHead className="w-[100px]">状态</TableHead>
@@ -498,21 +517,25 @@ export function SkPage() {
                       <TableBody>
                         {items.map((sk) => {
                           const status = getSkStatus(sk, now)
+                          const description = sk.description?.trim()
                           return (
                             <TableRow className="group align-top" key={sk.id}>
                               <TableCell className="py-4">
-                                <div className="flex items-start gap-3">
-                                  <div className="min-w-0">
-                                    <p className="truncate font-mono text-sm font-medium">{sk.owner}</p>
-                                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">
-                                      {sk.description || '未填写用途说明'}
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <p className="truncate font-mono text-sm font-semibold text-foreground">
+                                      {sk.owner}
                                     </p>
-                                    <div className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                                      <span className="uppercase tracking-[0.1em]">id</span>
-                                      <code className="max-w-40 truncate font-mono">{sk.id}</code>
-                                      <CopyButton label="复制 id" value={sk.id} />
-                                    </div>
                                   </div>
+                                  <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                    <code className="max-w-48 truncate font-mono text-xs text-muted-foreground">{sk.id}</code>
+                                    <CopyButton label="复制 id" value={sk.id} />
+                                  </div>
+                                  {description && (
+                                    <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-muted-foreground">
+                                      {description}
+                                    </p>
+                                  )}
                                 </div>
                               </TableCell>
                               <TableCell className="hidden py-4 tabular-nums md:table-cell">
@@ -526,21 +549,35 @@ export function SkPage() {
                                 <StatusBadge status={status} />
                               </TableCell>
                               <TableCell className="py-4">
-                                <Dialog>
-                                  <DialogTrigger asChild>
+                                <Sheet side="right">
+                                  <SheetTrigger asChild>
                                     <Button aria-label={`查看 ${sk.owner} 的密钥详情`} size="sm" variant="ghost">详情</Button>
-                                  </DialogTrigger>
-                                  <DialogContent className="inset-y-0 right-0 left-auto flex h-svh max-h-svh w-full max-w-full flex-col overflow-y-auto rounded-none border-y-0 bg-panel sm:max-w-[420px]" side="right">
-                                    <DialogHeader>
-                                      <DialogTitle className="font-mono">{sk.owner}</DialogTitle>
-                                      <DialogDescription>{sk.description || '访问密钥详情'}</DialogDescription>
-                                    </DialogHeader>
-                                    <code className="tb-well break-all px-3 py-2 font-mono text-xs">{sk.id}</code>
-                                    <StatusBadge status={status} />
-                                    <h3 className="mt-2 text-sm font-semibold">权限边界</h3>
-                                    <ScopeSummary registerPaths={sk.registerPaths} scopes={sk.scopes} />
-                                    <Lifecycle sk={sk} status={status} />
-                                    <div className="mt-3 flex gap-2 border-t border-border/80 pt-4">
+                                  </SheetTrigger>
+                                  <SheetContent className="w-full max-w-full bg-panel sm:max-w-[440px]" side="right">
+                                    <SheetHeader className="bg-card">
+                                      <div className="flex items-center gap-2 pr-8">
+                                        <SheetTitle className="font-mono">{sk.owner}</SheetTitle>
+                                        <StatusBadge status={status} />
+                                      </div>
+                                      <SheetDescription>{description || '访问密钥详情'}</SheetDescription>
+                                    </SheetHeader>
+                                    <SheetBody className="space-y-5">
+                                      <KeyValueList.Root>
+                                        <KeyValueList.Item
+                                          action={<CopyButton label="复制 id" value={sk.id} />}
+                                          label="Key ID"
+                                          value={sk.id}
+                                        />
+                                        <KeyValueList.Item label="Owner" value={sk.owner} />
+                                        <KeyValueList.Item label="签发时间" value={sk.createdAt ? formatDate(sk.createdAt) : '未知'} />
+                                        <KeyValueList.Item label="到期时间" value={sk.expiresAt ? formatDate(sk.expiresAt) : '永久'} />
+                                      </KeyValueList.Root>
+                                      <div>
+                                        <h3 className="mb-2.5 text-sm font-semibold">权限边界</h3>
+                                        <ScopeSummary registerPaths={sk.registerPaths} scopes={sk.scopes} />
+                                      </div>
+                                    </SheetBody>
+                                    <SheetFooter className="bg-card">
                                       {sk.disabled
                                         ? (
                                             <Button
@@ -594,9 +631,9 @@ export function SkPage() {
                                           </Button>
                                         )}
                                       />
-                                    </div>
-                                  </DialogContent>
-                                </Dialog>
+                                    </SheetFooter>
+                                  </SheetContent>
+                                </Sheet>
                               </TableCell>
                             </TableRow>
                           )
@@ -614,7 +651,7 @@ export function SkPage() {
             unit="把 SK"
           />
         )}
-      </section>
+      </Card>
 
       <Dialog open={issued !== null}>
         <DialogContent className="p-5 sm:p-6" showCloseButton={false}>
@@ -627,7 +664,7 @@ export function SkPage() {
               服务端只存 sha256 哈希。关闭后无法找回，请立即复制到安全的凭证管理器。
             </DialogDescription>
           </DialogHeader>
-          <div className="tb-well grid gap-2 p-3">
+          <Surface className="grid gap-2 rounded-[10px] p-3" variant="recessed">
             <p className="font-mono text-[11px] text-muted-foreground">{issued?.id}</p>
             <div className="flex items-start gap-2">
               <code className="min-w-0 flex-1 rounded-[8px] border border-border/80 bg-card px-3 py-2.5 font-mono text-xs leading-5 break-all">
@@ -650,7 +687,7 @@ export function SkPage() {
                 <Copy />
               </Button>
             </div>
-          </div>
+          </Surface>
           <DialogFooter>
             <Button onClick={() => setIssued(null)}>我已安全保存</Button>
           </DialogFooter>

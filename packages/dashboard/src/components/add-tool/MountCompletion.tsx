@@ -1,6 +1,7 @@
 import { ArrowRight, CheckCircle2, ExternalLink, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { encodeTreePath } from '@/lib/path'
 
 export interface MountCompletion {
@@ -14,7 +15,7 @@ export function MountCompletionSummary({ result }: { result: MountCompletion }) 
   const Icon = needsAttention ? TriangleAlert : CheckCircle2
   return (
     <div className="space-y-4" role="status">
-      <div className="tb-slab flex items-start gap-3.5 rounded-[16px] p-5">
+      <Card className="flex items-start gap-3.5 rounded-[16px] p-5" variant="slab">
         <span className={`grid size-9 shrink-0 place-items-center rounded-[10px] ${needsAttention ? 'bg-warn-soft text-warn' : 'bg-ok-soft text-ok'}`}>
           <Icon className="size-5" />
         </span>
@@ -39,7 +40,7 @@ export function MountCompletionSummary({ result }: { result: MountCompletion }) 
                   : '连接配置已保存。打开工具详情，查看命令与连接状态。'}
           </p>
         </div>
-      </div>
+      </Card>
       {result.authorizationUrl && (
         <Button asChild className="w-full" variant="outline">
           <a href={result.authorizationUrl} rel="noopener noreferrer" target="_blank">

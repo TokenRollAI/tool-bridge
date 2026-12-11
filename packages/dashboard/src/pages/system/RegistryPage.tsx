@@ -1,4 +1,15 @@
 import {
+  CodeBlock,
+  CodeBlockCode,
+  CodeBlockHeader,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  KeyValueList,
+  SegmentedControl,
+  StatStrip,
+} from '@tokenroll/juice/primitives'
+import {
   Boxes,
   Database,
   ExternalLink,
@@ -10,17 +21,17 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
-import { SegmentedControl } from '@tokenroll/juice/primitives'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import type { RegistryNode } from '@/lib/types'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import {
   Table,
   TableBody,
@@ -39,7 +50,6 @@ import { AddToolWizard } from '@/components/add-tool/AddToolWizard'
 import { PaginationFooter } from '@/components/PaginationFooter'
 import { PresenceBadge } from '@/components/PresenceBadge'
 import { ConfirmAction } from '@/components/ConfirmAction'
-import { CopyButton } from '@/components/CopyButton'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -48,7 +58,7 @@ import { derivePresence } from '@/lib/presence'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
+import { Card } from '@/components/ui/card'
 import { encodeTreePath } from '@/lib/path'
 import { useOAuthFollowUp } from './forms/mountOrchestration'
 import { showsAuthorizeAction } from './forms/registryConfig'
@@ -135,46 +145,9 @@ function registryNodeForDisplay(
   return { ...node, config, credential: 'managed by platform' }
 }
 
-function RegistryMetric({
-  icon: Icon,
-  label,
-  value,
-  detail,
-}: {
-  detail: string
-  icon: typeof Boxes
-  label: string
-  value: number
-}) {
-  return (
-    <div className="tb-slab rounded-[16px] p-4">
-      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span>{label}</span>
-        <Icon className="size-4" />
-      </div>
-      <p className="mt-2.5 font-mono text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-      <p className="mt-1 text-[11px] text-muted-foreground">{detail}</p>
-    </div>
-  )
-}
-
-function ConfigFact({ label, value }: { label: string, value: string }) {
-  return (
-    <div className="tb-well p-3">
-      <p className="text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
-        {label}
-      </p>
-      <p className="mt-1.5 truncate font-mono text-xs" title={value}>
-        {value}
-      </p>
-    </div>
-  )
-}
-
 /**
- * 节点注册管理(对等 `tb tool mount|rm` / `tb server add|ls|rm` / `tb ctx mount|unmount`;
- * E2E-6 ④ 的 Dashboard 写路径)。底层走完整命令路径
- * `POST /system/registry/<list|write|delete>`，body 是裸 arguments 对象。
+ * 节点注册管理(对等 `tb tool mount|rm` / `tb server add|ls|rm` / `tb ctx mount|unmount`)。
+ * 底层走完整命令路径 `POST /system/registry/<list|write|delete>`，body 是裸 arguments 对象。
  */
 export function RegistryPage() {
   const list = useRegistryList()
@@ -230,7 +203,6 @@ export function RegistryPage() {
       <PageHeader
         actions={(
           <div className="flex flex-wrap gap-2">
-            {/* 统一入口:选来源 → 配置 → 挂载并预检。旧的分散 dialog 收敛进向导。 */}
             <AddToolWizard />
             <MountDialog
               existingNodes={mounted}
@@ -249,51 +221,51 @@ export function RegistryPage() {
         title="工具连接"
       />
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <RegistryMetric detail="全部资源" icon={Boxes} label="已加载挂载" value={mounted.length} />
-        <RegistryMetric
-          detail="MCP · HTTP · Plugin"
-          icon={Layers3}
-          label="工具服务"
-          value={serviceCount}
-        />
-        <RegistryMetric
-          detail={`Context ${contextCount} · Skillhub ${skillhubCount}`}
-          icon={Database}
-          label="内容节点"
-          value={contextCount + skillhubCount}
-        />
-        <RegistryMetric detail="联邦 HTBP" icon={Globe2} label="Remote" value={remoteCount} />
-      </div>
+      <StatStrip.Root className="mt-6" columns={4}>
+        <StatStrip.Item icon={<Boxes className="size-3.5" />} label="已加载挂载" meta="全部资源" tone="signal" value={mounted.length} />
+        <StatStrip.Item icon={<Layers3 className="size-3.5" />} label="工具服务" meta="MCP · HTTP · Plugin" value={serviceCount} />
+        <StatStrip.Item icon={<Database className="size-3.5" />} label="内容节点" meta={`Context ${contextCount} · Skillhub ${skillhubCount}`} value={contextCount + skillhubCount} />
+        <StatStrip.Item icon={<Globe2 className="size-3.5" />} label="Remote" meta="联邦 HTBP" value={remoteCount} />
+      </StatStrip.Root>
 
-      <section className="tb-slab mt-5 min-w-0 overflow-hidden rounded-[16px]">
-        <div className="flex flex-col gap-3 border-b border-border/70 bg-[var(--juice-w4)] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-          <SegmentedControl
-            aria-label="按节点类型筛选"
-            className="max-w-full overflow-x-auto rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)] [&_.j-morph-pill]:bg-card [&_.j-morph-pill]:shadow-[var(--juice-shadow-pill)] [&_.j-seg-btn]:min-h-7 [&_.j-seg-btn]:rounded-[7px] [&_.j-seg-btn]:px-2.5 [&_.j-seg-btn]:font-mono [&_.j-seg-btn]:text-[11px] [&_.j-seg-btn]:whitespace-nowrap"
-            onChange={setKindFilter}
-            options={KIND_FILTERS.map(kind => ({
-              label: (
-                <>
-                  {kind === 'all' ? '全部' : kind}
-                  <span className="ml-1.5 tabular-nums opacity-65">{countByKind(kind)}</span>
-                </>
-              ),
-              value: kind,
-            }))}
-            role="group"
-            value={kindFilter}
-          />
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
+      <Card as="section" className="mt-5 min-w-0 overflow-hidden rounded-[16px]" variant="slab">
+        <div className="flex flex-col gap-3 border-b border-border/70 bg-[var(--juice-w4)] p-3.5 lg:flex-row lg:items-center lg:justify-between lg:px-4">
+          <div className="relative min-w-0 max-w-full">
+            <div className="overflow-x-auto pb-0.5 pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <SegmentedControl
+                aria-label="按节点类型筛选"
+                className="w-max rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)] [&_.j-morph-pill]:bg-card [&_.j-morph-pill]:shadow-[var(--juice-shadow-pill)] [&_.j-seg-btn]:min-h-7 [&_.j-seg-btn]:rounded-[7px] [&_.j-seg-btn]:px-2.5 [&_.j-seg-btn]:font-mono [&_.j-seg-btn]:text-[11px] [&_.j-seg-btn]:whitespace-nowrap"
+                onChange={setKindFilter}
+                options={KIND_FILTERS.map(kind => ({
+                  label: (
+                    <>
+                      {kind === 'all' ? '全部' : kind}
+                      <span className="ml-1.5 tabular-nums opacity-65">{countByKind(kind)}</span>
+                    </>
+                  ),
+                  value: kind,
+                }))}
+                role="group"
+                value={kindFilter}
+              />
+            </div>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[var(--juice-w4)] to-transparent lg:hidden"
+            />
+          </div>
+          <InputGroup className="w-full shrink-0 lg:w-72">
+            <InputGroupAddon>
+              <Search className="size-3.5 text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
               aria-label="搜索挂载节点"
-              className="h-9 pl-9 font-mono text-xs"
+              className="font-mono text-xs"
               onChange={event => setSearch(event.target.value)}
               placeholder="搜索 path 或描述"
               value={search}
             />
-          </div>
+          </InputGroup>
         </div>
 
         {list.isPending
@@ -311,10 +283,10 @@ export function RegistryPage() {
                       重试
                     </Button>
                   )}
-                  className="m-4"
                   icon={Boxes}
                   title="注册表读取失败"
                   tone="danger"
+                  variant="inline"
                 >
                   <p>{list.error.message}</p>
                 </EmptyState>
@@ -338,139 +310,141 @@ export function RegistryPage() {
                           )
                         : undefined
                     }
-                    className="m-4"
                     icon={Boxes}
                     title={mounted.length === 0 ? '还没有挂载任何节点' : '没有符合筛选条件的节点'}
+                    variant="inline"
                   >
                     {mounted.length === 0 && <p>使用“挂载节点”，或通过 CLI 挂载工具与 Context。</p>}
                   </EmptyState>
                 )
               : (
-                  <Table className="min-w-[1040px]">
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>资源身份</TableHead>
-                        <TableHead className="w-28">Kind</TableHead>
-                        <TableHead>连接 / Provider</TableHead>
-                        <TableHead className="w-40">注册来源</TableHead>
-                        <TableHead className="w-28">状态</TableHead>
-                        <TableHead className="w-40">
-                          <span className="sr-only">操作</span>
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {items.map((node) => {
-                        const summary = configSummary(node, builtinProviders)
-                        return (
-                          <TableRow key={node.path}>
-                            <TableCell className="max-w-80 whitespace-normal">
-                              <Button
-                                className="block h-auto max-w-full justify-start rounded-sm p-0 text-left font-normal whitespace-normal hover:bg-transparent [&_.j-btn-content]:block [&_.j-btn-content]:max-w-full"
-                                onClick={() => setInspecting(node)}
-                                variant="ghost"
-                              >
-                                <span className="block truncate font-mono text-xs font-medium text-foreground">
-                                  {node.path}
-                                </span>
-                                <span className="mt-1 block line-clamp-2 text-xs leading-5 text-muted-foreground">
-                                  {node.description}
-                                </span>
-                              </Button>
-                            </TableCell>
-                            <TableCell>
-                              <KindBadge kind={node.kind} />
-                            </TableCell>
-                            <TableCell className="max-w-80 whitespace-normal">
-                              <p className="truncate font-mono text-xs" title={summary.target}>
-                                {summary.target}
-                              </p>
-                              <p className="mt-1 text-[11px] text-muted-foreground">{summary.detail}</p>
-                            </TableCell>
-                            <TableCell>
-                              <p
-                                className="truncate font-mono text-[11px] text-muted-foreground"
-                                title={node.registeredBy}
-                              >
-                                {node.registeredBy || 'system'}
-                              </p>
-                              {node.updatedAt && (
-                                <p className="mt-1 font-mono text-[10px] tabular-nums text-muted-foreground">
-                                  {new Date(node.updatedAt).toLocaleDateString()}
-                                </p>
-                              )}
-                            </TableCell>
-                            <TableCell>
-                              {node.online === undefined
-                                ? (
-                                    <Badge className="font-mono text-[10px]" variant="outline">
-                                      <span className="size-1.5 rounded-full bg-muted-foreground" />
-                                      registered
-                                    </Badge>
-                                  )
-                                : (
-                                    <PresenceBadge
-                                      state={derivePresence({
-                                        now: new Date().toISOString(),
-                                        online: node.online,
-                                        ...(node.lastSeenAt !== undefined
-                                          ? { lastSeenAt: node.lastSeenAt }
-                                          : {}),
-                                      }).state}
-                                    />
-                                  )}
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex justify-end gap-1">
-                                {showsAuthorizeAction(node) && (
-                                  <Button
-                                    aria-label={`授权 ${node.path}`}
-                                    disabled={oauthFollowUp.isPending}
-                                    onClick={() => authorize(node.path)}
-                                    size="icon-sm"
-                                    title="OAuth 授权"
-                                    variant="ghost"
-                                  >
-                                    <KeyRound />
-                                  </Button>
-                                )}
+                  <div className="overflow-x-auto">
+                    <Table className="min-w-[960px]">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>资源身份</TableHead>
+                          <TableHead className="w-28">Kind</TableHead>
+                          <TableHead>连接 / Provider</TableHead>
+                          <TableHead className="w-40">注册来源</TableHead>
+                          <TableHead className="w-28">状态</TableHead>
+                          <TableHead className="w-40">
+                            <span className="sr-only">操作</span>
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {items.map((node) => {
+                          const summary = configSummary(node, builtinProviders)
+                          return (
+                            <TableRow key={node.path}>
+                              <TableCell className="max-w-80 whitespace-normal">
                                 <Button
-                                  aria-label={`查看 ${node.path} 配置`}
+                                  className="block h-auto max-w-full justify-start rounded-sm p-0 text-left font-normal whitespace-normal hover:bg-transparent [&_.j-btn-content]:block [&_.j-btn-content]:max-w-full"
                                   onClick={() => setInspecting(node)}
-                                  size="icon-sm"
-                                  title="查看配置"
                                   variant="ghost"
                                 >
-                                  <FileJson2 />
+                                  <span className="block truncate font-mono text-xs font-medium text-foreground">
+                                    {node.path}
+                                  </span>
+                                  <span className="mt-1 block line-clamp-2 text-xs leading-5 text-muted-foreground">
+                                    {node.description}
+                                  </span>
                                 </Button>
-                                <Button
-                                  aria-label={`打开 ${node.path}`}
-                                  asChild
-                                  size="icon-sm"
-                                  variant="ghost"
+                              </TableCell>
+                              <TableCell>
+                                <KindBadge kind={node.kind} />
+                              </TableCell>
+                              <TableCell className="max-w-80 whitespace-normal">
+                                <p className="truncate font-mono text-xs" title={summary.target}>
+                                  {summary.target}
+                                </p>
+                                <p className="mt-1 text-[11px] text-muted-foreground">{summary.detail}</p>
+                              </TableCell>
+                              <TableCell>
+                                <p
+                                  className="truncate font-mono text-[11px] text-muted-foreground"
+                                  title={node.registeredBy}
                                 >
-                                  <Link to={`/nodes/${encodeTreePath(node.path)}`}>
-                                    <ExternalLink />
-                                  </Link>
-                                </Button>
-                                <ConfirmAction
-                                  actionLabel="卸载"
-                                  description={<p>卸载后该子树不可见；空的中间目录将被回收。</p>}
-                                  onConfirm={() => unmount(node.path)}
-                                  title={`卸载 ${node.path}?`}
-                                  trigger={(
-                                    <Button aria-label={`卸载 ${node.path}`} size="icon-sm" variant="ghost">
-                                      <Trash2 className="text-destructive" />
+                                  {node.registeredBy || 'system'}
+                                </p>
+                                {node.updatedAt && (
+                                  <p className="mt-1 font-mono text-[10px] tabular-nums text-muted-foreground">
+                                    {new Date(node.updatedAt).toLocaleDateString()}
+                                  </p>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                {node.online === undefined
+                                  ? (
+                                      <Badge className="font-mono text-[10px]" variant="outline">
+                                        <span className="size-1.5 rounded-full bg-muted-foreground" />
+                                        registered
+                                      </Badge>
+                                    )
+                                  : (
+                                      <PresenceBadge
+                                        state={derivePresence({
+                                          now: new Date().toISOString(),
+                                          online: node.online,
+                                          ...(node.lastSeenAt !== undefined
+                                            ? { lastSeenAt: node.lastSeenAt }
+                                            : {}),
+                                        }).state}
+                                      />
+                                    )}
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex justify-end gap-1">
+                                  {showsAuthorizeAction(node) && (
+                                    <Button
+                                      aria-label={`授权 ${node.path}`}
+                                      disabled={oauthFollowUp.isPending}
+                                      onClick={() => authorize(node.path)}
+                                      size="icon-sm"
+                                      title="OAuth 授权"
+                                      variant="ghost"
+                                    >
+                                      <KeyRound />
                                     </Button>
                                   )}
-                                />
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
+                                  <Button
+                                    aria-label={`查看 ${node.path} 配置`}
+                                    onClick={() => setInspecting(node)}
+                                    size="icon-sm"
+                                    title="查看配置"
+                                    variant="ghost"
+                                  >
+                                    <FileJson2 />
+                                  </Button>
+                                  <Button
+                                    aria-label={`打开 ${node.path}`}
+                                    asChild
+                                    size="icon-sm"
+                                    variant="ghost"
+                                  >
+                                    <Link to={`/nodes/${encodeTreePath(node.path)}`}>
+                                      <ExternalLink />
+                                    </Link>
+                                  </Button>
+                                  <ConfirmAction
+                                    actionLabel="卸载"
+                                    description={<p>卸载后该子树不可见；空的中间目录将被回收。</p>}
+                                    onConfirm={() => unmount(node.path)}
+                                    title={`卸载 ${node.path}?`}
+                                    trigger={(
+                                      <Button aria-label={`卸载 ${node.path}`} size="icon-sm" variant="ghost">
+                                        <Trash2 className="text-destructive" />
+                                      </Button>
+                                    )}
+                                  />
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                      </TableBody>
+                    </Table>
+                  </div>
                 )}
         {!list.isPending && !list.isError && (
           <PaginationFooter
@@ -481,14 +455,13 @@ export function RegistryPage() {
             unit="个节点"
           />
         )}
-      </section>
+      </Card>
 
-      {/* 节点配置查看(registry get 的展示面;凭证只以 authRef 名义出现) */}
-      <Dialog onOpenChange={next => !next && setInspecting(null)} open={inspecting !== null}>
-        <DialogContent className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full flex-col gap-0 rounded-none border-y-0 border-r-0 bg-panel p-0 sm:max-w-xl" side="right">
-          <DialogHeader className="border-b border-border/80 bg-card px-5 py-5 sm:px-6">
+      <Sheet onOpenChange={next => !next && setInspecting(null)} open={inspecting !== null} side="right">
+        <SheetContent className="w-full max-w-full bg-panel sm:max-w-xl" side="right">
+          <SheetHeader className="bg-card">
             <div className="flex flex-wrap items-center gap-2 pr-8">
-              <DialogTitle className="font-mono text-base">{inspecting?.path}</DialogTitle>
+              <SheetTitle className="font-mono text-base">{inspecting?.path}</SheetTitle>
               {inspecting && <KindBadge kind={inspecting.kind} />}
               {inspecting && (
                 <Button
@@ -505,46 +478,43 @@ export function RegistryPage() {
                 </Button>
               )}
             </div>
-            <DialogDescription>
+            <SheetDescription>
               内置集成的凭证由平台管理；这里不展示密钥或内部引用。
-            </DialogDescription>
-          </DialogHeader>
+            </SheetDescription>
+          </SheetHeader>
           {inspecting && (
-            <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <ConfigFact label="Kind" value={inspecting.kind} />
-                <ConfigFact label="Registered by" value={inspecting.registeredBy || 'system'} />
-                <ConfigFact
+            <SheetBody className="space-y-5">
+              <KeyValueList.Root>
+                <KeyValueList.Item label="Kind" value={inspecting.kind} />
+                <KeyValueList.Item label="Registered by" value={inspecting.registeredBy || 'system'} />
+                <KeyValueList.Item
                   label="Created"
-                  value={
-                    inspecting.createdAt ? new Date(inspecting.createdAt).toLocaleString() : '—'
-                  }
+                  value={inspecting.createdAt ? new Date(inspecting.createdAt).toLocaleString() : '—'}
                 />
-                <ConfigFact
+                <KeyValueList.Item
                   label="Updated"
-                  value={
-                    inspecting.updatedAt ? new Date(inspecting.updatedAt).toLocaleString() : '—'
-                  }
+                  value={inspecting.updatedAt ? new Date(inspecting.updatedAt).toLocaleString() : '—'}
                 />
-              </div>
-              <p className="mt-5 text-sm leading-6 text-muted-foreground">
-                {inspecting.description}
-              </p>
-              <div className="relative mt-5">
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <p className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                    Registry configuration
-                  </p>
-                  <CopyButton label="复制配置" value={JSON.stringify(displayedInspection, null, 2)} />
-                </div>
-                <pre className="tb-slab max-h-[55vh] overflow-auto rounded-[12px] px-4 py-3 font-mono text-xs leading-relaxed">
-                  {JSON.stringify(displayedInspection, null, 2)}
-                </pre>
-              </div>
-            </div>
+              </KeyValueList.Root>
+              {inspecting.description && (
+                <p className="text-sm leading-6 text-muted-foreground">
+                  {inspecting.description}
+                </p>
+              )}
+              <CodeBlock>
+                <CodeBlockHeader
+                  code={JSON.stringify(displayedInspection, null, 2)}
+                  copiedLabel="已复制"
+                  copyLabel="复制配置"
+                  filename="Registry configuration"
+                  language="json"
+                />
+                <CodeBlockCode code={JSON.stringify(displayedInspection, null, 2)} />
+              </CodeBlock>
+            </SheetBody>
           )}
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }

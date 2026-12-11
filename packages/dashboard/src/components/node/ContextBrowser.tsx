@@ -669,7 +669,7 @@ export function ContextBrowser({ path, cmds }: { cmds: HelpCmd[], path: string }
   return (
     <section className="min-w-0">
       <section className="min-w-0 overflow-hidden rounded-xl border bg-card/35">
-        <header className="flex min-h-14 items-center justify-between gap-3 border-b px-3.5 py-3 sm:px-4">
+        <div className="flex min-h-14 items-center justify-between gap-3 border-b px-3.5 py-3 sm:px-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Database className="size-4 text-emerald-400" />
@@ -707,7 +707,7 @@ export function ContextBrowser({ path, cmds }: { cmds: HelpCmd[], path: string }
               </Button>
             )}
           </div>
-        </header>
+        </div>
 
         <div className="grid gap-2.5 border-b bg-background/25 p-3 sm:grid-cols-2">
           <div className="grid min-w-0 gap-1.5">

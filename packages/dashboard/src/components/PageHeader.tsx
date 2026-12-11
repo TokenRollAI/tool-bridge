@@ -1,32 +1,14 @@
 import type { ReactNode } from 'react'
+import { PageHeader as JuicePageHeader, type PageHeaderProps as JuicePageHeaderProps } from '@tokenroll/juice/primitives'
 
-/** 页面定位与动作的统一入口：无衬线标题、说明和右侧动作。 */
+/** 页面定位与动作的统一入口：直接委托 Juice PageHeader 原语。 */
 export function PageHeader({
-  title,
-  description,
-  actions,
-}: {
-  actions?: ReactNode
-  description?: ReactNode
-  /** 可选的页面分区标签；只用于说明所属工作区，不重复页面标题。 */
+  eyebrow: _eyebrow,
+  ...props
+}: JuicePageHeaderProps & {
+  /** 兼容保留字段；Juice PageHeader 使用 breadcrumbs / badge / titleMeta。 */
   eyebrow?: ReactNode
-  title: ReactNode
 }) {
-  return (
-    <header className="flex flex-col items-stretch gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:gap-x-6">
-      <div className="min-w-0 flex-1">
-        <h1 className="text-2xl font-semibold tracking-[-0.025em] text-balance sm:text-[26px]">{title}</h1>
-        {description && (
-          <p className="mt-1.5 max-w-3xl text-sm leading-6 break-words text-muted-foreground">
-            {description}
-          </p>
-        )}
-      </div>
-      {actions && (
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:shrink-0 sm:justify-end sm:pb-0.5">
-          {actions}
-        </div>
-      )}
-    </header>
-  )
+  void _eyebrow
+  return <JuicePageHeader {...props} />
 }

@@ -1,8 +1,10 @@
 import { createSetupClient, type RecoveryResult, type SetupDefaults, type SetupResult, type SetupStatus } from '@tool-bridge/sdk/client'
-import { Checkbox, Spinner } from '@tokenroll/juice/primitives'
+import { Alert, Checkbox, CopySnippet, MaskedSecretField, Separator, Spinner } from '@tokenroll/juice/primitives'
 import { Link, useNavigate } from 'react-router'
 import { useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
+import { Card, Surface } from '@/components/ui/card'
+import { PageHeader } from '@/components/PageHeader'
 import { useSession } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,6 +32,7 @@ export function SetupPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const client = () => createSetupClient({ baseUrl: '', timeoutMs: 120000 })
+
   useEffect(() => {
     let active = true
     void createSetupClient({ baseUrl: '' }).status().then((value) => {
@@ -41,6 +44,7 @@ export function SetupPage() {
       active = false
     }
   }, [])
+
   const pair = async () => {
     setBusy(true)
     setError('')
@@ -55,6 +59,7 @@ export function SetupPage() {
       setBusy(false)
     }
   }
+
   const configure = async () => {
     setBusy(true)
     setError('')
@@ -80,6 +85,7 @@ export function SetupPage() {
       setBusy(false)
     }
   }
+
   return (
     <main className="h-svh overflow-y-auto bg-background px-4 py-8 text-foreground sm:py-12">
       <div className="mx-auto max-w-3xl space-y-6">
@@ -87,14 +93,16 @@ export function SetupPage() {
           <img alt="" className="size-5 dark:invert" src="/ui/icon-light.png" />
           Tool Bridge
         </Link>
-        <header className="space-y-2.5">
-          <div className="grid size-10 place-items-center rounded-[10px] bg-card text-foreground shadow-[var(--juice-shadow-pill)]">
-            <ShieldCheck className="size-5 text-signal" />
-          </div>
-          <h1 className="text-2xl font-semibold tracking-[-0.025em]">安装你的 Tool Bridge</h1>
-          <p className="text-sm leading-6 text-muted-foreground">连接持久化服务并创建管理员。内置服务的凭证由安装器管理。</p>
-        </header>
-        {error && <p className="rounded-[12px] border border-destructive/35 bg-destructive-soft p-4 text-sm text-destructive" role="alert">{error}</p>}
+        <PageHeader
+          backAction={(
+            <div className="grid size-10 place-items-center rounded-[10px] bg-card text-foreground shadow-[var(--juice-shadow-pill)]">
+              <ShieldCheck className="size-5 text-signal" />
+            </div>
+          )}
+          description="连接持久化服务并创建管理员。内置服务的凭证由安装器管理。"
+          title="安装你的 Tool Bridge"
+        />
+        {error && <Alert role="alert" tone="danger">{error}</Alert>}
         {!status && !error && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <Spinner size="xs" />
@@ -102,16 +110,16 @@ export function SetupPage() {
           </p>
         )}
         {status?.state === 'recovery' && (
-          <section className="tb-slab rounded-[16px] p-5 sm:p-6">
+          <Card as="section" className="rounded-[16px] p-5 sm:p-6" variant="slab">
             <h2 className="font-semibold">实例需要恢复</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">已初始化实例无法重新安装。请从部署控制台检查数据库、持久卷和根密钥，再恢复服务。</p>
-          </section>
+          </Card>
         )}
         {status?.state === 'ready' && !result && (
-          <section className="tb-slab rounded-[16px] p-5 sm:p-6">
+          <Card as="section" className="rounded-[16px] p-5 sm:p-6" variant="slab">
             <p className="text-sm font-medium">实例已安装完成。</p>
             <Button asChild className="mt-4"><Link to="/">前往登录</Link></Button>
-          </section>
+          </Card>
         )}
         {status?.state === 'installing' && !result && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
@@ -120,26 +128,34 @@ export function SetupPage() {
           </p>
         )}
         {(status?.state === 'setup' || recovering) && !result && !defaults && (
-          <section className="tb-slab space-y-4 rounded-[16px] p-5 sm:p-6">
+          <Card as="section" className="space-y-4 rounded-[16px] p-5 sm:p-6" variant="slab">
             <h2 className="text-lg font-semibold tracking-tight">1. 配对实例</h2>
             <p className="text-sm leading-6 text-muted-foreground">在部署主机执行以下命令读取一次性配对凭证，然后粘贴到此处。</p>
-            <code className="tb-well block overflow-x-auto p-3 font-mono text-xs">
-              {`docker compose exec -T app node /app/dist/admin.js ${recovering ? 'recover' : 'pair'}`}
-            </code>
+            <CopySnippet
+              code={`docker compose exec -T app node /app/dist/admin.js ${recovering ? 'recover' : 'pair'}`}
+              copiedLabel="已复制"
+              copyLabel="复制命令"
+            />
             <p className="text-xs text-muted-foreground">
               {`使用 npm 安装时：tb setup pair --directory /data/bootstrap${recovering ? ' --recovery' : ''}`}
             </p>
-            <div className="grid gap-2">
-              <Label htmlFor="setup-token">一次性配对凭证</Label>
-              <Input autoComplete="off" disabled={busy} id="setup-token" onChange={event => setToken(event.target.value)} type="password" value={token} />
-            </div>
+            <MaskedSecretField
+              autoComplete="off"
+              disabled={busy}
+              hideLabel="隐藏配对凭证"
+              id="setup-token"
+              label="一次性配对凭证"
+              onChange={event => setToken(event.target.value)}
+              revealLabel="显示配对凭证"
+              value={token}
+            />
             <Button disabled={busy || !token} loading={busy} onClick={() => void pair()}>
               配对并读取服务
             </Button>
-          </section>
+          </Card>
         )}
         {defaults && !result && (
-          <section className="tb-slab space-y-6 rounded-[16px] p-5 sm:p-6">
+          <Card as="section" className="space-y-6 rounded-[16px] p-5 sm:p-6" variant="slab">
             <h2 className="text-lg font-semibold tracking-tight">2. 配置服务</h2>
             {defaults.databaseConfigured && (
               <Checkbox
@@ -151,91 +167,121 @@ export function SetupPage() {
             )}
             {externalDatabase
               ? (
-                  <div className="grid gap-2">
-                    <Label htmlFor="setup-database">PostgreSQL 连接地址</Label>
-                    <Input autoComplete="off" disabled={busy} id="setup-database" onChange={event => setDatabaseUrl(event.target.value)} placeholder="postgresql://user:password@host:5432/toolbridge" type="password" value={databaseUrl} />
-                  </div>
+                  <MaskedSecretField
+                    autoComplete="off"
+                    disabled={busy}
+                    hideLabel="隐藏地址"
+                    id="setup-database"
+                    label="PostgreSQL 连接地址"
+                    onChange={event => setDatabaseUrl(event.target.value)}
+                    placeholder="postgresql://user:password@host:5432/toolbridge"
+                    revealLabel="显示地址"
+                    value={databaseUrl}
+                  />
                 )
               : (
-                  <p className="tb-well px-3.5 py-2.5 text-sm text-muted-foreground">
+                  <Surface className="rounded-[10px] px-3.5 py-2.5 text-sm text-muted-foreground" variant="recessed">
                     PostgreSQL：
                     <span className="font-mono text-foreground">{defaults.databaseHost ?? '内置服务已就绪'}</span>
-                  </p>
+                  </Surface>
                 )}
             {!recovering && (
-              <div className="border-t border-border/70 pt-5">
-                {defaults.storageConfigured && (
-                  <div className="mb-4">
+              <>
+                <Separator />
+                <div className="space-y-4">
+                  {defaults.storageConfigured && (
                     <Checkbox
                       checked={externalStorage}
                       disabled={busy}
                       label="使用外部 S3（默认使用内置服务）"
                       onChange={setExternalStorage}
                     />
-                  </div>
-                )}
-                {externalStorage
-                  ? <StorageConnectionFields disabled={busy} onChange={setStorage} value={storage} />
-                  : (
-                      <p className="tb-well px-3.5 py-2.5 text-sm text-muted-foreground">
-                        S3：
-                        <span className="font-mono text-foreground">
-                          {defaults.storage?.endpoint}
-                          {' / '}
-                          {defaults.storage?.bucket}
-                        </span>
-                      </p>
-                    )}
-              </div>
+                  )}
+                  {externalStorage
+                    ? <StorageConnectionFields disabled={busy} onChange={setStorage} value={storage} />
+                    : (
+                        <Surface className="rounded-[10px] px-3.5 py-2.5 text-sm text-muted-foreground" variant="recessed">
+                          S3：
+                          <span className="font-mono text-foreground">
+                            {defaults.storage?.endpoint}
+                            {' / '}
+                            {defaults.storage?.bucket}
+                          </span>
+                        </Surface>
+                      )}
+                </div>
+              </>
             )}
             {recovering && (
-              <div className="grid gap-2 border-t border-border/70 pt-5">
-                <Label htmlFor="recovery-backup">根密钥备份文件（根文件损坏时使用）</Label>
-                <Input
-                  accept="application/json,.json"
-                  disabled={busy}
-                  id="recovery-backup"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0]
-                    setBackup(undefined)
-                    if (!file) return
-                    if (file.size > 1048576) {
-                      setError('备份文件过大。')
-                      return
-                    }
-                    void file.text().then(text => setBackup(JSON.parse(text))).catch(() => setError('备份文件不是有效 JSON。'))
-                  }}
-                  type="file"
-                />
-                <p className="text-xs text-muted-foreground">备份只在内存中读取；服务会核对实例身份。原 S3 后端与管理员身份保持不变。</p>
-              </div>
+              <>
+                <Separator />
+                <div className="grid gap-2">
+                  <Label htmlFor="recovery-backup">根密钥备份文件（根文件损坏时使用）</Label>
+                  <Input
+                    accept="application/json,.json"
+                    disabled={busy}
+                    id="recovery-backup"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      setBackup(undefined)
+                      if (!file) return
+                      if (file.size > 1048576) {
+                        setError('备份文件过大。')
+                        return
+                      }
+                      void file.text().then(text => setBackup(JSON.parse(text))).catch(() => setError('备份文件不是有效 JSON。'))
+                    }}
+                    type="file"
+                  />
+                  <p className="text-xs text-muted-foreground">备份只在内存中读取；服务会核对实例身份。原 S3 后端与管理员身份保持不变。</p>
+                </div>
+              </>
             )}
-            <div className="grid gap-2 border-t border-border/70 pt-5">
+            <Separator />
+            <div className="grid gap-2">
               <Label htmlFor="setup-origin">公开访问地址（可选）</Label>
               <Input disabled={busy} id="setup-origin" onChange={event => setCanonicalOrigin(event.target.value)} placeholder="https://tools.example.com" value={canonicalOrigin} />
             </div>
-            <details className="tb-well p-3.5">
-              <summary className="cursor-pointer text-sm font-medium">多副本设置</summary>
-              <div className="mt-4 grid gap-2">
-                <Label htmlFor="setup-redis">Redis 连接地址（单副本可留空）</Label>
-                <Input autoComplete="off" disabled={busy} id="setup-redis" onChange={event => setRedisUrl(event.target.value)} placeholder="redis://..." type="password" value={redisUrl} />
-              </div>
-            </details>
+            <Surface className="rounded-[10px] p-3.5" variant="recessed">
+              <details>
+                <summary className="cursor-pointer text-sm font-medium">多副本设置</summary>
+                <div className="mt-4">
+                  <MaskedSecretField
+                    autoComplete="off"
+                    disabled={busy}
+                    hideLabel="隐藏地址"
+                    id="setup-redis"
+                    label="Redis 连接地址（单副本可留空）"
+                    onChange={event => setRedisUrl(event.target.value)}
+                    placeholder="redis://..."
+                    revealLabel="显示地址"
+                    value={redisUrl}
+                  />
+                </div>
+              </details>
+            </Surface>
             <Button disabled={busy} loading={busy} onClick={() => void configure()}>
               {busy ? '正在验证…' : recovering ? '验证连接并恢复实例' : '验证连接并完成安装'}
             </Button>
-          </section>
+          </Card>
         )}
         {result && (
-          <section className="tb-slab space-y-4 rounded-[16px] p-5 sm:p-6">
+          <Card as="section" className="space-y-4 rounded-[16px] p-5 sm:p-6" variant="slab">
             <h2 className="text-xl font-semibold tracking-tight">{recovering ? '恢复完成' : '安装完成'}</h2>
             {result.adminSk
               ? (
                   <>
                     <p className="text-sm text-muted-foreground">保存管理员 Secret Key。关闭此页面后无法重新读取。</p>
                     <div className="grid gap-2">
-                      <Label htmlFor="setup-admin">管理员 Secret Key</Label>
-                      <Input autoComplete="off" id="setup-admin" readOnly type="password" value={result.adminSk} />
+                      <MaskedSecretField
+                        autoComplete="off"
+                        hideLabel="隐藏密钥"
+                        id="setup-admin"
+                        label="管理员 Secret Key"
+                        readOnly
+                        revealLabel="显示密钥"
+                        value={result.adminSk}
+                      />
                       <Button onClick={() => { if (result.adminSk) void navigator.clipboard.writeText(result.adminSk) }} variant="outline">复制管理员密钥</Button>
                     </div>
                     <Checkbox
@@ -256,7 +302,7 @@ export function SetupPage() {
             >
               进入管理界面
             </Button>
-          </section>
+          </Card>
         )}
       </div>
     </main>

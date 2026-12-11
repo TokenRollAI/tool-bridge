@@ -1,7 +1,7 @@
 import type { RJSFSchema } from '@rjsf/utils'
-import { Braces, ChevronRight, ClipboardList, Play, TriangleAlert } from 'lucide-react'
+import { Braces, ChevronRight, ClipboardList, Play, SquareTerminal, TerminalSquare, TriangleAlert } from 'lucide-react'
+import { Alert, Kbd, RadioGroup, Spinner } from '@tokenroll/juice/primitives'
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
-import { RadioGroup, Spinner } from '@tokenroll/juice/primitives'
 import type { HelpCmd } from '@/lib/types'
 import type { ApiError } from '@/lib/api'
 import {
@@ -22,9 +22,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { isFormFriendly, skeletonFromSchema } from '@/lib/schemaForm'
 import { useInvalidate, useInvoke, useToolHelp } from '@/lib/queries'
 import { ResultView } from '@/components/node/ResultView'
+import { EmptyState } from '@/components/EmptyState'
+import { Card, Surface } from '@/components/ui/card'
 import { CliHint } from '@/components/node/CliHint'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
@@ -36,6 +39,8 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 const SchemaFormRenderer = lazy(() => import('@/components/SchemaFormRenderer'))
+
+const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 
 /** 变更型 tool 名 → 调用成功后失效该 profile 的全部查询(树/列表可能已变)。 */
 const MUTATING = /^(write|update|delete|set|rm|remove|unmount|mount)$/i
@@ -103,22 +108,21 @@ export function CmdPanel({
   path,
   cmd,
   defaultOpen = false,
+  hideHeader = false,
   lazySchema = false,
   variant = 'accordion',
 }: {
   cmd: HelpCmd
   defaultOpen?: boolean
+  hideHeader?: boolean
   lazySchema?: boolean
   path: string
   variant?: 'accordion' | 'dialog' | 'page'
 }) {
   const [open, setOpen] = useState(defaultOpen)
-  // dialog(弹窗)用"常开大编辑器"形态,DialogContent 已提供外框;accordion 仍是可折叠行。
   const page = variant === 'page'
   const dialog = variant !== 'accordion'
   const effectiveOpen = dialog || open
-  // 唯一调用形态:~help 宣告的 cmd.path 是完整命令路径(含命令/工具叶子段),
-  // 直接 POST 到它,body 即 arguments。
   const commandPath = cmd.path.replace(/^\/+/, '')
   const segmentSafe = isPathSegmentSafe(cmd.name)
   const lazyNeeded = segmentSafe && lazySchema && cmd.inputSchema === undefined
@@ -126,7 +130,6 @@ export function CmdPanel({
   const deliveryCapability = cmd.delivery ?? toolHelp.data?.cmds[0]?.delivery ?? 'realtime'
   const inputSchema = cmd.inputSchema ?? toolHelp.data?.cmds[0]?.inputSchema
   const hasSchema = inputSchema !== undefined && typeof inputSchema === 'object'
-  // rjsf 渲染不了的形状(如缺 items 的 array)直接落 JSON 编辑,避免表单区出现错误文本。
   const formFriendly = hasSchema && isFormFriendly(inputSchema)
   const [mode, setMode] = useState<'form' | 'json'>(formFriendly ? 'form' : 'json')
   const [formData, setFormData] = useState<unknown>(undefined)
@@ -142,6 +145,7 @@ export function CmdPanel({
   const [idempotencyKey, setIdempotencyKey] = useState('')
   const [ttl, setTtl] = useState('')
   const [pendingArgs, setPendingArgs] = useState<unknown | null>(null)
+  const [workbenchTab, setWorkbenchTab] = useState<'cli' | 'result'>('result')
   const invoke = useInvoke()
   const invalidate = useInvalidate()
   const acceptId = useId()
@@ -156,7 +160,6 @@ export function CmdPanel({
     }
   })()
 
-  // 懒补水到位后一次性初始化编辑器形态(仅当用户尚未输入;guard 保证幂等)。
   useEffect(() => {
     if (!lazyNeeded || inputSchema === undefined) return
     const pristine = rawArgs === '{}' && formData === undefined
@@ -177,6 +180,7 @@ export function CmdPanel({
       return
     }
     setDeliveryError(null)
+    if (page) setWorkbenchTab('result')
     try {
       await invoke.mutateAsync({
         commandPath,
@@ -191,8 +195,7 @@ export function CmdPanel({
       })
       if (MUTATING.test(cmd.name)) await invalidate()
     } catch {
-      // Mutation 错误由 useInvoke 保留给 ResultView；这里吞掉 Promise rejection，
-      // 让卸载后的调用也能安全结算，不产生未处理拒绝。
+      // Mutation 错误由 useInvoke 保留给 ResultView
     }
   }
 
@@ -208,6 +211,17 @@ export function CmdPanel({
       submit(parsed)
     } catch {
       setRawErr('arguments 不是合法 JSON')
+    }
+  }
+
+  const handleShortcut = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
+    if (invoke.isPending) return
+    event.preventDefault()
+    if (mode === 'json') {
+      submitRaw()
+    } else {
+      submit(formData ?? {})
     }
   }
 
@@ -268,7 +282,7 @@ export function CmdPanel({
                 aria-describedby={deliveryError ? `${acceptId}-ttl-error` : undefined}
                 aria-invalid={Boolean(deliveryError)}
                 aria-label="Mailbox TTL seconds"
-                className="h-8 w-24 font-mono text-xs"
+                className="h-8 w-24 font-mono text-xs tabular-nums"
                 min="1"
                 onChange={(event) => {
                   setTtl(event.target.value)
@@ -316,6 +330,7 @@ export function CmdPanel({
       )}
       {deliveryError && <p className="basis-full text-xs text-destructive" id={`${acceptId}-ttl-error`} role="alert">{deliveryError}</p>}
       <Button
+        aria-label="调用"
         disabled={invoke.isPending}
         loading={invoke.isPending}
         onClick={mode === 'json' ? submitRaw : undefined}
@@ -323,23 +338,90 @@ export function CmdPanel({
         type={mode === 'form' ? 'submit' : 'button'}
       >
         {!invoke.isPending && <Play />}
-        调用
+        <span>调用</span>
+        {page && !invoke.isPending && (
+          <Kbd aria-hidden="true" className="ml-1 hidden bg-primary-foreground/15 text-primary-foreground/80 sm:inline-flex">
+            {isMac ? '⌘↵' : 'Ctrl↵'}
+          </Kbd>
+        )}
       </Button>
     </div>
   )
 
-  return (
-    <section
-      className={cn(
-        dialog
-          ? 'flex min-h-0 flex-1 flex-col'
-          : 'tb-slab overflow-hidden rounded-[14px]',
-      )}
-      id={`cmd-${cmd.name}`}
-    >
-      <Collapsible className={cn(dialog && 'flex min-h-0 flex-1 flex-col')} onOpenChange={dialog ? undefined : setOpen} open={effectiveOpen}>
-        {/* 与 ~help 的层级观感对齐:默认只露 cmd 一行,schema 表单点开才展开 */}
-        <header className={cn(dialog && 'shrink-0')}>
+  const inputBody = (
+    <>
+      {lazyNeeded && toolHelp.isPending
+        ? (
+            <div className="grid gap-2.5">
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-2/3" />
+            </div>
+          )
+        : lazyNeeded && toolHelp.isError
+          ? (
+              <Alert role="alert" tone="danger">
+                <p className="text-sm text-foreground">无法加载此命令的参数说明，请重试后再调用。</p>
+                <Button className="mt-3" onClick={() => void toolHelp.refetch()} size="sm" variant="outline">重新加载参数</Button>
+              </Alert>
+            )
+          : mode === 'form' && hasSchema
+            ? (
+                <Suspense
+                  fallback={(
+                    <div aria-label="正在加载表单引擎" className="grid gap-2.5" role="status">
+                      <Skeleton className="h-9 w-full" />
+                      <Skeleton className="h-9 w-5/6" />
+                      <Skeleton className="h-8 w-32" />
+                    </div>
+                  )}
+                >
+                  <SchemaFormRenderer
+                    formData={formData}
+                    onChange={({ formData: next }) => setFormData(next)}
+                    onSubmit={({ formData: next }) => submit(next)}
+                    schema={inputSchema as RJSFSchema}
+                  >
+                    {footer}
+                  </SchemaFormRenderer>
+                </Suspense>
+              )
+            : (
+                <div>
+                  <Textarea
+                    aria-label="arguments JSON"
+                    className={cn(
+                      'font-mono text-xs',
+                      dialog && 'min-h-56',
+                    )}
+                    onChange={e => setRawArgs(e.target.value)}
+                    rows={dialog ? 10 : 5}
+                    spellCheck={false}
+                    value={rawArgs}
+                  />
+                  {rawErr && <p className="mt-1.5 text-xs text-destructive">{rawErr}</p>}
+                  {footer}
+                </div>
+              )}
+    </>
+  )
+
+  const cliHintElement = (
+    <CliHint
+      args={currentArgs}
+      commandPath={commandPath}
+      delivery={deliveryCapability === 'realtime' ? undefined : delivery}
+      idempotencyKey={delivery === 'realtime' || idempotencyKey.trim() === ''
+        ? undefined
+        : idempotencyKey.trim()}
+      mode={page ? 'inline' : 'collapsible'}
+      ttlSeconds={delivery === 'realtime' || ttl.trim() === '' ? undefined : Number(ttl)}
+    />
+  )
+
+  const content = (
+    <Collapsible className={cn(dialog && 'flex min-h-0 flex-1 flex-col')} onOpenChange={dialog ? undefined : setOpen} open={effectiveOpen}>
+      {!hideHeader && (
+        <div className={cn(dialog && 'shrink-0')}>
           {dialog
             ? (
                 <div className={cn('flex min-w-0 flex-col gap-2', page && 'mb-5')}>
@@ -396,142 +478,173 @@ export function CmdPanel({
                   {cmd.h && <CmdDoc h={cmd.h} standalone={dialog} />}
                 </CollapsibleTrigger>
               )}
-        </header>
+        </div>
+      )}
 
-        <CollapsibleContent className={cn(dialog && !page && 'min-h-0 flex-1 overflow-y-auto')}>
-          <div className={cn('min-w-0', page && 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')}>
-            <div className={cn('min-w-0 px-3.5 py-3.5 sm:px-4', dialog && 'px-1 py-4', page && 'tb-slab rounded-[16px] p-5 sm:p-6')}>
-              {page && <h2 className="mb-4 text-sm font-semibold tracking-tight">输入参数</h2>}
-              {lazyNeeded && toolHelp.isPending
-                ? (
-                    <div className="grid gap-2.5">
-                      <Skeleton className="h-9 w-full" />
-                      <Skeleton className="h-9 w-2/3" />
-                    </div>
-                  )
-                : lazyNeeded && toolHelp.isError
-                  ? (
-                      <div className="rounded-[12px] border border-destructive/30 bg-destructive-soft p-4 text-sm" role="alert">
-                        <p className="text-foreground">无法加载此命令的参数说明，请重试后再调用。</p>
-                        <Button className="mt-3" onClick={() => void toolHelp.refetch()} size="sm" variant="outline">重新加载参数</Button>
-                      </div>
-                    )
-                  : mode === 'form' && hasSchema
-                    ? (
-                        <Suspense
-                          fallback={(
-                            <div aria-label="正在加载表单引擎" className="grid gap-2.5" role="status">
-                              <Skeleton className="h-9 w-full" />
-                              <Skeleton className="h-9 w-5/6" />
-                              <Skeleton className="h-8 w-32" />
-                            </div>
-                          )}
-                        >
-                          <SchemaFormRenderer
-                            formData={formData}
-                            onChange={({ formData: next }) => setFormData(next)}
-                            onSubmit={({ formData: next }) => submit(next)}
-                            schema={inputSchema as RJSFSchema}
-                          >
-                            {footer}
-                          </SchemaFormRenderer>
-                        </Suspense>
-                      )
-                    : (
-                        <div>
-                          <Textarea
-                            aria-label="arguments JSON"
-                            className={cn(
-                              'font-mono text-xs',
-                              dialog && 'min-h-56',
-                            )}
-                            onChange={e => setRawArgs(e.target.value)}
-                            rows={dialog ? 10 : 5}
-                            spellCheck={false}
-                            value={rawArgs}
-                          />
-                          {rawErr && <p className="mt-1.5 text-xs text-destructive">{rawErr}</p>}
-                          {footer}
-                        </div>
-                      )}
-            </div>
-            <div aria-label="调用结果" className={cn('min-w-0', page && 'tb-slab rounded-[16px] p-5 sm:p-6')}>
-              {page && <h2 className="mb-4 text-sm font-semibold tracking-tight">执行结果</h2>}
-              {invoke.isPending && (
-                <p className="mb-4 flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                  <Spinner size="xs" />
-                  正在执行，请稍候…
-                </p>
-              )}
-              <ResultView
-                className={page ? '' : 'mt-4 px-3.5 pb-3.5 sm:px-4'}
-                error={(invoke.error as ApiError | null) ?? null}
-                result={invoke.data}
-              />
-              {!invoke.data && !invoke.error && !invoke.isPending && dialog && (
-                <div className="tb-well grid min-h-36 place-items-center px-5 py-8 text-center">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">等待调用结果</p>
-                    <p className="mt-1.5 max-w-sm text-xs leading-5 text-muted-foreground">
-                      填写参数并执行后，响应、耗时以及复制和下载操作会显示在这里。
-                    </p>
+      <CollapsibleContent className={cn(dialog && !page && 'min-h-0 flex-1 overflow-y-auto')}>
+        {page
+          ? (
+              <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" onKeyDown={handleShortcut}>
+                <Card className="min-w-0 rounded-[16px] p-5 sm:p-6" variant="slab">
+                  <div className="mb-4 flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold tracking-tight">输入参数</h2>
+                    {hasSchema && !formFriendly && (
+                      <Badge variant="secondary">JSON 模式</Badge>
+                    )}
                   </div>
-                </div>
-              )}
-            </div>
-            <div className={cn('min-w-0', page && 'lg:col-span-2')}>
-              <CliHint
-                args={currentArgs}
-                commandPath={commandPath}
-                delivery={deliveryCapability === 'realtime' ? undefined : delivery}
-                idempotencyKey={delivery === 'realtime' || idempotencyKey.trim() === ''
-                  ? undefined
-                  : idempotencyKey.trim()}
-                ttlSeconds={delivery === 'realtime' || ttl.trim() === '' ? undefined : Number(ttl)}
-              />
-            </div>
-          </div>
-        </CollapsibleContent>
+                  {inputBody}
+                </Card>
 
-        <AlertDialog onOpenChange={o => !o && setPendingArgs(null)} open={pendingArgs !== null}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle className="font-mono text-base">
-                确认执行
-                {' '}
-                {cmd.name}
-                ?
-              </AlertDialogTitle>
-              <AlertDialogDescription asChild>
-                <div>
-                  <p className="text-sm">
-                    该命令声明了
-                    {' '}
-                    <code className="font-mono">confirm</code>
-                    {cmd.effect ? `(effect: ${cmd.effect})` : ''}
-                    ，执行前需二次确认。
-                  </p>
-                  <pre className="tb-well mt-2.5 max-h-40 max-w-full overflow-auto px-3 py-2 text-left font-mono text-xs whitespace-pre-wrap break-words">
+                <Card aria-label="调用结果" className="min-w-0 overflow-hidden rounded-[16px]" variant="slab">
+                  <Tabs className="gap-0" onValueChange={v => setWorkbenchTab(v as 'cli' | 'result')} value={workbenchTab} variant="line">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-5 pt-2">
+                      <TabsList className="h-10 gap-4 p-0" variant="line">
+                        <TabsTrigger className="px-0 text-xs" value="result">
+                          执行结果
+                        </TabsTrigger>
+                        <TabsTrigger className="px-0 text-xs" value="cli">
+                          CLI / cURL
+                        </TabsTrigger>
+                      </TabsList>
+                      {invoke.data && (
+                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                          {invoke.data.ms}
+                          {' ms'}
+                        </span>
+                      )}
+                    </div>
+
+                    <TabsContent className="p-5 sm:p-6" value="result">
+                      <h2 className="sr-only">执行结果</h2>
+                      {invoke.isPending && (
+                        <p className="mb-4 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                          <Spinner size="xs" />
+                          正在执行，请稍候…
+                        </p>
+                      )}
+                      <ResultView
+                        error={(invoke.error as ApiError | null) ?? null}
+                        result={invoke.data}
+                      />
+                      {!invoke.data && !invoke.error && !invoke.isPending && (
+                        <EmptyState
+                          action={(
+                            <Button onClick={() => setWorkbenchTab('cli')} size="sm" variant="outline">
+                              <SquareTerminal />
+                              查看等价 CLI / cURL
+                            </Button>
+                          )}
+                          icon={TerminalSquare}
+                          title="等待调用结果"
+                          variant="inline"
+                        >
+                          填写参数后点击调用（或按
+                          {' '}
+                          {isMac ? '⌘ + Enter' : 'Ctrl + Enter'}
+                          ），响应内容、耗时与下载操作会显示在这里。
+                        </EmptyState>
+                      )}
+                    </TabsContent>
+
+                    <TabsContent className="p-5 sm:p-6" value="cli">
+                      <h2 className="mb-3 text-sm font-semibold tracking-tight">等价 CLI / cURL</h2>
+                      <p className="mb-3 text-xs leading-5 text-muted-foreground">
+                        实时同步当前表单参数与投递策略；访问密钥始终以
+                        {' '}
+                        <code className="font-mono text-foreground">$TB_SK</code>
+                        {' '}
+                        占位。
+                      </p>
+                      {cliHintElement}
+                    </TabsContent>
+                  </Tabs>
+                </Card>
+              </div>
+            )
+          : (
+              <div className="min-w-0">
+                <div className={cn('min-w-0 px-3.5 py-3.5 sm:px-4', dialog && 'px-1 py-4')}>
+                  {inputBody}
+                </div>
+                <div aria-label="调用结果" className="min-w-0">
+                  {invoke.isPending && (
+                    <p className="mb-4 flex items-center gap-2 px-3.5 text-sm text-muted-foreground sm:px-4" role="status">
+                      <Spinner size="xs" />
+                      正在执行，请稍候…
+                    </p>
+                  )}
+                  <ResultView
+                    className="mt-4 px-3.5 pb-3.5 sm:px-4"
+                    error={(invoke.error as ApiError | null) ?? null}
+                    result={invoke.data}
+                  />
+                  {!invoke.data && !invoke.error && !invoke.isPending && dialog && (
+                    <EmptyState icon={TerminalSquare} title="等待调用结果" variant="inline">
+                      填写参数并执行后，响应、耗时以及复制和下载操作会显示在这里。
+                    </EmptyState>
+                  )}
+                </div>
+                <div className="min-w-0 px-3.5 pb-3.5 sm:px-4">
+                  {cliHintElement}
+                </div>
+              </div>
+            )}
+      </CollapsibleContent>
+
+      <AlertDialog onOpenChange={o => !o && setPendingArgs(null)} open={pendingArgs !== null}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-mono text-base">
+              确认执行
+              {' '}
+              {cmd.name}
+              ?
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div>
+                <p className="text-sm">
+                  该命令声明了
+                  {' '}
+                  <code className="font-mono">confirm</code>
+                  {cmd.effect ? `(effect: ${cmd.effect})` : ''}
+                  ，执行前需二次确认。
+                </p>
+                <Surface className="mt-2.5 max-h-40 max-w-full overflow-auto rounded-[10px] px-3 py-2" variant="recessed">
+                  <pre className="text-left font-mono text-xs whitespace-pre-wrap break-words">
                     {JSON.stringify(pendingArgs, null, 2)}
                   </pre>
-                </div>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>取消</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={() => {
-                  const args = pendingArgs
-                  setPendingArgs(null)
-                  void doInvoke(args ?? {})
-                }}
-              >
-                确认执行
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </Collapsible>
-    </section>
+                </Surface>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const args = pendingArgs
+                setPendingArgs(null)
+                void doInvoke(args ?? {})
+              }}
+            >
+              确认执行
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Collapsible>
+  )
+
+  if (dialog) {
+    return (
+      <section className="flex min-h-0 flex-1 flex-col" id={`cmd-${cmd.name}`}>
+        {content}
+      </section>
+    )
+  }
+
+  return (
+    <Card as="section" className="overflow-hidden rounded-[14px]" id={`cmd-${cmd.name}`} variant="slab">
+      {content}
+    </Card>
   )
 }
