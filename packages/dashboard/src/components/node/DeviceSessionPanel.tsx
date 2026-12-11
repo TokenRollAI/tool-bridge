@@ -7,6 +7,7 @@ import { sessionCommands } from '@/lib/deviceSession'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { invoke } from '@/lib/api'
 
 const running = (state: ProcessSessionSummary['state']) => state === 'running' || state === 'stopping'
@@ -165,7 +166,7 @@ function SessionPanel({ commands }: { commands: NonNullable<ReturnType<typeof se
         <p className="mt-1 text-sm text-muted-foreground">长命令可持续运行。关闭页面或停止观察后，进程继续运行。断线可恢复，daemon 重启后会话失效。</p>
       </header>
       <div className="space-y-2">
-        <label className="text-sm" htmlFor={inputId}>命令输入（JSON）</label>
+        <Label className="text-sm font-normal" htmlFor={inputId}>命令输入（JSON）</Label>
         <Textarea id={inputId} onChange={event => setInput(event.target.value)} rows={4} value={input} />
         <p className="text-xs text-muted-foreground">
           {commands.start.h}
@@ -201,10 +202,10 @@ function SessionPanel({ commands }: { commands: NonNullable<ReturnType<typeof se
           </p>
           <div className="space-y-2">
             {page.items.map(item => (
-              <button className="flex w-full min-w-0 flex-wrap justify-between gap-2 border-b py-3 text-left hover:bg-tone-subtle text-sm" disabled={busy} key={item.sessionId} onClick={() => choose(item)} type="button">
+              <Button className="h-auto w-full min-w-0 justify-between rounded-none border-b py-3 text-left text-sm font-normal hover:bg-tone-subtle [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:flex-wrap [&_.j-btn-content]:justify-between [&_.j-btn-content]:gap-2" disabled={busy} key={item.sessionId} onClick={() => choose(item)} variant="ghost">
                 <span className="min-w-0 break-all font-mono">{item.sessionId}</span>
                 <span>{stateLabel[item.state]}</span>
-              </button>
+              </Button>
             ))}
             {!page.items.length && <p className="text-sm text-muted-foreground">本页没有可见会话；这不能证明命令从未执行。</p>}
             {page.cursor && <Button onClick={() => void load(page.cursor).catch(() => setError('无法读取下一页。'))} variant="outline">下一页会话</Button>}

@@ -10,9 +10,9 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
+import { SegmentedControl } from '@tokenroll/juice/primitives'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { toast } from 'sonner'
 import type { RegistryNode } from '@/lib/types'
 import {
   Dialog,
@@ -46,10 +46,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { KindBadge } from '@/components/KindBadge'
 import { derivePresence } from '@/lib/presence'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { encodeTreePath } from '@/lib/path'
-import { cn } from '@/lib/utils'
 import { useOAuthFollowUp } from './forms/mountOrchestration'
 import { showsAuthorizeAction } from './forms/registryConfig'
 import { MountDialog } from './forms/MountDialog'
@@ -268,27 +268,22 @@ export function RegistryPage() {
 
       <section className="tb-slab mt-5 min-w-0 overflow-hidden rounded-[16px]">
         <div className="flex flex-col gap-3 border-b border-border/70 bg-[var(--juice-w4)] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-          <div className="flex max-w-full gap-1 overflow-x-auto rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)]">
-            {KIND_FILTERS.map((kind) => {
-              const count = countByKind(kind)
-              return (
-                <button
-                  className={cn(
-                    'min-h-7 rounded-[7px] px-2.5 font-mono text-[11px] whitespace-nowrap transition-[background-color,color,box-shadow]',
-                    kindFilter === kind
-                      ? 'bg-card font-medium text-foreground shadow-[var(--juice-shadow-pill)]'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                  key={kind}
-                  onClick={() => setKindFilter(kind)}
-                  type="button"
-                >
+          <SegmentedControl
+            aria-label="按节点类型筛选"
+            className="max-w-full overflow-x-auto rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)] [&_.j-morph-pill]:bg-card [&_.j-morph-pill]:shadow-[var(--juice-shadow-pill)] [&_.j-seg-btn]:min-h-7 [&_.j-seg-btn]:rounded-[7px] [&_.j-seg-btn]:px-2.5 [&_.j-seg-btn]:font-mono [&_.j-seg-btn]:text-[11px] [&_.j-seg-btn]:whitespace-nowrap"
+            onChange={setKindFilter}
+            options={KIND_FILTERS.map(kind => ({
+              label: (
+                <>
                   {kind === 'all' ? '全部' : kind}
-                  <span className="ml-1.5 tabular-nums opacity-65">{count}</span>
-                </button>
-              )
-            })}
-          </div>
+                  <span className="ml-1.5 tabular-nums opacity-65">{countByKind(kind)}</span>
+                </>
+              ),
+              value: kind,
+            }))}
+            role="group"
+            value={kindFilter}
+          />
           <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -370,10 +365,10 @@ export function RegistryPage() {
                         return (
                           <TableRow key={node.path}>
                             <TableCell className="max-w-80 whitespace-normal">
-                              <button
-                                className="block max-w-full text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+                              <Button
+                                className="block h-auto max-w-full justify-start rounded-sm p-0 text-left font-normal whitespace-normal hover:bg-transparent [&_.j-btn-content]:block [&_.j-btn-content]:max-w-full"
                                 onClick={() => setInspecting(node)}
-                                type="button"
+                                variant="ghost"
                               >
                                 <span className="block truncate font-mono text-xs font-medium text-foreground">
                                   {node.path}
@@ -381,7 +376,7 @@ export function RegistryPage() {
                                 <span className="mt-1 block line-clamp-2 text-xs leading-5 text-muted-foreground">
                                   {node.description}
                                 </span>
-                              </button>
+                              </Button>
                             </TableCell>
                             <TableCell>
                               <KindBadge kind={node.kind} />
@@ -490,7 +485,7 @@ export function RegistryPage() {
 
       {/* 节点配置查看(registry get 的展示面;凭证只以 authRef 名义出现) */}
       <Dialog onOpenChange={next => !next && setInspecting(null)} open={inspecting !== null}>
-        <DialogContent className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 bg-panel p-0 sm:max-w-xl">
+        <DialogContent className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full flex-col gap-0 rounded-none border-y-0 border-r-0 bg-panel p-0 sm:max-w-xl" side="right">
           <DialogHeader className="border-b border-border/80 bg-card px-5 py-5 sm:px-6">
             <div className="flex flex-wrap items-center gap-2 pr-8">
               <DialogTitle className="font-mono text-base">{inspecting?.path}</DialogTitle>

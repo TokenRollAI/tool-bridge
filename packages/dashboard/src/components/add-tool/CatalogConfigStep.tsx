@@ -137,14 +137,15 @@ export function CatalogConfigStep({
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
-        <button
-          className="mb-4 inline-flex items-center gap-1.5 rounded-[8px] px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        <Button
+          className="mb-4 h-auto px-1.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={onBack}
-          type="button"
+          size="xs"
+          variant="ghost"
         >
           <ArrowLeft className="size-3.5" />
           返回来源
-        </button>
+        </Button>
 
         <div className="grid gap-5">
           <CatalogIntegrationFields

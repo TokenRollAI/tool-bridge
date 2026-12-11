@@ -13,6 +13,7 @@ import { Handle, type NodeProps, Position } from '@xyflow/react'
 import { memo, type MouseEvent } from 'react'
 import { KIND_ICON } from '@/components/kind-icon'
 import { OnlineDot } from '@/components/KindBadge'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
   COMMAND_NODE_HEIGHT,
@@ -114,15 +115,16 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
 
         <div className="nodrag nowheel grid shrink-0 grid-cols-3 gap-0.5 pl-1">
           {expandable && (
-            <button
+            <Button
               aria-expanded={node.expanded}
               aria-label={node.expanded ? `折叠 ${pathLabel}` : `展开 ${pathLabel}`}
-              className="grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="size-6 rounded-[6px] p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
               data-expand-toggle
               disabled={node.loading}
               onClick={event => runAction(event, node, 'toggle')}
+              size="icon-xs"
               title={node.expanded ? '折叠子树' : '展开子树'}
-              type="button"
+              variant="ghost"
             >
               {node.loading
                 ? <Loader2 className="size-3.5 animate-spin text-foreground" />
@@ -131,60 +133,63 @@ function TreeCanvasNode({ data, selected }: NodeProps) {
                       className={cn('size-3.5 transition-transform', node.expanded && 'rotate-90')}
                     />
                   )}
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             aria-label={`查看 ${pathLabel} 详情`}
-            className="grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="size-6 rounded-[6px] p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
             onClick={event => runAction(event, node, 'inspect')}
+            size="icon-xs"
             title="查看详情"
-            type="button"
+            variant="ghost"
           >
             <Info className="size-3.5" />
-          </button>
+          </Button>
           {node.canLoadCommands && (
-            <button
+            <Button
               aria-expanded={node.commandsOpen === true}
               aria-label={node.commandsOpen ? `隐藏 ${pathLabel} 的命令` : `显示 ${pathLabel} 的命令`}
               className={cn(
-                'grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors',
-                'hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                'size-6 rounded-[6px] p-0 text-muted-foreground hover:bg-accent hover:text-foreground',
                 node.commandsOpen && 'bg-signal-soft text-signal',
                 node.commandError && 'text-destructive',
               )}
               disabled={node.commandLoading}
               onClick={event => runAction(event, node, 'commands')}
+              size="icon-xs"
               title={node.commandError ? '命令加载失败，点击重试' : node.commandsOpen ? '隐藏命令' : '显示命令'}
-              type="button"
+              variant="ghost"
             >
               {node.commandLoading
                 ? <Loader2 className="size-3.5 animate-spin" />
                 : node.commandError
                   ? <CircleAlert className="size-3.5" />
                   : <TerminalSquare className="size-3.5" />}
-            </button>
+            </Button>
           )}
           {node.canMountChild && (
-            <button
+            <Button
               aria-label={`在 ${pathLabel} 下挂载节点`}
-              className="grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="size-6 rounded-[6px] p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
               onClick={event => runAction(event, node, 'add')}
+              size="icon-xs"
               title="挂载子节点"
-              type="button"
+              variant="ghost"
             >
               <Plus className="size-3.5" />
-            </button>
+            </Button>
           )}
           {node.canUnmountSelf && (
-            <button
+            <Button
               aria-label={`卸载 ${pathLabel}`}
-              className="grid size-6 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="size-6 rounded-[6px] p-0 text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
               onClick={event => runAction(event, node, 'delete')}
+              size="icon-xs"
               title="卸载节点"
-              type="button"
+              variant="ghost"
             >
               <Trash2 className="size-3.5" />
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -245,15 +250,16 @@ function CommandCanvasNode({ node }: { node: InteractiveFlowNodeData }) {
           </div>
         </div>
 
-        <button
+        <Button
           aria-label={isOverflow ? `查看 ${node.path} 的完整命令目录` : `调用 ${node.commandName}`}
-          className="nodrag nowheel grid size-7 shrink-0 place-items-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="nodrag nowheel size-7 shrink-0 rounded-[6px] p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={event => runAction(event, node, action)}
+          size="icon-xs"
           title={isOverflow ? '查看完整命令目录' : '打开调用面板'}
-          type="button"
+          variant="ghost"
         >
           <ArrowUpRight className="size-4" />
-        </button>
+        </Button>
       </div>
     </div>
   )

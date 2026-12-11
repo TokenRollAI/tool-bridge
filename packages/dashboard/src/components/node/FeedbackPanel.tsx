@@ -1,7 +1,6 @@
 import { MessageSquarePlus, Minus, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import type { FeedbackView } from '@/lib/types'
 import {
   Dialog,
@@ -20,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { useConn } from '@/lib/session-context'
+import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -83,11 +83,11 @@ function FeedbackRow({
   return (
     <div className="bg-card">
       <div className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-2.5 sm:px-3.5">
-        <button
+        <Button
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left sm:flex-nowrap sm:gap-2.5"
+          className="h-auto min-w-0 flex-1 justify-start rounded-[8px] p-0 text-left font-normal whitespace-normal hover:bg-transparent [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:flex-wrap [&_.j-btn-content]:gap-2 sm:[&_.j-btn-content]:flex-nowrap sm:[&_.j-btn-content]:gap-2.5"
           onClick={onToggle}
-          type="button"
+          variant="ghost"
         >
           <Badge
             className="font-mono tabular-nums"
@@ -104,7 +104,7 @@ function FeedbackRow({
           <span className="w-full shrink-0 font-mono text-[11px] text-muted-foreground sm:ml-auto sm:w-auto">
             {item.by}
           </span>
-        </button>
+        </Button>
         <div className="flex shrink-0 items-center gap-0.5 self-end sm:self-auto">
           <Button
             aria-label="有用"

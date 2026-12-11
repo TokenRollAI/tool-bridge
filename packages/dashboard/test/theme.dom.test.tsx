@@ -1,13 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useTheme } from 'next-themes'
 import { DashboardThemeProvider } from '@/components/DashboardThemeProvider'
-
-vi.mock('sonner', () => ({
-  Toaster: ({ theme }: { theme?: string }) => <output data-testid="sonner-theme">{theme}</output>,
-}))
-
-const { Toaster } = await import('@/components/ui/sonner')
+import { Toaster } from '@/components/ui/sonner'
+import { toast } from '@/components/ui/toast'
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>()
@@ -40,20 +36,25 @@ beforeEach(() => {
       media: query,
       addListener: () => {},
       removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
     }),
   })
   localStorage.clear()
   document.documentElement.className = 'dark'
+  toast.dismiss()
 })
 
 afterEach(() => {
+  toast.dismiss()
   cleanup()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
 })
 
 describe('DashboardThemeProvider', () => {
-  it('默认 dark，用 tb.theme 持久化，并同步 Sonner 主题', async () => {
+  it('默认 dark，用 tb.theme 持久化，并同步 Juice Toaster 主题与通知渲染', async () => {
     render(
       <DashboardThemeProvider>
         <ThemeProbe />
@@ -63,14 +64,19 @@ describe('DashboardThemeProvider', () => {
 
     expect(screen.getByRole('button', { name: 'dark' })).toBeTruthy()
     expect(document.documentElement.classList.contains('dark')).toBe(true)
-    expect(screen.getByTestId('sonner-theme').textContent).toBe('dark')
+    expect(screen.getByTestId('juice-toaster').getAttribute('data-theme')).toBe('dark')
+
+    act(() => {
+      toast.success('测试通知已触发')
+    })
+    expect(screen.getByText('测试通知已触发')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'dark' }))
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'light' })).toBeTruthy())
     expect(localStorage.getItem('tb.theme')).toBe('light')
     expect(document.documentElement.classList.contains('dark')).toBe(false)
-    expect(screen.getByTestId('sonner-theme').textContent).toBe('light')
+    expect(screen.getByTestId('juice-toaster').getAttribute('data-theme')).toBe('light')
   })
 
   it('首屏注入无闪烁脚本，并恢复已持久化的 light', async () => {

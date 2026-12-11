@@ -65,7 +65,7 @@ vi.mock('@/lib/queries', () => ({
   useInvoke: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/components/ui/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const { ContextBrowser } = await import('@/components/node/ContextBrowser')
 

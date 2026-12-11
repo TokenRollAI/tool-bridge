@@ -1,28 +1,32 @@
 'use client'
 
 import type * as React from 'react'
-import { Tooltip as TooltipPrimitive } from 'radix-ui'
+import {
+  Tooltip as JuiceTooltip,
+  TooltipContent as JuiceTooltipContent,
+  TooltipProvider as JuiceTooltipProvider,
+  TooltipTrigger as JuiceTooltipTrigger,
+} from '@tokenroll/juice/primitives'
 import { cn } from '@/lib/utils'
 
 function TooltipProvider({
   delayDuration = 0,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
+}: React.ComponentProps<typeof JuiceTooltipProvider>) {
   return (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
+    <JuiceTooltipProvider
       delayDuration={delayDuration}
       {...props}
     />
   )
 }
 
-function Tooltip({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+function Tooltip({ ...props }: React.ComponentProps<typeof JuiceTooltip.Root>) {
+  return <JuiceTooltip.Root {...props} />
 }
 
-function TooltipTrigger({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+function TooltipTrigger({ ...props }: React.ComponentProps<typeof JuiceTooltipTrigger>) {
+  return <JuiceTooltipTrigger data-slot="tooltip-trigger" {...props} />
 }
 
 function TooltipContent({
@@ -30,22 +34,19 @@ function TooltipContent({
   sideOffset = 6,
   children,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+}: React.ComponentProps<typeof JuiceTooltipContent>) {
   return (
-    <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Content
-        className={cn(
-          'z-50 w-fit origin-(--radix-tooltip-content-transform-origin) animate-in rounded-[8px] bg-foreground px-2.5 py-1.5 text-xs font-medium text-balance text-background shadow-[var(--juice-shadow-pop)] fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
-          className,
-        )}
-        data-slot="tooltip-content"
-        sideOffset={sideOffset}
-        {...props}
-      >
-        {children}
-        <TooltipPrimitive.Arrow className="z-50 size-2 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground" />
-      </TooltipPrimitive.Content>
-    </TooltipPrimitive.Portal>
+    <JuiceTooltipContent
+      className={cn(
+        'w-fit rounded-[8px] bg-foreground px-2.5 py-1.5 text-xs font-medium text-balance text-background shadow-[var(--juice-shadow-pop)]',
+        className,
+      )}
+      data-slot="tooltip-content"
+      sideOffset={sideOffset}
+      {...props}
+    >
+      {children}
+    </JuiceTooltipContent>
   )
 }
 

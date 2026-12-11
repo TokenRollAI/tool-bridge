@@ -118,12 +118,12 @@ export function LoginPage() {
                         className="tb-slab group/profile flex min-w-0 items-stretch overflow-hidden rounded-[12px]"
                         key={profile.id}
                       >
-                        <button
-                          className="flex min-w-0 flex-1 touch-manipulation items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                        <Button
+                          className="h-auto min-w-0 flex-1 justify-start rounded-none px-3 py-2.5 text-left font-normal hover:bg-[var(--juice-w4)] [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-3"
                           disabled={mutation.isPending}
                           onClick={() => switchTo(profile.name)}
                           title={`使用 ${profile.name} · ${profile.baseUrl || window.location.origin}`}
-                          type="button"
+                          variant="ghost"
                         >
                           <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--juice-w6)] text-muted-foreground">
                             <KeyRound className="size-3.5" />
@@ -137,7 +137,7 @@ export function LoginPage() {
                             </span>
                           </span>
                           <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover/profile:translate-x-0.5 group-hover/profile:text-foreground" />
-                        </button>
+                        </Button>
                         <Button
                           aria-label={`删除档案 ${profile.name}`}
                           className="h-auto w-10 rounded-none border-l border-border/70 text-muted-foreground hover:text-destructive"

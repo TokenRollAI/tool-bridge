@@ -49,7 +49,7 @@ vi.mock('@/lib/queries', () => ({
   useOAuthAuthorize: () => ({ mutateAsync: authorize }),
 }))
 
-vi.mock('sonner', () => ({ toast: { success: () => {}, info: () => {}, error: () => {} } }))
+vi.mock('@/components/ui/toast', () => ({ toast: { success: () => {}, info: () => {}, error: () => {} } }))
 
 await import('@/components/SchemaFormRenderer')
 const { AddToolWizard } = await import('@/components/add-tool/AddToolWizard')

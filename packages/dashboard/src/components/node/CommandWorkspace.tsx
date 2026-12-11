@@ -7,6 +7,7 @@ import { useProcessSessionCommands } from '@/lib/useProcessSessionCommands'
 import { safeToolReturnPath, toolHref } from '@/lib/toolNavigation'
 import { CmdPanel } from '@/components/node/CmdPanel'
 import { sessionCommands } from '@/lib/deviceSession'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -96,17 +97,17 @@ export function CommandWorkspace({
             )
           : (
               visible.map(cmd => (
-                <button
+                <Button
                   className={cn(
-                    'group mb-0.5 flex w-full min-w-0 touch-manipulation items-start gap-2.5 rounded-[10px] border border-transparent px-3 py-2.5 text-left transition-colors',
+                    'group mb-0.5 h-auto w-full min-w-0 justify-start rounded-[10px] border border-transparent px-3 py-2.5 text-left font-normal whitespace-normal',
                     'text-foreground/90 hover:bg-[var(--juice-w4)] hover:text-foreground',
-                    'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    '[&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:items-start [&_.j-btn-content]:gap-2.5',
                   )}
                   key={cmd.name}
                   onClick={() => navigate(toolHref(path, cmd.name), {
                     state: { from: safeToolReturnPath(`${location.pathname}${location.search}`) },
                   })}
-                  type="button"
+                  variant="ghost"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-2">
@@ -132,7 +133,7 @@ export function CommandWorkspace({
                     )}
                   </span>
                   <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-                </button>
+                </Button>
               ))
             )}
       </div>

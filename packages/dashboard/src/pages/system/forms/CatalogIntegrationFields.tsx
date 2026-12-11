@@ -110,20 +110,21 @@ export function CatalogIntegrationFields({
         {listVisible && !catalogPending && catalog.length > 0 && (
           <div className="grid max-h-64 gap-1 overflow-y-auto rounded-md border p-1">
             {filtered.map(item => (
-              <button
-                className={`flex items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-muted/60 ${
+              <Button
+                className={`h-auto w-full justify-start rounded px-2 py-1.5 text-left text-xs font-normal hover:bg-muted/60 [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-2 ${
                   form.provider === item.id ? 'bg-muted' : ''
                 }`}
                 key={item.id}
                 onClick={() => selectProvider(item)}
-                type="button"
+                size="xs"
+                variant="ghost"
               >
                 <code className="font-mono font-medium">{item.id}</code>
                 <span className="truncate text-muted-foreground">{item.description}</span>
                 {Object.values(item.exportDetails).some(detail => detail.auth.kind === 'oauth') && (
                   <Badge className="ml-auto px-1 py-0 text-[10px]" variant="outline">OAuth</Badge>
                 )}
-              </button>
+              </Button>
             ))}
             {filtered.length === 0 && (
               <p className="px-2 py-1.5 text-xs text-muted-foreground">无匹配集成</p>

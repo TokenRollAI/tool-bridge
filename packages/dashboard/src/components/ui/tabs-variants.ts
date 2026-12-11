@@ -6,7 +6,7 @@ export const tabsListVariants = cva(
     variants: {
       variant: {
         default: 'bg-[var(--juice-w6)] shadow-[var(--juice-well-inset)]',
-        line: 'gap-1 bg-transparent p-0',
+        line: 'gap-1 bg-transparent p-0 shadow-none',
       },
     },
     defaultVariants: {

@@ -1,4 +1,5 @@
 import type { KeyBackup, KeyStatus, KeyTarget } from '@tool-bridge/sdk/client'
+import { Checkbox } from '@tokenroll/juice/primitives'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ConfirmAction } from '@/components/ConfirmAction'
@@ -57,10 +58,12 @@ export function KeysPage() {
           <ConfirmAction actionLabel="开始轮换" description={<p>{target === 'encryption' ? '创建新根密钥并启动有界重加密任务。旧根在没有引用前继续保留。' : revoke ? '所有现有上传与分享令牌将立即失效。' : '旧签名根至少保留七天，现有令牌在原有效期内继续可用。'}</p>} onConfirm={() => run('rotate', { expectedRevision: revision, target, ...(target === 'signing' && revoke ? { revokeExisting: true } : {}) })} title={`轮换${title}？`} trigger={<Button disabled={busy} size="sm">轮换</Button>} />
         </div>
         {target === 'signing' && (
-          <label className="flex items-center gap-2.5 text-sm">
-            <input checked={revoke} className="size-4 accent-[var(--juice-control-active)]" disabled={busy} onChange={event => setRevoke(event.target.checked)} type="checkbox" />
-            轮换时立即撤销现有令牌
-          </label>
+          <Checkbox
+            checked={revoke}
+            disabled={busy}
+            label="轮换时立即撤销现有令牌"
+            onChange={setRevoke}
+          />
         )}
         <div className="space-y-2.5">
           {ring.keys.map(key => (

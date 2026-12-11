@@ -1,7 +1,7 @@
 import { Star } from 'lucide-react'
-import { toast } from 'sonner'
 import { useFavorites } from '@/lib/useFavorites'
 import { toggleFavorite } from '@/lib/favorites'
+import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import { Button } from './ui/button'
 

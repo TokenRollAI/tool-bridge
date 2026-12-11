@@ -1,6 +1,5 @@
 import { type ReactNode, useState } from 'react'
 import { Loader2, Plus } from 'lucide-react'
-import { toast } from 'sonner'
 import {
   Dialog,
   DialogContent,
@@ -12,6 +11,7 @@ import {
 } from '@/components/ui/dialog'
 import { useIntegrationCatalog, useInvalidate, useSecretList } from '@/lib/queries'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import {
   buildIntegrationCalls,
   defaultMountPath,
@@ -109,8 +109,9 @@ export function IntegrationDialog({
         )}
       </DialogTrigger>
       <DialogContent
-        className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-3xl"
+        className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-3xl"
         showCloseButton={!orchestrator.isPending}
+        side="right"
       >
         <DialogHeader className="border-b px-5 py-5 sm:px-7">
           <DialogTitle className="pr-8 text-lg">添加集成</DialogTitle>

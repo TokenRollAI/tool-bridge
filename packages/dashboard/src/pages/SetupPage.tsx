@@ -1,5 +1,5 @@
 import { createSetupClient, type RecoveryResult, type SetupDefaults, type SetupResult, type SetupStatus } from '@tool-bridge/sdk/client'
-import { Spinner } from '@tokenroll/juice/primitives'
+import { Checkbox, Spinner } from '@tokenroll/juice/primitives'
 import { Link, useNavigate } from 'react-router'
 import { useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
@@ -142,10 +142,12 @@ export function SetupPage() {
           <section className="tb-slab space-y-6 rounded-[16px] p-5 sm:p-6">
             <h2 className="text-lg font-semibold tracking-tight">2. 配置服务</h2>
             {defaults.databaseConfigured && (
-              <label className="flex items-center gap-2.5 text-sm">
-                <input checked={externalDatabase} className="size-4 accent-[var(--juice-control-active)]" disabled={busy} onChange={event => setExternalDatabase(event.target.checked)} type="checkbox" />
-                使用外部 PostgreSQL（默认使用内置服务）
-              </label>
+              <Checkbox
+                checked={externalDatabase}
+                disabled={busy}
+                label="使用外部 PostgreSQL（默认使用内置服务）"
+                onChange={setExternalDatabase}
+              />
             )}
             {externalDatabase
               ? (
@@ -163,10 +165,14 @@ export function SetupPage() {
             {!recovering && (
               <div className="border-t border-border/70 pt-5">
                 {defaults.storageConfigured && (
-                  <label className="mb-4 flex items-center gap-2.5 text-sm">
-                    <input checked={externalStorage} className="size-4 accent-[var(--juice-control-active)]" disabled={busy} onChange={event => setExternalStorage(event.target.checked)} type="checkbox" />
-                    使用外部 S3（默认使用内置服务）
-                  </label>
+                  <div className="mb-4">
+                    <Checkbox
+                      checked={externalStorage}
+                      disabled={busy}
+                      label="使用外部 S3（默认使用内置服务）"
+                      onChange={setExternalStorage}
+                    />
+                  </div>
                 )}
                 {externalStorage
                   ? <StorageConnectionFields disabled={busy} onChange={setStorage} value={storage} />
@@ -232,10 +238,11 @@ export function SetupPage() {
                       <Input autoComplete="off" id="setup-admin" readOnly type="password" value={result.adminSk} />
                       <Button onClick={() => { if (result.adminSk) void navigator.clipboard.writeText(result.adminSk) }} variant="outline">复制管理员密钥</Button>
                     </div>
-                    <label className="flex items-center gap-2.5 text-sm">
-                      <input checked={saved} className="size-4 accent-[var(--juice-control-active)]" onChange={event => setSaved(event.target.checked)} type="checkbox" />
-                      我已将管理员密钥保存到密码管理器
-                    </label>
+                    <Checkbox
+                      checked={saved}
+                      label="我已将管理员密钥保存到密码管理器"
+                      onChange={setSaved}
+                    />
                   </>
                 )
               : <p className="text-sm text-muted-foreground">实例已恢复，请使用原管理员凭据登录。</p>}

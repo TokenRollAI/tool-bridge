@@ -10,7 +10,6 @@ import {
   Unlink,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { toast } from 'sonner'
 import type { StoreObjectDescriptor, StoreShareGrant } from '@/lib/store'
 import {
   useStoreDelete,
@@ -43,6 +42,8 @@ import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
+import { Label } from '@/components/ui/label'
 import { useInvalidate } from '@/lib/queries'
 import { Input } from '@/components/ui/input'
 
@@ -258,7 +259,7 @@ export function StorePage() {
 
       <section className="tb-slab mt-6 grid gap-3 rounded-[16px] p-4 lg:grid-cols-[minmax(0,1fr)_14rem_auto] lg:items-end">
         <div>
-          <label className="text-xs font-medium" htmlFor="share-ttl">分享有效期（秒）</label>
+          <Label className="text-xs font-medium" htmlFor="share-ttl">分享有效期（秒）</Label>
           <Input
             className="mt-1.5 font-mono tabular-nums"
             id="share-ttl"
@@ -269,7 +270,7 @@ export function StorePage() {
           />
         </div>
         <div>
-          <label className="text-xs font-medium" htmlFor="revoke-share">撤销已有 share id</label>
+          <Label className="text-xs font-medium" htmlFor="revoke-share">撤销已有 share id</Label>
           <Input
             className="mt-1.5 font-mono"
             id="revoke-share"

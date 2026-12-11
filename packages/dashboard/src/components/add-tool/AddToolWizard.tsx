@@ -90,11 +90,11 @@ function WizardBody({
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {presets.map(preset => (
-              <button
-                className="tb-slab group flex touch-manipulation items-center gap-3 rounded-[14px] px-3.5 py-3 text-left transition-[background-color,box-shadow] hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              <Button
+                className="tb-slab group h-auto w-full justify-start rounded-[14px] px-3.5 py-3 text-left font-normal hover:bg-[var(--juice-w4)] [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-3"
                 key={preset.provider}
                 onClick={() => openPreset(preset.provider)}
-                type="button"
+                variant="ghost"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-foreground">{preset.label}</span>
@@ -103,7 +103,7 @@ function WizardBody({
                   </span>
                 </span>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-              </button>
+              </Button>
             ))}
           </div>
         </section>
@@ -142,14 +142,14 @@ function WizardBody({
                   existingPaths={[]}
                   key={source.kind}
                   onComplete={setCompletion}
-                  trigger={<button className="w-full rounded-[14px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" type="button">{card}</button>}
+                  trigger={<Button className="h-auto w-full rounded-[14px] p-0 text-left font-normal whitespace-normal hover:bg-transparent [&_.j-btn-content]:w-full" variant="ghost">{card}</Button>}
                 />
               )
             }
             return (
-              <button className="w-full rounded-[14px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" key={source.kind} onClick={() => pickSource(source)} type="button">
+              <Button className="h-auto w-full rounded-[14px] p-0 text-left font-normal whitespace-normal hover:bg-transparent [&_.j-btn-content]:w-full" key={source.kind} onClick={() => pickSource(source)} variant="ghost">
                 {card}
-              </button>
+              </Button>
             )
           })}
         </div>
@@ -179,6 +179,12 @@ export function AddToolWizard({
 }) {
   const [internalOpen, setInternalOpen] = useState(false)
   const open = controlledOpen ?? internalOpen
+  const [sessionId, setSessionId] = useState(0)
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) setSessionId(current => current + 1)
+  }
   const changeOpen = (next: boolean) => {
     if (controlledOpen === undefined) setInternalOpen(next)
     onOpenChange?.(next)
@@ -198,8 +204,9 @@ export function AddToolWizard({
         </DialogTrigger>
       )}
       <DialogContent
-        className="top-0 right-0 bottom-0 left-auto flex h-auto max-h-none w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 bg-panel p-0 sm:max-w-2xl"
+        className="top-0 right-0 bottom-0 left-auto flex h-auto max-h-none w-full max-w-full flex-col gap-0 rounded-none border-y-0 border-r-0 bg-panel p-0 sm:max-w-2xl"
         showCloseButton
+        side="right"
       >
         <DialogHeader className="shrink-0 border-b border-border/80 bg-card px-5 py-4 sm:px-6">
           <DialogTitle className="text-lg">添加工具</DialogTitle>
@@ -208,7 +215,7 @@ export function AddToolWizard({
           </DialogDescription>
         </DialogHeader>
 
-        <WizardBody defaultPath={defaultPath} onClose={close} />
+        <WizardBody defaultPath={defaultPath} key={sessionId} onClose={close} />
       </DialogContent>
     </Dialog>
   )
