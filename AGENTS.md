@@ -80,6 +80,14 @@ done
 S3 签名用 aws4fetch、CLI 用 commander…)。手写路由、协议、签名、argv 解析、重试/持久化都是违例;
 表外需求要先调研现成库,确认无合适方案并写明理由才允许手写。
 
+## Dashboard UI 统一使用 Juice UI
+
+`packages/dashboard` 的全部交互控件、浮层、提示与数据表格必须直接使用 `@tokenroll/juice`（`@tokenroll/juice/primitives` / `@tokenroll/juice/blocks`）或在其之上组合的 `@/components/ui/*` 封装：
+- 禁止引入 `radix-ui` / `@radix-ui/*` / `sonner` / `cmdk` / `@headlessui/*` / `@base-ui/*`；
+- 禁止在页面或业务组件里裸写 `<button>`、非 `type="file"` 的 `<input>`、`<textarea>`、`<select>`、`<label>`、`<table>`；
+- `packages/dashboard/src/components/ui/*.tsx` 下的每个基础组件都必须直接或传递组合自 `@tokenroll/juice`（不得只套 Tailwind 样式壳冒充）。
+- 该约束由 `eslint.config.mjs` 与 `pnpm check:juice`（已接入 `pnpm verify`）强制门禁校验。
+
 ## 三入口对等
 
 动了接口面就同轮交付/更新对应的 `tb` 子命令。某能力 CLI 做不到而 Dashboard 或直接 API 做得到,
