@@ -3,6 +3,7 @@
 ## 会话启动必做
 
 - 每次会话开始时，先执行一次 `pwd` 确认当前工作目录。本项目经常在 git worktree（如 `~/.superset/worktrees/...`）中工作，**所有绝对路径必须基于 `pwd` 的结果来拼**，不要根据提示词中出现的主仓库路径去猜测文件位置。
+- **Dashboard UI 硬规则**：`packages/dashboard` 的所有 UI 控件、弹层、Toast、命令面板与表格必须基于 `@tokenroll/juice`（或其组合封装 `@/components/ui/*`），禁止引入 `radix-ui` / `sonner` / `cmdk` 或裸写 `<button>` / `<input>`（`type="file"` 例外）/ `<textarea>` / `<select>` / `<label>` / `<table>`；提交前必须通过 `pnpm check:juice`（已并入 `pnpm verify`）。
 
 ## 改了可发布包就要发版本
 

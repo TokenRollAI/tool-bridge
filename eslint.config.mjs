@@ -89,6 +89,52 @@ export default [
       'react-hooks/rules-of-hooks': 'error',
     },
   }),
+  // Dashboard UI 必须全部基于 @tokenroll/juice 或其组合封装，禁止引入第三方基础件或裸写原生交互控件。
+  ...defineConfig({
+    files: ['packages/dashboard/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { message: 'Dashboard UI 必须使用 @tokenroll/juice（或基于其封装的 @/components/ui/*），禁止引入 radix-ui。', name: 'radix-ui' },
+            { message: 'Dashboard UI 必须使用 @tokenroll/juice Toast，禁止引入 sonner。', name: 'sonner' },
+            { message: 'Dashboard UI 必须使用 @tokenroll/juice Command/Dialog 组合，禁止引入 cmdk。', name: 'cmdk' },
+          ],
+          patterns: [
+            { group: ['@radix-ui/*', '@headlessui/*', '@base-ui/*'], message: 'Dashboard UI 必须使用 @tokenroll/juice，禁止引入第三方基础 UI 库。' },
+          ],
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          message: 'Dashboard 禁止裸写 <button>，请使用 @tokenroll/juice/primitives 或 @/components/ui/button。',
+          selector: 'JSXOpeningElement[name.name="button"]',
+        },
+        {
+          message: 'Dashboard 禁止裸写 <input>（仅隐藏文件选择 type="file" 例外），请使用 @tokenroll/juice/primitives 或 @/components/ui/input。',
+          selector: 'JSXOpeningElement[name.name="input"]:not(:has(JSXAttribute[name.name="type"][value.value="file"]))',
+        },
+        {
+          message: 'Dashboard 禁止裸写 <textarea>，请使用 @tokenroll/juice/primitives 或 @/components/ui/textarea。',
+          selector: 'JSXOpeningElement[name.name="textarea"]',
+        },
+        {
+          message: 'Dashboard 禁止裸写 <select>，请使用 @tokenroll/juice/primitives 或 @/components/ui/select。',
+          selector: 'JSXOpeningElement[name.name="select"]',
+        },
+        {
+          message: 'Dashboard 禁止裸写 <label>，请使用 @tokenroll/juice/primitives 或 @/components/ui/label。',
+          selector: 'JSXOpeningElement[name.name="label"]',
+        },
+        {
+          message: 'Dashboard 禁止裸写 <table>，请使用 @tokenroll/juice/primitives Table 或 @/components/ui/table。',
+          selector: 'JSXOpeningElement[name.name="table"]',
+        },
+      ],
+    },
+  }),
   // 内置 plugin 与网关同进程同权:业务源码不得绕过逐跳出站校验。
   ...defineConfig({
     files: ['packages/plugins/src/**/*.ts'],
