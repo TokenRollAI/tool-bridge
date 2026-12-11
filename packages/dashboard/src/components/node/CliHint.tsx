@@ -2,6 +2,7 @@ import { SquareTerminal } from 'lucide-react'
 import { useState } from 'react'
 import { CopyButton } from '@/components/CopyButton'
 import { useSession } from '@/lib/session-context'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 /** shell 单引号安全包裹。 */
@@ -55,19 +56,19 @@ export function CliHint({
 
   return (
     <div className="tb-well mt-2 min-w-0 max-w-full rounded-[12px] px-3.5 py-2.5">
-      <button
+      <Button
         aria-expanded={open}
         className={cn(
-          'inline-flex w-full touch-manipulation items-center gap-2 text-left font-mono text-[11px] font-medium text-muted-foreground transition-colors',
-          'hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'h-auto w-full justify-start rounded-[6px] p-0 text-left font-mono text-[11px] font-medium text-muted-foreground hover:bg-transparent hover:text-foreground [&_.j-btn-content]:w-full [&_.j-btn-content]:gap-2',
         )}
         onClick={() => setOpen(v => !v)}
-        type="button"
+        size="xs"
+        variant="ghost"
       >
         <SquareTerminal className="size-3.5" />
         <span>等价 CLI / curl</span>
         <span className="ml-auto font-sans text-[11px]">{open ? '收起' : '展开'}</span>
-      </button>
+      </Button>
       {open && (
         <div className="mt-2.5 grid min-w-0 gap-2">
           {[

@@ -18,7 +18,6 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { toast } from 'sonner'
 import type { PluginExport, PluginHealth, PluginManifest, PluginProfile } from '@/lib/types'
 import {
   Dialog,
@@ -44,6 +43,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 import { EditPluginDialog, RegisterPluginDialog } from './forms/PluginFormDialogs'
 import { PluginReleaseDialog } from './forms/PluginReleaseDialog'
@@ -611,14 +611,15 @@ export function PluginsPage() {
                         <TableRow key={plugin.id}>
                           <TableCell className="whitespace-normal">
                             <div className="flex min-w-0 items-center gap-1">
-                              <button
-                                className="group/details flex min-w-0 items-center gap-1 text-left font-mono text-xs font-medium text-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:underline"
+                              <Button
+                                className="group/details h-auto min-w-0 justify-start rounded-[6px] p-0 text-left font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-foreground focus-visible:underline [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-1"
                                 onClick={() => openDetails(plugin)}
-                                type="button"
+                                size="xs"
+                                variant="ghost"
                               >
                                 <span className="truncate">{plugin.id}</span>
                                 <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover/details:translate-x-0.5 group-hover/details:text-foreground" />
-                              </button>
+                              </Button>
                               <CopyButton
                                 className="opacity-60 hover:opacity-100"
                                 label="复制 Plugin id"

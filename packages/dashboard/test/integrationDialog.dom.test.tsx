@@ -105,7 +105,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: () => {} }),
 }))
 
-vi.mock('sonner', () => ({
+vi.mock('@/components/ui/toast', () => ({
   toast: {
     error: (message: unknown) => toastMessages.push(String(message)),
     info: (message: unknown) => toastMessages.push(String(message)),

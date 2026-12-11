@@ -14,7 +14,6 @@ import {
 import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { toast } from 'sonner'
 import type { HelpCmd, SkillDetail } from '@/lib/types'
 import {
   Dialog,
@@ -33,6 +32,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebounced } from '@/lib/useDebounced'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
@@ -198,10 +198,10 @@ function SkillBody({ path, skill }: { path: string, skill: SkillDetail }) {
               <ul className="overflow-hidden rounded-lg border bg-background/45">
                 {skill.files.map(f => (
                   <li className="border-b last:border-b-0" key={f.path}>
-                    <button
-                      className="flex w-full min-w-0 items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-secondary/40 focus-visible:bg-secondary/60"
+                    <Button
+                      className="h-auto w-full min-w-0 justify-start rounded-none px-3 py-2.5 text-left font-normal whitespace-normal hover:bg-secondary/40 focus-visible:bg-secondary/60 [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-3"
                       onClick={() => setOpenFile(f.path)}
-                      type="button"
+                      variant="ghost"
                     >
                       <FileText className="size-4 shrink-0 text-sky-400" />
                       <span className="min-w-0 flex-1">
@@ -213,7 +213,7 @@ function SkillBody({ path, skill }: { path: string, skill: SkillDetail }) {
                           <span className="tabular-nums">{humanSize(f.size)}</span>
                         </span>
                       </span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -772,12 +772,12 @@ export function SkillBrowser({ path, cmds }: { cmds: HelpCmd[], path: string }) 
                             {active && (
                               <span className="absolute inset-y-2 left-0 w-0.5 rounded-r bg-primary" />
                             )}
-                            <button
+                            <Button
                               aria-label={`查看技能 ${s.name}`}
                               aria-pressed={active}
-                              className="flex min-h-16 min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left outline-none focus-visible:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+                              className="h-auto min-h-16 min-w-0 flex-1 justify-start rounded-none px-3 py-2.5 text-left font-normal whitespace-normal hover:bg-transparent focus-visible:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60 [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-3"
                               onClick={() => openSkill(s.id)}
-                              type="button"
+                              variant="ghost"
                             >
                               <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-background/75 text-indigo-400">
                                 <BookMarked className="size-4" />
@@ -804,7 +804,7 @@ export function SkillBrowser({ path, cmds }: { cmds: HelpCmd[], path: string }) 
                                   {s.description}
                                 </span>
                               </span>
-                            </button>
+                            </Button>
                             {canRemove && (
                               <div className="flex shrink-0 items-center gap-0.5 pr-2">
                                 <ConfirmAction

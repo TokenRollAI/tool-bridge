@@ -84,10 +84,12 @@ describe('SearchPage relevance', () => {
     expect(screen.getByRole('status').textContent).toContain('regional/eu（超时）')
     expect(screen.queryByText(/upstream stack trace/)).toBeNull()
 
-    fireEvent.change(screen.getByLabelText('搜索范围'), { target: { value: 'local' } })
+    fireEvent.click(screen.getByRole('combobox', { name: '搜索范围' }))
+    fireEvent.click(screen.getByRole('option', { name: '仅本实例' }))
     expect(mocks.useToolSearch).toHaveBeenLastCalledWith('current', { federation: 'local' })
 
-    fireEvent.change(screen.getByLabelText('搜索范围'), { target: { value: 'recursive' } })
+    fireEvent.click(screen.getByRole('combobox', { name: '搜索范围' }))
+    fireEvent.click(screen.getByRole('option', { name: '递归联邦' }))
     expect(mocks.useToolSearch).toHaveBeenLastCalledWith('current', { federation: 'recursive' })
   })
 
@@ -148,6 +150,6 @@ describe('SearchPage relevance', () => {
     expect(screen.getByLabelText('arguments JSON')).toBeTruthy()
     fireEvent.click(screen.getByRole('link', { name: '返回搜索结果' }))
     expect((screen.getByLabelText('工具搜索关键词') as HTMLInputElement).value).toBe('current')
-    expect((screen.getByLabelText('搜索范围') as HTMLSelectElement).value).toBe('recursive')
+    expect(screen.getByRole('combobox', { name: '搜索范围' }).textContent).toContain('递归联邦')
   })
 })

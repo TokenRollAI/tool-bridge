@@ -4,6 +4,13 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { Spinner } from '@tokenroll/juice/primitives'
 import type { ToolSearchPage } from '@/lib/types'
 import type { ApiError } from '@/lib/api'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { FavoriteToolButton } from '@/components/FavoriteToolButton'
 import { PaginationFooter } from '@/components/PaginationFooter'
 import { PageHeader } from '@/components/PageHeader'
@@ -131,19 +138,21 @@ export function SearchPage() {
             </Button>
           )}
         </div>
-        <select
-          aria-label="搜索范围"
-          className="h-10 rounded-[10px] border border-border/80 bg-[var(--juice-w4)] px-3 text-sm text-foreground shadow-[var(--juice-well-inset)] transition-[background-color,border-color,box-shadow] outline-none hover:border-edge-strong focus-visible:border-ring focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/25"
-          onChange={(event) => {
-            const value = event.target.value
+        <Select
+          onValueChange={(value) => {
             setFederation(value === 'local' || value === 'recursive' ? value : 'auto')
           }}
           value={federation}
         >
-          <option value="auto">自动（网关默认）</option>
-          <option value="recursive">递归联邦</option>
-          <option value="local">仅本实例</option>
-        </select>
+          <SelectTrigger aria-label="搜索范围" className="h-10 w-full sm:w-44">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="auto">自动（网关默认）</SelectItem>
+            <SelectItem value="recursive">递归联邦</SelectItem>
+            <SelectItem value="local">仅本实例</SelectItem>
+          </SelectContent>
+        </Select>
         <Button className="h-10 sm:w-28" disabled={!draft.trim()} type="submit">
           <Search />
           搜索

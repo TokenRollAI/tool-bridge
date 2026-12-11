@@ -1,6 +1,5 @@
 import { Pencil, StickyNote } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import {
   Dialog,
   DialogContent,
@@ -13,6 +12,7 @@ import {
 import { useInvalidate, useInvoke } from '@/lib/queries'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 
 function AddNoteTrigger() {
   return (

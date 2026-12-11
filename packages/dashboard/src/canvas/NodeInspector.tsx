@@ -1,6 +1,5 @@
 import { Activity, CircleCheck, CircleX, GitBranch, Plus, TerminalSquare, Trash2, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import type { ApiError } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useHelp, useHistory, useInvalidate, useInvoke } from '@/lib/queries'
@@ -15,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { KindBadge } from '@/components/KindBadge'
 import { KIND_ICON } from '@/components/kind-icon'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 import { encodeTreePath } from '@/lib/path'
 import { InspectorHelpDoc } from './InspectorHelpDoc'
@@ -50,15 +50,15 @@ function ChildList({
           const name = ch.path.split('/').pop() ?? ch.path
           const target = path === '' ? ch.path : `${path}/${name}`
           return (
-            <button
-              className="flex min-w-0 items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            <Button
+              className="h-auto w-full min-w-0 justify-start rounded-[8px] px-2.5 py-2 text-left hover:bg-[var(--juice-w4)] [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-2.5"
               key={ch.path}
               onClick={() => onNavigate(target)}
-              type="button"
+              variant="ghost"
             >
               <span className="min-w-0 flex-1 truncate font-mono text-xs font-medium">{name}</span>
               <KindBadge kind={ch.kind} />
-            </button>
+            </Button>
           )
         })}
       </div>

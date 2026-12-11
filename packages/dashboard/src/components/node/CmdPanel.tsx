@@ -1,7 +1,7 @@
 import type { RJSFSchema } from '@rjsf/utils'
 import { Braces, ChevronRight, ClipboardList, Play, TriangleAlert } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
-import { Spinner } from '@tokenroll/juice/primitives'
+import { RadioGroup, Spinner } from '@tokenroll/juice/primitives'
 import type { HelpCmd } from '@/lib/types'
 import type { ApiError } from '@/lib/api'
 import {
@@ -32,6 +32,7 @@ import { Button } from '@/components/ui/button'
 import { isPathSegmentSafe } from '@/lib/path'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 const SchemaFormRenderer = lazy(() => import('@/components/SchemaFormRenderer'))
@@ -218,9 +219,9 @@ export function CmdPanel({
         page && 'pb-1',
       )}
     >
-      <label className="text-xs text-muted-foreground" htmlFor={acceptId}>
+      <Label className="text-xs font-normal text-muted-foreground" htmlFor={acceptId}>
         结果格式
-      </label>
+      </Label>
       <Select onValueChange={v => setAccept(v as 'markdown' | 'json')} value={accept}>
         <SelectTrigger className="h-8 w-32 font-mono text-xs" id={acceptId} size="sm">
           <SelectValue />
@@ -238,25 +239,27 @@ export function CmdPanel({
         <>
           {deliveryCapability === 'both'
             ? (
-                <fieldset className="flex flex-wrap gap-1 rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)]">
-                  <legend className="sr-only">执行方式</legend>
+                <RadioGroup
+                  aria-label="执行方式"
+                  className="flex flex-wrap gap-1 rounded-[10px] bg-[var(--juice-w6)] p-1 shadow-[var(--juice-well-inset)]"
+                  onValueChange={(next) => {
+                    setDelivery(next as 'fallback' | 'mailbox' | 'realtime')
+                    setDeliveryError(null)
+                  }}
+                  orientation="horizontal"
+                  value={delivery}
+                  variant="chip"
+                >
                   {(['realtime', 'mailbox', 'fallback'] as const).map(policy => (
-                    <label className="relative cursor-pointer" key={policy}>
-                      <input
-                        checked={delivery === policy}
-                        className="peer sr-only"
-                        name={`${acceptId}-delivery`}
-                        onChange={() => {
-                          setDelivery(policy)
-                          setDeliveryError(null)
-                        }}
-                        type="radio"
-                        value={policy}
-                      />
-                      <span className="inline-flex min-h-7 items-center rounded-[7px] px-2.5 font-mono text-xs text-muted-foreground transition-[background-color,color,box-shadow] peer-checked:bg-card peer-checked:font-semibold peer-checked:text-foreground peer-checked:shadow-[var(--juice-shadow-pill)] peer-focus-visible:ring-2 peer-focus-visible:ring-ring pointer-coarse:min-h-11">{policy}</span>
-                    </label>
+                    <RadioGroup.Item
+                      className="min-h-7 rounded-[7px] bg-transparent px-2.5 font-mono text-xs text-muted-foreground data-[checked=true]:bg-card data-[checked=true]:font-semibold data-[checked=true]:text-foreground data-[checked=true]:shadow-[var(--juice-shadow-pill)] pointer-coarse:min-h-11"
+                      key={policy}
+                      value={policy}
+                    >
+                      {policy}
+                    </RadioGroup.Item>
                   ))}
-                </fieldset>
+                </RadioGroup>
               )
             : <Badge variant="outline">执行方式 · mailbox</Badge>}
           {delivery !== 'realtime' && (
@@ -326,15 +329,15 @@ export function CmdPanel({
   )
 
   return (
-    <Collapsible asChild onOpenChange={dialog ? undefined : setOpen} open={effectiveOpen}>
-      <section
-        className={cn(
-          dialog
-            ? 'flex min-h-0 flex-1 flex-col'
-            : 'tb-slab overflow-hidden rounded-[14px]',
-        )}
-        id={`cmd-${cmd.name}`}
-      >
+    <section
+      className={cn(
+        dialog
+          ? 'flex min-h-0 flex-1 flex-col'
+          : 'tb-slab overflow-hidden rounded-[14px]',
+      )}
+      id={`cmd-${cmd.name}`}
+    >
+      <Collapsible className={cn(dialog && 'flex min-h-0 flex-1 flex-col')} onOpenChange={dialog ? undefined : setOpen} open={effectiveOpen}>
         {/* 与 ~help 的层级观感对齐:默认只露 cmd 一行,schema 表单点开才展开 */}
         <header className={cn(dialog && 'shrink-0')}>
           {dialog
@@ -361,39 +364,36 @@ export function CmdPanel({
                 </div>
               )
             : (
-                <CollapsibleTrigger asChild>
-                  <button
+                <CollapsibleTrigger
+                  className={cn(
+                    'flex w-full cursor-pointer flex-wrap items-center gap-2 px-3.5 py-2.5 text-left transition-colors sm:px-4',
+                    'hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset focus-visible:outline-none',
+                    effectiveOpen && 'border-b border-border/70',
+                  )}
+                >
+                  <ChevronRight
+                    aria-hidden="true"
                     className={cn(
-                      'flex w-full cursor-pointer flex-wrap items-center gap-2 px-3.5 py-2.5 text-left transition-colors sm:px-4',
-                      'hover:bg-[var(--juice-w4)] focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset focus-visible:outline-none',
-                      effectiveOpen && 'border-b border-border/70',
+                      'size-3.5 shrink-0 text-muted-foreground transition-transform',
+                      effectiveOpen && 'rotate-90',
                     )}
-                    type="button"
-                  >
-                    <ChevronRight
-                      aria-hidden="true"
-                      className={cn(
-                        'size-3.5 shrink-0 text-muted-foreground transition-transform',
-                        effectiveOpen && 'rotate-90',
-                      )}
-                    />
-                    <span className="font-mono text-sm font-medium text-foreground">{cmd.name}</span>
-                    <Badge variant="outline">
-                      {{ read: '读取', write: '写入', call: '执行', register: '注册', admin: '管理' }[cmd.scope]}
+                  />
+                  <span className="font-mono text-sm font-medium text-foreground">{cmd.name}</span>
+                  <Badge variant="outline">
+                    {{ read: '读取', write: '写入', call: '执行', register: '注册', admin: '管理' }[cmd.scope]}
+                  </Badge>
+                  {cmd.effect && cmd.effect !== cmd.scope && (
+                    <Badge variant={cmd.effect === 'destructive' ? 'warn' : 'secondary'}>
+                      {cmd.effect === 'destructive' && <TriangleAlert className="size-2.5" />}
+                      {{ read: '读取操作', write: '写入操作', destructive: '破坏性操作' }[cmd.effect] ?? cmd.effect}
                     </Badge>
-                    {cmd.effect && cmd.effect !== cmd.scope && (
-                      <Badge variant={cmd.effect === 'destructive' ? 'warn' : 'secondary'}>
-                        {cmd.effect === 'destructive' && <TriangleAlert className="size-2.5" />}
-                        {{ read: '读取操作', write: '写入操作', destructive: '破坏性操作' }[cmd.effect] ?? cmd.effect}
-                      </Badge>
-                    )}
-                    {cmd.confirm && (
-                      <Badge variant="destructive">
-                        需要确认
-                      </Badge>
-                    )}
-                    {cmd.h && <CmdDoc h={cmd.h} standalone={dialog} />}
-                  </button>
+                  )}
+                  {cmd.confirm && (
+                    <Badge variant="destructive">
+                      需要确认
+                    </Badge>
+                  )}
+                  {cmd.h && <CmdDoc h={cmd.h} standalone={dialog} />}
                 </CollapsibleTrigger>
               )}
         </header>
@@ -531,7 +531,7 @@ export function CmdPanel({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      </section>
-    </Collapsible>
+      </Collapsible>
+    </section>
   )
 }

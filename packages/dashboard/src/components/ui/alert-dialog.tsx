@@ -1,32 +1,29 @@
 import type * as React from 'react'
-import { AlertDialog as AlertDialogPrimitive } from 'radix-ui'
+import { AlertDialog as JuiceAlertDialog, renderSlottedElement } from '@tokenroll/juice/primitives'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-function AlertDialog({ ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+function AlertDialog({ ...props }: React.ComponentProps<typeof JuiceAlertDialog.Root>) {
+  return <JuiceAlertDialog.Root {...props} />
 }
 
 function AlertDialogTrigger({
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Trigger>) {
-  return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
+}: React.ComponentProps<typeof JuiceAlertDialog.Trigger>) {
+  return <JuiceAlertDialog.Trigger data-slot="alert-dialog-trigger" {...props} />
 }
 
-function AlertDialogPortal({ ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Portal>) {
-  return <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />
+function AlertDialogPortal({ ...props }: React.ComponentProps<typeof JuiceAlertDialog.Portal>) {
+  return <JuiceAlertDialog.Portal {...props} />
 }
 
 function AlertDialogOverlay({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Overlay>) {
+}: React.ComponentProps<typeof JuiceAlertDialog.Overlay>) {
   return (
-    <AlertDialogPrimitive.Overlay
-      className={cn(
-        'fixed inset-0 z-50 bg-scrim backdrop-blur-[3px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
-        className,
-      )}
+    <JuiceAlertDialog.Overlay
+      className={cn('bg-scrim backdrop-blur-[3px]', className)}
       data-slot="alert-dialog-overlay"
       {...props}
     />
@@ -37,15 +34,15 @@ function AlertDialogContent({
   className,
   size = 'default',
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
+}: React.ComponentProps<typeof JuiceAlertDialog.Content> & {
   size?: 'default' | 'sm'
 }) {
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
-      <AlertDialogPrimitive.Content
+      <JuiceAlertDialog.Content
         className={cn(
-          'tb-pop group/alert-dialog-content fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-[20px] border border-border/60 p-6 duration-200 data-[size=sm]:max-w-xs data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[size=default]:sm:max-w-lg',
+          'tb-pop group/alert-dialog-content grid w-full max-w-[calc(100%-2rem)] gap-4 rounded-[20px] border border-border/60 p-6 data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-lg',
           className,
         )}
         data-size={size}
@@ -56,9 +53,12 @@ function AlertDialogContent({
   )
 }
 
-function AlertDialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
+function AlertDialogHeader({
+  className,
+  ...props
+}: React.ComponentProps<typeof JuiceAlertDialog.Header>) {
   return (
-    <div
+    <JuiceAlertDialog.Header
       className={cn(
         'grid grid-rows-[auto_1fr] place-items-center gap-1.5 text-center has-data-[slot=alert-dialog-media]:grid-rows-[auto_auto_1fr] has-data-[slot=alert-dialog-media]:gap-x-6 sm:group-data-[size=default]/alert-dialog-content:place-items-start sm:group-data-[size=default]/alert-dialog-content:text-left sm:group-data-[size=default]/alert-dialog-content:has-data-[slot=alert-dialog-media]:grid-rows-[auto_1fr]',
         className,
@@ -69,9 +69,12 @@ function AlertDialogHeader({ className, ...props }: React.ComponentProps<'div'>)
   )
 }
 
-function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
+function AlertDialogFooter({
+  className,
+  ...props
+}: React.ComponentProps<typeof JuiceAlertDialog.Footer>) {
   return (
-    <div
+    <JuiceAlertDialog.Footer
       className={cn(
         'flex flex-col-reverse gap-2 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end',
         className,
@@ -85,9 +88,9 @@ function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>)
 function AlertDialogTitle({
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
+}: React.ComponentProps<typeof JuiceAlertDialog.Title>) {
   return (
-    <AlertDialogPrimitive.Title
+    <JuiceAlertDialog.Title
       className={cn(
         'text-lg font-semibold tracking-tight sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2',
         className,
@@ -99,15 +102,29 @@ function AlertDialogTitle({
 }
 
 function AlertDialogDescription({
+  asChild = false,
+  children,
   className,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
+}: React.ComponentProps<typeof JuiceAlertDialog.Description> & { asChild?: boolean }) {
+  const classes = cn('j-dialog-description text-sm leading-relaxed text-muted-foreground', className)
+  if (asChild && children) {
+    return renderSlottedElement(
+      children as React.ReactElement,
+      { ...props, 'className': classes, 'data-slot': 'alert-dialog-description' },
+      undefined,
+      { asChild: true },
+    )
+  }
+
   return (
-    <AlertDialogPrimitive.Description
-      className={cn('text-sm leading-relaxed text-muted-foreground', className)}
+    <JuiceAlertDialog.Description
+      className={classes}
       data-slot="alert-dialog-description"
       {...props}
-    />
+    >
+      {children}
+    </JuiceAlertDialog.Description>
   )
 }
 
@@ -128,17 +145,31 @@ function AlertDialogAction({
   className,
   variant = 'default',
   size = 'default',
+  asChild = false,
+  children,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action>
-  & Pick<React.ComponentProps<typeof Button>, 'variant' | 'size'>) {
+}: React.ComponentProps<typeof JuiceAlertDialog.Action>
+  & Pick<React.ComponentProps<typeof Button>, 'size' | 'variant'>) {
+  if (asChild) {
+    return (
+      <JuiceAlertDialog.Action asChild className={className} data-slot="alert-dialog-action" {...props}>
+        {children}
+      </JuiceAlertDialog.Action>
+    )
+  }
+
   return (
-    <Button asChild size={size} variant={variant}>
-      <AlertDialogPrimitive.Action
+    <JuiceAlertDialog.Action asChild>
+      <Button
         className={cn(className)}
         data-slot="alert-dialog-action"
+        size={size}
+        variant={variant}
         {...props}
-      />
-    </Button>
+      >
+        {children}
+      </Button>
+    </JuiceAlertDialog.Action>
   )
 }
 
@@ -146,17 +177,31 @@ function AlertDialogCancel({
   className,
   variant = 'outline',
   size = 'default',
+  asChild = false,
+  children,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>
-  & Pick<React.ComponentProps<typeof Button>, 'variant' | 'size'>) {
+}: React.ComponentProps<typeof JuiceAlertDialog.Cancel>
+  & Pick<React.ComponentProps<typeof Button>, 'size' | 'variant'>) {
+  if (asChild) {
+    return (
+      <JuiceAlertDialog.Cancel asChild className={className} data-slot="alert-dialog-cancel" {...props}>
+        {children}
+      </JuiceAlertDialog.Cancel>
+    )
+  }
+
   return (
-    <Button asChild size={size} variant={variant}>
-      <AlertDialogPrimitive.Cancel
+    <JuiceAlertDialog.Cancel asChild>
+      <Button
         className={cn(className)}
         data-slot="alert-dialog-cancel"
+        size={size}
+        variant={variant}
         {...props}
-      />
-    </Button>
+      >
+        {children}
+      </Button>
+    </JuiceAlertDialog.Cancel>
   )
 }
 

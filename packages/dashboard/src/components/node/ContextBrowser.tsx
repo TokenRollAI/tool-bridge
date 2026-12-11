@@ -18,7 +18,6 @@ import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Link } from 'react-router'
 import remarkGfm from 'remark-gfm'
-import { toast } from 'sonner'
 import type { ContextEntry, HelpCmd } from '@/lib/types'
 import {
   Dialog,
@@ -44,6 +43,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebounced } from '@/lib/useDebounced'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { encodeTreePath } from '@/lib/path'
@@ -839,12 +839,12 @@ export function ContextBrowser({ path, cmds }: { cmds: HelpCmd[], path: string }
                             {active && (
                               <span className="absolute inset-y-2 left-0 w-0.5 rounded-r bg-primary" />
                             )}
-                            <button
+                            <Button
                               aria-label={isDir ? `使用目录前缀 ${rel}` : `预览条目 ${rel}`}
                               aria-pressed={isDir ? undefined : active}
-                              className="flex min-h-16 min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left outline-none focus-visible:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+                              className="h-auto min-h-16 min-w-0 flex-1 justify-start rounded-none px-3 py-2.5 text-left font-normal whitespace-normal hover:bg-transparent focus-visible:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60 [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-3"
                               onClick={() => (isDir ? setPrefixInput(rel) : openEntry(rel))}
-                              type="button"
+                              variant="ghost"
                             >
                               <span
                                 className={cn(
@@ -875,7 +875,7 @@ export function ContextBrowser({ path, cmds }: { cmds: HelpCmd[], path: string }
                                       )}
                                 </span>
                               </span>
-                            </button>
+                            </Button>
                             {!isDir && (
                               <div className="flex shrink-0 items-center gap-0.5 pr-2">
                                 <Button

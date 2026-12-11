@@ -5,7 +5,6 @@ import {
   Inbox,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
 import type {
   DeviceOperationDetail,
   DeviceOperationState,
@@ -44,6 +43,7 @@ import { PaginationFooter } from '@/components/PaginationFooter'
 import { EmptyState } from '@/components/EmptyState'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 
 const STATE_LABEL: Record<DeviceOperationState, string> = {
@@ -255,13 +255,14 @@ function MailboxTable({
           {operations.map((operation: DeviceOperationSummary) => (
             <TableRow key={operation.operationId}>
               <TableCell>
-                <button
-                  className="max-w-52 truncate font-mono text-xs font-medium hover:text-signal hover:underline"
+                <Button
+                  className="h-auto max-w-52 justify-start truncate p-0 font-mono text-xs font-medium hover:bg-transparent hover:text-signal hover:underline"
                   onClick={() => onSelect(operation.operationId)}
-                  type="button"
+                  size="xs"
+                  variant="link"
                 >
                   {operation.operationId}
-                </button>
+                </Button>
                 {operation.executionMayHaveOccurred && (
                   <p className="mt-1 flex items-center gap-1 text-[10px] text-warn">
                     <AlertTriangle className="size-3" />

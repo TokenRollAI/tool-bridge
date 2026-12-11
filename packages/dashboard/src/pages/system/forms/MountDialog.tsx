@@ -1,6 +1,5 @@
 import { Loader2, Plus, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import type { MountCompletion } from '@/components/add-tool/MountCompletion'
 import type { RegistryNode } from '@/lib/types'
 import {
@@ -22,6 +21,7 @@ import {
 import { type SchemaField, SchemaFields } from '@/components/SchemaFields'
 import { FormSection } from '@/components/FormSection'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import {
   buildRegistryMountCalls,
   catalogPluginsForMount,
@@ -216,8 +216,9 @@ export function MountDialog({
         </DialogTrigger>
       )}
       <DialogContent
-        className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-3xl"
+        className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-3xl"
         showCloseButton={!orchestrator.isPending && !finishing}
+        side="right"
       >
         <DialogHeader className="border-b px-5 py-5 sm:px-7">
           <DialogTitle className="pr-8 text-lg">

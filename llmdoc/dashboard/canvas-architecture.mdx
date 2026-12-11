@@ -109,7 +109,7 @@ Dashboard 是纯 HTTP 客户端,不 import core。固定控制面 wire 类型与
 - `/events` 按 topic 路径创建、发布、等待或跟随。事件游标留在当前观察，发现 gap 时由用户显式选择从最早可用位置继续。插件管理页的升级预览显示可读的受影响挂载，确认时回传候选摘要。语义分别见 [事件主题](../events/durable-topics.mdx) 与 [插件分发](../plugins/plugin-runtime.mdx#分发预览与回滚)。
 - `pages/SearchPage.tsx` 通过 SDK fixed wire 执行 compact search，展示 coverage、effect、source 与 partial
   状态，并把 federation/matching/minCoverage/pathPrefix/effects 编译集中在 `lib/toolSearch.ts`；UI 不按
-  description 猜 effect，也不在客户端对服务端排序二次打分。`CommandPalette` 复用同一服务端命令搜索，关闭 cmdk 客户端过滤；本地页面/操作/节点匹配与服务端命令结果保持各自语义，partial 和失败不能呈现为完整成功。
+  description 猜 effect，也不在客户端对服务端排序二次打分。`CommandPalette` 复用同一服务端命令搜索，基于 Juice `Dialog` + `Input` 组合实现（`shouldFilter={false}` 关闭客户端过滤，无 `cmdk` 依赖）；本地页面/操作/节点匹配与服务端命令结果保持各自语义，partial 和失败不能呈现为完整成功。
 - `pages/system/StorePage.tsx` 对应 `/manage/store`，是独立 deployment Store 管理面，不属于 canvas/Registry
   tree，也不复用 ContextBrowser。`lib/store.ts` 把 browser File/session 适配到 `@tool-bridge/sdk/store`；
   create→relay/direct PUT→direct complete、descriptor/ref parser 与敏感错误裁剪的真源在 SDK。
@@ -122,7 +122,7 @@ Dashboard 是纯 HTTP 客户端,不 import core。固定控制面 wire 类型与
   TreeNode 的系统写入 `deviceId` 作为数据面身份，并单独保留 node.path 作为 mountPath/命令路径提示；不得
   把规范化 mount path 直接当裸 deviceId。
 - JSON Schema 表单只有一个懒加载的 `SchemaFormRenderer`，统一持有 RJSF/AJV validator；`SchemaFields` 和命令面板只投影 props/UI，不得各自实例化另一套 schema renderer。需要工具级 help 补水时，读取中或失败阻止调用；失败提供原地重试，不能当作无 schema 而开放原始 JSON 调用。
-- `DashboardThemeProvider` 是主题持久化与 DOM class 的唯一真源，由 `next-themes` 处理初始注入与同步并桥接到 `@tokenroll/juice` 的 `JuiceProvider`（同步 `data-theme`）；当前默认 dark 且明确禁用 system theme。业务组件只消费当前 theme，不直接维护 localStorage/class。视觉语义集中在 `index.css`（引入 `@tokenroll/juice/tailwind.css`）：Porcelain（浅色）与 Neutral Obsidian（深色）中性实底阶梯、同心圆角硬件面板（`.tb-slab` / `.tb-well` / `.tb-pop`）、单色高对比主按钮，以及严控配额的 Electric Juice 信号色 `--signal` / `--juice-signal`（浅色 `#d23d06` / `#ff5a1f`、深色 `#ff6a2e`，用于画布节点选中态、活动态控件与键盘焦点环）。
+- `DashboardThemeProvider` 是主题持久化与 DOM class 的唯一真源，由 `next-themes` 处理初始注入与同步并桥接到 `@tokenroll/juice` 的 `JuiceProvider`（同步 `data-theme`）；当前默认 dark 且明确禁用 system theme。业务组件只消费当前 theme，不直接维护 localStorage/class。Dashboard 全量交互组件、浮层、通知与表格统一基于 `@tokenroll/juice`（`packages/dashboard/src/components/ui/*` 全部由 `@tokenroll/juice/primitives` 驱动，通知由 `ui/toast.ts` + `ui/sonner.tsx` 基于 Juice `createToastManager` / `ToastProvider` / `ToastViewport` 呈现，无 `radix-ui` / `sonner` / `cmdk` 依赖与裸原生交互控件），并由 `pnpm check:juice` 与 `eslint.config.mjs` 强制门禁校验。视觉语义集中在 `index.css`（引入 `@tokenroll/juice/tailwind.css`）：Porcelain（浅色）与 Neutral Obsidian（深色）中性实底阶梯、同心圆角硬件面板（`.tb-slab` / `.tb-well` / `.tb-pop`）、单色高对比主按钮，以及严控配额的 Electric Juice 信号色 `--signal` / `--juice-signal`（浅色 `#d23d06` / `#ff5a1f`、深色 `#ff6a2e`，用于画布节点选中态、活动态控件与键盘焦点环）。
 
 表单编译与图布局逻辑优先抽成无 React 依赖的函数(`forms/*.ts`、`canvas/treeGraph.ts`),用 Node Vitest 断言最终 payload、布局结果、互斥项、必填项和 fail-closed 分支;DOM 测试再覆盖交互顺序、焦点和敏感值展示。依赖懒加载 `SchemaFormRenderer` 的业务交互套件在模块收集期预热真实 renderer,让断言只衡量 RJSF/AJV 与业务交互,不把并行 CI 下的 Vite 冷转换时延当作产品契约;不得为此放大全局异步超时、mock renderer 或删除生产 `lazy`/`Suspense`,实际拆包仍由 production build 与 UI integration 验证。
 

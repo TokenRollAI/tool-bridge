@@ -1,6 +1,5 @@
 import { Check, FileCheck2, Loader2, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import type { PluginManifest, PluginRegistration } from '@/lib/types'
 import {
   Dialog,
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import { useInvalidate, useInvoke } from '@/lib/queries'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {

@@ -61,7 +61,7 @@ vi.mock('@/lib/store-queries', () => ({
   useStoreUpload: () => ({ isPending: false, mutateAsync: uploadMutate }),
 }))
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/components/ui/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const { StorePage } = await import('@/pages/system/StorePage')
 

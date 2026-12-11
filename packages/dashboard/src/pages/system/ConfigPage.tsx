@@ -2,6 +2,14 @@ import { type ConfigStatus, parseRuntimeConfig } from '@tool-bridge/sdk/client'
 import { Spinner } from '@tokenroll/juice/primitives'
 import { Play, RefreshCw, Save } from 'lucide-react'
 import { useState } from 'react'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { useConfigSchema, useManagedConfig } from '@/lib/management'
 import { SchemaFields } from '@/components/SchemaFields'
 import { PageHeader } from '@/components/PageHeader'
@@ -61,24 +69,24 @@ function ConfigEditor({ status, schema, refresh }: { refresh: () => Promise<unkn
       {changed.length > 0 && (
         <section className="tb-slab rounded-[16px] p-5 text-sm">
           <h2 className="font-semibold tracking-tight">等待生效的字段</h2>
-          <table className="mt-3 w-full table-fixed text-left text-sm">
-            <thead className="text-xs text-muted-foreground">
-              <tr>
-                <th className="py-2 font-medium">字段</th>
-                <th className="font-medium">期望值</th>
-                <th className="font-medium">生效值</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="mt-3 w-full table-fixed text-left text-sm">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="px-0">字段</TableHead>
+                <TableHead className="px-2">期望值</TableHead>
+                <TableHead className="px-0">生效值</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {changed.map(field => (
-                <tr className="border-t border-border/70" key={field.key}>
-                  <th className="py-2.5 pr-2 font-normal">{field.label}</th>
-                  <td className="break-all pr-2 font-mono text-xs">{JSON.stringify(status.desired[field.key as keyof typeof status.desired])}</td>
-                  <td className="break-all font-mono text-xs text-muted-foreground">{JSON.stringify(status.effective[field.key as keyof typeof status.effective])}</td>
-                </tr>
+                <TableRow key={field.key}>
+                  <TableCell className="px-0 py-2.5 pr-2 whitespace-normal font-normal">{field.label}</TableCell>
+                  <TableCell className="break-all px-2 py-2.5 whitespace-normal font-mono text-xs">{JSON.stringify(status.desired[field.key as keyof typeof status.desired])}</TableCell>
+                  <TableCell className="break-all px-0 py-2.5 whitespace-normal font-mono text-xs text-muted-foreground">{JSON.stringify(status.effective[field.key as keyof typeof status.effective])}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </section>
       )}
       <section className="tb-slab rounded-[16px] p-5 sm:p-6">

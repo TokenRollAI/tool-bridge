@@ -1,11 +1,12 @@
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { useCallback, useState } from 'react'
 import { GitBranch } from 'lucide-react'
-import { toast } from 'sonner'
 import { MountDialog } from '@/pages/system/forms/MountDialog'
 import { decodeTreePath, encodeTreePath } from '@/lib/path'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { useInvalidate, useInvoke } from '@/lib/queries'
+import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import { type CanvasActionTarget, TreeCanvas } from './TreeCanvas'
 import { NodeInspector } from './NodeInspector'
@@ -29,32 +30,34 @@ function CanvasBreadcrumb({
       className="flex min-w-0 items-center gap-1 overflow-x-auto font-mono text-[11px]"
     >
       <GitBranch className="size-3.5 shrink-0 text-signal" />
-      <button
+      <Button
         className={cn(
-          'shrink-0 rounded-[6px] px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'h-auto shrink-0 rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] hover:bg-accent hover:text-foreground',
           selectedPath === '' ? 'bg-signal-soft font-medium text-signal' : 'text-muted-foreground',
         )}
         onClick={() => onNavigate('')}
-        type="button"
+        size="xs"
+        variant="ghost"
       >
         /
-      </button>
+      </Button>
       {parts.map((part, index) => {
         const path = parts.slice(0, index + 1).join('/')
         const active = path === selectedPath
         return (
           <span className="flex shrink-0 items-center gap-1" key={path}>
             <span aria-hidden className="text-muted-foreground/55">/</span>
-            <button
+            <Button
               className={cn(
-                'rounded-[6px] px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                'h-auto rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] hover:bg-accent hover:text-foreground',
                 active ? 'bg-signal-soft font-medium text-signal' : 'text-muted-foreground',
               )}
               onClick={() => onNavigate(path)}
-              type="button"
+              size="xs"
+              variant="ghost"
             >
               {part}
-            </button>
+            </Button>
           </span>
         )
       })}

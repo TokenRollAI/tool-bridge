@@ -1,20 +1,114 @@
 'use client'
 
 import type * as React from 'react'
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
-import { Select as SelectPrimitive } from 'radix-ui'
+import {
+  Select as JuiceSelect,
+  type SelectRootProps,
+  useControllableState,
+} from '@tokenroll/juice/primitives'
+import {
+  Children,
+  createContext,
+  isValidElement,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from 'react'
 import { cn } from '@/lib/utils'
 
-function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+interface SelectLabelContextValue {
+  labels: Map<string, ReactNode>
+  value: string | undefined
 }
 
-function SelectGroup({ ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {
-  return <SelectPrimitive.Group data-slot="select-group" {...props} />
+const SelectLabelContext = createContext<SelectLabelContextValue | null>(null)
+
+function SelectItem({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof JuiceSelect.Item>) {
+  return (
+    <JuiceSelect.Item
+      className={cn(
+        'relative flex w-full cursor-default items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-sm outline-hidden select-none transition-colors hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4 [&_.j-select-check]:text-signal',
+        className,
+      )}
+      data-slot="select-item"
+      {...props}
+    >
+      {children}
+    </JuiceSelect.Item>
+  )
 }
 
-function SelectValue({ ...props }: React.ComponentProps<typeof SelectPrimitive.Value>) {
-  return <SelectPrimitive.Value data-slot="select-value" {...props} />
+function collectSelectLabels(node: ReactNode, map: Map<string, ReactNode>): void {
+  Children.forEach(node, (child) => {
+    if (!isValidElement<{ children?: ReactNode, textValue?: string, value?: string }>(child)) return
+    if (child.type === SelectItem && typeof child.props.value === 'string') {
+      map.set(child.props.value, child.props.textValue ?? child.props.children)
+      return
+    }
+    if (child.props.children !== undefined) {
+      collectSelectLabels(child.props.children, map)
+    }
+  })
+}
+
+function Select({
+  children,
+  defaultValue,
+  onValueChange,
+  value,
+  ...props
+}: SelectRootProps) {
+  const [currentValue, setCurrentValue] = useControllableState<string | undefined>({
+    defaultValue,
+    onChange: (next) => {
+      if (next !== undefined) onValueChange?.(next)
+    },
+    value,
+  })
+
+  const labels = useMemo(() => {
+    const map = new Map<string, ReactNode>()
+    collectSelectLabels(children, map)
+    return map
+  }, [children])
+
+  const labelCtx = useMemo<SelectLabelContextValue>(
+    () => ({ labels, value: currentValue }),
+    [currentValue, labels],
+  )
+
+  return (
+    <SelectLabelContext.Provider value={labelCtx}>
+      <JuiceSelect.Root
+        onValueChange={setCurrentValue}
+        value={currentValue}
+        {...props}
+      >
+        {children}
+      </JuiceSelect.Root>
+    </SelectLabelContext.Provider>
+  )
+}
+
+function SelectGroup({ ...props }: React.ComponentProps<typeof JuiceSelect.Group>) {
+  return <JuiceSelect.Group data-slot="select-group" {...props} />
+}
+
+function SelectValue({
+  children,
+  ...props
+}: React.ComponentProps<typeof JuiceSelect.Value>) {
+  const ctx = useContext(SelectLabelContext)
+  const preloaded = ctx?.value !== undefined ? ctx.labels.get(ctx.value) : undefined
+  return (
+    <JuiceSelect.Value data-slot="select-value" {...props}>
+      {children ?? preloaded}
+    </JuiceSelect.Value>
+  )
 }
 
 function SelectTrigger({
@@ -22,97 +116,58 @@ function SelectTrigger({
   size = 'default',
   children,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
-  size?: 'sm' | 'default'
+}: React.ComponentProps<typeof JuiceSelect.Trigger> & {
+  size?: 'default' | 'sm'
 }) {
   return (
-    <SelectPrimitive.Trigger
+    <JuiceSelect.Trigger
       className={cn(
-        'flex w-fit touch-manipulation items-center justify-between gap-2 rounded-[10px] border border-border/80 bg-[var(--juice-w4)] px-3 py-2 text-sm whitespace-nowrap text-foreground shadow-[var(--juice-well-inset)] transition-[background-color,border-color,box-shadow] outline-none hover:border-edge-strong focus-visible:border-ring focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 dark:aria-invalid:ring-destructive/30 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4 [&_svg:not([class*=text-])]:text-muted-foreground',
+        'flex w-fit touch-manipulation items-center justify-between gap-2 rounded-[10px] border border-border/80 bg-[var(--juice-w4)] px-3 py-2 text-sm whitespace-nowrap text-foreground shadow-[var(--juice-well-inset)] transition-[background-color,border-color,box-shadow] outline-none hover:border-edge-strong focus-visible:border-ring focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 data-[size=default]:h-9 data-[size=sm]:h-8 dark:aria-invalid:ring-destructive/30 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4',
         className,
       )}
-      data-size={size}
       data-slot="select-trigger"
+      size={size}
       {...props}
     >
       {children}
-      <SelectPrimitive.Icon asChild>
-        <ChevronDownIcon className="size-4 opacity-60" />
-      </SelectPrimitive.Icon>
-    </SelectPrimitive.Trigger>
-  )
-}
-
-function SelectScrollUpButton({
-  className,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>) {
-  return (
-    <SelectPrimitive.ScrollUpButton
-      className={cn('flex cursor-default items-center justify-center py-1', className)}
-      data-slot="select-scroll-up-button"
-      {...props}
-    >
-      <ChevronUpIcon className="size-4" />
-    </SelectPrimitive.ScrollUpButton>
-  )
-}
-
-function SelectScrollDownButton({
-  className,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.ScrollDownButton>) {
-  return (
-    <SelectPrimitive.ScrollDownButton
-      className={cn('flex cursor-default items-center justify-center py-1', className)}
-      data-slot="select-scroll-down-button"
-      {...props}
-    >
-      <ChevronDownIcon className="size-4" />
-    </SelectPrimitive.ScrollDownButton>
+    </JuiceSelect.Trigger>
   )
 }
 
 function SelectContent({
-  className,
+  align = 'start',
   children,
-  position = 'item-aligned',
-  align = 'center',
+  className,
+  position: _position,
+  side = 'bottom',
+  sideOffset = 6,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Content>) {
+}: React.ComponentProps<typeof JuiceSelect.Content> & {
+  position?: 'item-aligned' | 'popper'
+}) {
+  void _position
   return (
-    <SelectPrimitive.Portal>
-      <SelectPrimitive.Content
+    <JuiceSelect.Portal>
+      <JuiceSelect.Content
         align={align}
         className={cn(
-          'tb-pop relative z-50 max-h-(--radix-select-content-available-height) min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-[16px] border border-border/60 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
-          position === 'popper'
-          && 'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
+          'tb-pop min-w-[8rem] overflow-x-hidden overflow-y-auto rounded-[16px] border border-border/60 p-1.5',
           className,
         )}
         data-slot="select-content"
-        position={position}
+        side={side}
+        sideOffset={sideOffset}
         {...props}
       >
-        <SelectScrollUpButton />
-        <SelectPrimitive.Viewport
-          className={cn(
-            'p-1.5',
-            position === 'popper'
-            && 'h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1',
-          )}
-        >
-          {children}
-        </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
-      </SelectPrimitive.Content>
-    </SelectPrimitive.Portal>
+        {children}
+      </JuiceSelect.Content>
+    </JuiceSelect.Portal>
   )
 }
 
-function SelectLabel({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Label>) {
+function SelectLabel({ className, ...props }: React.ComponentProps<typeof JuiceSelect.Label>) {
   return (
-    <SelectPrimitive.Label
+    <JuiceSelect.Label
       className={cn('px-2.5 py-1.5 text-xs font-medium text-muted-foreground', className)}
       data-slot="select-label"
       {...props}
@@ -120,39 +175,12 @@ function SelectLabel({ className, ...props }: React.ComponentProps<typeof Select
   )
 }
 
-function SelectItem({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
-  return (
-    <SelectPrimitive.Item
-      className={cn(
-        'relative flex w-full cursor-default items-center gap-2 rounded-[10px] py-1.5 pr-8 pl-2.5 text-sm outline-hidden select-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4 [&_svg:not([class*=text-])]:text-muted-foreground *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2',
-        className,
-      )}
-      data-slot="select-item"
-      {...props}
-    >
-      <span
-        className="absolute right-2.5 flex size-3.5 items-center justify-center"
-        data-slot="select-item-indicator"
-      >
-        <SelectPrimitive.ItemIndicator>
-          <CheckIcon className="size-3.5 text-signal" />
-        </SelectPrimitive.ItemIndicator>
-      </span>
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    </SelectPrimitive.Item>
-  )
-}
-
 function SelectSeparator({
   className,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Separator>) {
+}: React.ComponentProps<typeof JuiceSelect.Separator>) {
   return (
-    <SelectPrimitive.Separator
+    <JuiceSelect.Separator
       className={cn('pointer-events-none -mx-1 my-1 h-px bg-border', className)}
       data-slot="select-separator"
       {...props}
@@ -166,8 +194,6 @@ export {
   SelectGroup,
   SelectItem,
   SelectLabel,
-  SelectScrollDownButton,
-  SelectScrollUpButton,
   SelectSeparator,
   SelectTrigger,
   SelectValue,

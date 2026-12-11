@@ -124,17 +124,17 @@ function Navigation({ collapsed }: { collapsed: boolean }) {
           ? <RailLink collapsed item={SETTINGS_LINKS[0]!} />
           : (
               <>
-                <button
+                <Button
                   aria-controls="workspace-settings"
                   aria-expanded={settingsOpen}
-                  className="flex min-h-11 touch-manipulation items-center gap-2.5 rounded-[10px] px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-[var(--juice-w6)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:min-h-[34px]"
+                  className="min-h-11 w-full justify-start rounded-[10px] px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-[var(--juice-w6)] hover:text-foreground lg:min-h-[34px] [&_.j-btn-content]:w-full [&_.j-btn-content]:gap-2.5"
                   onClick={() => setSettingsOpen(value => !value)}
-                  type="button"
+                  variant="ghost"
                 >
                   <Settings className="size-4 shrink-0" strokeWidth={1.75} />
                   <span>实例管理</span>
                   <ChevronDown className={cn('ml-auto size-3.5 transition-transform duration-150', settingsOpen && 'rotate-180')} />
-                </button>
+                </Button>
                 <div className="mt-0.5 flex flex-col gap-0.5" hidden={!settingsOpen} id="workspace-settings">
                   {SETTINGS_LINKS.map(item => <RailLink collapsed={false} item={item} key={item.to} />)}
                 </div>
@@ -190,14 +190,14 @@ export function WorkspaceShell() {
           {!railCollapsed && <span className="truncate text-sm font-semibold tracking-tight text-foreground">Tool Bridge</span>}
         </NavLink>
         <div className="min-h-0 flex-1 overflow-y-auto"><Navigation collapsed={railCollapsed} /></div>
-        <button
+        <Button
           aria-label={railCollapsed ? '展开侧栏' : '收起侧栏'}
           className={cn(
-            'flex h-11 shrink-0 touch-manipulation items-center gap-2.5 border-t border-border/70 px-4 text-xs font-medium text-muted-foreground transition-colors hover:bg-[var(--juice-w4)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-            railCollapsed && 'justify-center px-0',
+            'h-11 w-full shrink-0 rounded-none border-t border-border/70 px-4 text-xs font-medium text-muted-foreground hover:bg-[var(--juice-w4)] hover:text-foreground',
+            railCollapsed ? 'justify-center px-0' : 'justify-start [&_.j-btn-content]:gap-2.5',
           )}
           onClick={() => setRailCollapsed(value => !value)}
-          type="button"
+          variant="ghost"
         >
           {railCollapsed
             ? <PanelLeftOpen className="size-4" />
@@ -207,22 +207,22 @@ export function WorkspaceShell() {
                   <span>收起侧栏</span>
                 </>
               )}
-        </button>
+        </Button>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex min-h-[52px] shrink-0 items-center gap-2 border-b border-border/80 bg-background/90 px-3 backdrop-blur-sm sm:gap-2.5 sm:px-6">
           <Button aria-label="打开导航" className="lg:hidden" onClick={() => setMobileRailOpen(true)} ref={navigationTrigger} size="icon-sm" variant="ghost"><Menu /></Button>
-          <button
+          <Button
             aria-label="搜索工具、设备或操作"
-            className="mr-auto flex h-9 min-w-0 flex-1 touch-manipulation items-center gap-2.5 rounded-[10px] border border-border/75 bg-[var(--juice-w4)] px-3 text-sm text-muted-foreground shadow-[var(--juice-well-inset)] transition-[background-color,border-color,color] hover:border-edge-strong hover:bg-[var(--juice-w6)] hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none sm:max-w-[360px]"
+            className="mr-auto h-9 min-w-0 flex-1 justify-start rounded-[10px] border border-border/75 bg-[var(--juice-w4)] px-3 text-sm font-normal text-muted-foreground shadow-[var(--juice-well-inset)] hover:border-edge-strong hover:bg-[var(--juice-w6)] hover:text-foreground sm:max-w-[360px] [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-2.5"
             onClick={() => setPaletteOpen(true)}
             ref={paletteTrigger}
-            type="button"
+            variant="ghost"
           >
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate text-left text-[13px]">搜索工具、设备或操作…</span>
             <Kbd className="ml-auto hidden md:inline-flex">{isMac ? '⌘ K' : 'Ctrl K'}</Kbd>
-          </button>
+          </Button>
           <AddToolWizard
             key={`${active?.id}:${revision}:add`}
             onOpenChange={setAddOpen}
@@ -241,11 +241,12 @@ export function WorkspaceShell() {
       </div>
       <Dialog onOpenChange={setMobileRailOpen} open={mobileRailOpen}>
         <DialogContent
-          className="inset-y-0 left-0 flex h-auto max-h-none w-64 max-w-[85vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-l-0 bg-panel p-0 sm:max-w-64"
+          className="inset-y-0 left-0 flex h-auto max-h-none w-64 max-w-[85vw] flex-col gap-0 rounded-none border-y-0 border-l-0 bg-panel p-0 sm:max-w-64"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             navigationTrigger.current?.focus()
           }}
+          side="left"
         >
           <DialogHeader className="shrink-0 border-b border-border/80 px-4 py-3.5 text-left">
             <DialogTitle className="flex items-center gap-2.5 text-sm">

@@ -1,4 +1,5 @@
 import { createSetupClient, type MaintenanceStatus } from '@tool-bridge/sdk/client'
+import { Checkbox } from '@tokenroll/juice/primitives'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ConfirmAction } from '@/components/ConfirmAction'
@@ -111,10 +112,12 @@ export function MaintenancePage() {
       <section className="tb-slab space-y-4 rounded-[16px] p-5">
         <h2 className="text-base font-semibold tracking-tight">Redis 连接</h2>
         <p className="text-sm text-muted-foreground">用于设备跨副本路由。停用前先确保服务只有一个副本。</p>
-        <label className="flex items-center gap-2.5 text-sm">
-          <input checked={disableRedis} className="size-4 accent-[var(--juice-control-active)]" disabled={blocked} onChange={event => setDisableRedis(event.target.checked)} type="checkbox" />
-          停用 Redis
-        </label>
+        <Checkbox
+          checked={disableRedis}
+          disabled={blocked}
+          label="停用 Redis"
+          onChange={setDisableRedis}
+        />
         {!disableRedis && (
           <div className="grid gap-1.5">
             <Label htmlFor="maintenance-redis">Redis 连接地址</Label>

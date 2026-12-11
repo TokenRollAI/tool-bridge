@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
-import { toast } from 'sonner'
 import { useInvoke, useOAuthAuthorize, useSecretList } from '@/lib/queries'
+import { toast } from '@/components/ui/toast'
 
 /**
  * 挂载编排核心 —— `system/secret/set → system/registry/write`,失败时回滚本轮新建的

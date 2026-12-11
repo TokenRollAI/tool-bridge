@@ -10,7 +10,6 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import {
   Dialog,
   DialogContent,
@@ -37,6 +36,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import {
@@ -530,7 +530,7 @@ export function SkPage() {
                                   <DialogTrigger asChild>
                                     <Button aria-label={`查看 ${sk.owner} 的密钥详情`} size="sm" variant="ghost">详情</Button>
                                   </DialogTrigger>
-                                  <DialogContent className="inset-y-0 right-0 left-auto flex h-svh max-h-svh w-full max-w-full translate-x-0 translate-y-0 flex-col overflow-y-auto rounded-none border-y-0 bg-panel sm:max-w-[420px]">
+                                  <DialogContent className="inset-y-0 right-0 left-auto flex h-svh max-h-svh w-full max-w-full flex-col overflow-y-auto rounded-none border-y-0 bg-panel sm:max-w-[420px]" side="right">
                                     <DialogHeader>
                                       <DialogTitle className="font-mono">{sk.owner}</DialogTitle>
                                       <DialogDescription>{sk.description || '访问密钥详情'}</DialogDescription>

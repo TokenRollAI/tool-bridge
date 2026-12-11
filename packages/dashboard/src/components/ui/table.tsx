@@ -1,10 +1,11 @@
 import type * as React from 'react'
+import { Table as JuiceTable } from '@tokenroll/juice/primitives'
 import { cn } from '@/lib/utils'
 
-function Table({ className, ...props }: React.ComponentProps<'table'>) {
+function Table({ className, ...props }: React.ComponentProps<typeof JuiceTable.Root>) {
   return (
     <div className="relative w-full overflow-x-auto" data-slot="table-container">
-      <table
+      <JuiceTable.Root
         className={cn('w-full caption-bottom text-sm tabular-nums', className)}
         data-slot="table"
         {...props}
@@ -13,9 +14,9 @@ function Table({ className, ...props }: React.ComponentProps<'table'>) {
   )
 }
 
-function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
+function TableHeader({ className, ...props }: React.ComponentProps<typeof JuiceTable.Header>) {
   return (
-    <thead
+    <JuiceTable.Header
       className={cn(
         'sticky top-0 z-10 bg-card/95 backdrop-blur-sm [&_tr]:border-b [&_tr]:border-border/80',
         className,
@@ -26,9 +27,9 @@ function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
   )
 }
 
-function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
+function TableBody({ className, ...props }: React.ComponentProps<typeof JuiceTable.Body>) {
   return (
-    <tbody
+    <JuiceTable.Body
       className={cn('[&_tr:last-child]:border-0', className)}
       data-slot="table-body"
       {...props}
@@ -36,9 +37,9 @@ function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
   )
 }
 
-function TableFooter({ className, ...props }: React.ComponentProps<'tfoot'>) {
+function TableFooter({ className, ...props }: React.ComponentProps<typeof JuiceTable.Footer>) {
   return (
-    <tfoot
+    <JuiceTable.Footer
       className={cn('border-t bg-[var(--juice-w4)] font-medium [&>tr]:last:border-b-0', className)}
       data-slot="table-footer"
       {...props}
@@ -46,9 +47,9 @@ function TableFooter({ className, ...props }: React.ComponentProps<'tfoot'>) {
   )
 }
 
-function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
+function TableRow({ className, ...props }: React.ComponentProps<typeof JuiceTable.Row>) {
   return (
-    <tr
+    <JuiceTable.Row
       className={cn(
         'border-b border-border/60 transition-colors hover:bg-[var(--juice-w4)] focus-within:bg-[var(--juice-w4)] has-aria-expanded:bg-[var(--juice-w6)] data-[state=selected]:bg-[var(--juice-w6)]',
         className,
@@ -59,9 +60,9 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
   )
 }
 
-function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
+function TableHead({ className, ...props }: React.ComponentProps<typeof JuiceTable.Head>) {
   return (
-    <th
+    <JuiceTable.Head
       className={cn(
         'h-10 px-4 text-left align-middle font-mono text-[10.5px] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
         className,
@@ -72,9 +73,9 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   )
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
+function TableCell({ className, ...props }: React.ComponentProps<typeof JuiceTable.Cell>) {
   return (
-    <td
+    <JuiceTable.Cell
       className={cn(
         'px-4 py-3 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
         className,
@@ -85,9 +86,9 @@ function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
   )
 }
 
-function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) {
+function TableCaption({ className, ...props }: React.ComponentProps<typeof JuiceTable.Caption>) {
   return (
-    <caption
+    <JuiceTable.Caption
       className={cn('mt-4 text-sm text-muted-foreground', className)}
       data-slot="table-caption"
       {...props}
