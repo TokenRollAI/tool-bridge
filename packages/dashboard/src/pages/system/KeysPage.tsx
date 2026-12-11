@@ -1,9 +1,10 @@
 import type { KeyBackup, KeyStatus, KeyTarget } from '@tool-bridge/sdk/client'
-import { Checkbox } from '@tokenroll/juice/primitives'
+import { Alert, Checkbox } from '@tokenroll/juice/primitives'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { PageHeader } from '@/components/PageHeader'
+import { Card, Surface } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { useConn } from '@/lib/session-context'
 import { Badge } from '@/components/ui/badge'
@@ -52,7 +53,7 @@ export function KeysPage() {
     if (!ring || !status.data) return null
     const revision = status.data.revision
     return (
-      <section className="tb-slab space-y-4 rounded-[16px] p-5">
+      <Card as="section" className="space-y-4 rounded-[16px] p-5" variant="slab">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold tracking-tight">{title}</h2>
           <ConfirmAction actionLabel="开始轮换" description={<p>{target === 'encryption' ? '创建新根密钥并启动有界重加密任务。旧根在没有引用前继续保留。' : revoke ? '所有现有上传与分享令牌将立即失效。' : '旧签名根至少保留七天，现有令牌在原有效期内继续可用。'}</p>} onConfirm={() => run('rotate', { expectedRevision: revision, target, ...(target === 'signing' && revoke ? { revokeExisting: true } : {}) })} title={`轮换${title}？`} trigger={<Button disabled={busy} size="sm">轮换</Button>} />
@@ -67,7 +68,7 @@ export function KeysPage() {
         )}
         <div className="space-y-2.5">
           {ring.keys.map(key => (
-            <div className="tb-well flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm" key={key.keyId}>
+            <Surface className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] p-3.5 text-sm" key={key.keyId} variant="recessed">
               <div>
                 <div className="flex items-center gap-2">
                   <p className="font-mono font-medium">
@@ -82,24 +83,24 @@ export function KeysPage() {
                 </p>
               </div>
               {!key.active && <ConfirmAction actionLabel="退役密钥" description={<p>密钥退役后无法从此实例导出，请先保存备份。服务端仍会验证引用数和保留期限。</p>} onConfirm={() => run('retire', { expectedRevision: revision, keyId: key.keyId, target })} title={`退役 ${key.keyId}？`} trigger={<Button disabled={busy || key.references > 0 || Boolean(key.retireAfter && Date.parse(key.retireAfter) > Date.now())} size="sm" variant="outline">退役</Button>} />}
-            </div>
+            </Surface>
           ))}
         </div>
-      </section>
+      </Card>
     )
   }
   return (
     <div className="workspace-page max-w-5xl space-y-5">
       <PageHeader actions={<Button disabled={busy || !status.data} loading={busy} onClick={() => void backup()}>下载密钥备份</Button>} description="查看加密与签名根的引用和保留期限，分步执行轮换，下载用于恢复的密钥备份。" title="实例密钥" />
       <p className="text-sm text-muted-foreground">备份包含敏感根密钥，请保存在离线加密位置。页面不显示根密钥内容。</p>
-      {(error || status.isError) && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">{error || '无法读取密钥状态，需要管理员权限。'}</p>}
+      {(error || status.isError) && <Alert role="alert" tone="danger">{error || '无法读取密钥状态，需要管理员权限。'}</Alert>}
       {keySection('encryption', '加密根')}
       {keySection('signing', '签名根')}
       {(status.data?.jobs.length ?? 0) > 0 && (
-        <section className="tb-slab space-y-3 rounded-[16px] p-5">
+        <Card as="section" className="space-y-3 rounded-[16px] p-5" variant="slab">
           <h2 className="text-base font-semibold tracking-tight">轮换任务</h2>
           {status.data?.jobs.map(job => (
-            <div className="tb-well flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm" key={job.id}>
+            <Surface className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] p-3.5 text-sm" key={job.id} variant="recessed">
               <div>
                 <p className="font-mono font-medium">{job.id}</p>
                 <p className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
@@ -112,9 +113,9 @@ export function KeysPage() {
                 </p>
               </div>
               {job.status !== 'completed' && <Button disabled={busy} onClick={() => void run('resume', { jobId: job.id })} size="sm">继续处理下一批</Button>}
-            </div>
+            </Surface>
           ))}
-        </section>
+        </Card>
       )}
     </div>
   )

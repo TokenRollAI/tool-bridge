@@ -2,17 +2,18 @@ import { ArrowRight, Blocks, ChevronRight, Plus } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet'
 import { MountDialog } from '@/pages/system/forms/MountDialog'
 import { useIntegrationCatalog } from '@/lib/queries'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { type MountCompletion, MountCompletionActions, MountCompletionSummary } from './MountCompletion'
 import { ADD_SOURCES, type AddSource, availablePresets } from './addToolSources'
 import { CatalogConfigStep } from './CatalogConfigStep'
@@ -48,7 +49,6 @@ function WizardBody({
       onClose()
       navigate('/manage/plugins')
     }
-    // 其余自定义 kind 由卡片内嵌的 MountDialog trigger 直接打开(见下方渲染)。
   }
 
   const openPreset = (provider: string) => {
@@ -90,20 +90,21 @@ function WizardBody({
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {presets.map(preset => (
-              <Button
-                className="tb-slab group h-auto w-full justify-start rounded-[14px] px-3.5 py-3 text-left font-normal hover:bg-[var(--juice-w4)] [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-3"
-                key={preset.provider}
-                onClick={() => openPreset(preset.provider)}
-                variant="ghost"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-foreground">{preset.label}</span>
-                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                    {preset.blurb}
+              <Card className="overflow-hidden rounded-[14px]" interactive key={preset.provider} variant="slab">
+                <Button
+                  className="group h-auto w-full justify-start rounded-[14px] px-3.5 py-3 text-left font-normal hover:bg-[var(--juice-w4)] [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-3"
+                  onClick={() => openPreset(preset.provider)}
+                  variant="ghost"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-foreground">{preset.label}</span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {preset.blurb}
+                    </span>
                   </span>
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-              </Button>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                </Button>
+              </Card>
             ))}
           </div>
         </section>
@@ -115,7 +116,7 @@ function WizardBody({
           {ADD_SOURCES.map((source) => {
             const Icon = source.icon
             const card = (
-              <span className="tb-slab group flex w-full touch-manipulation items-center gap-3.5 rounded-[14px] px-4 py-3 text-left transition-colors hover:bg-[var(--juice-w4)]">
+              <Card className="group flex w-full touch-manipulation items-center gap-3.5 rounded-[14px] px-4 py-3 text-left transition-colors hover:bg-[var(--juice-w4)]" interactive variant="slab">
                 <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[var(--juice-w6)] text-muted-foreground transition-colors group-hover:text-foreground">
                   <Icon className="size-4" />
                 </span>
@@ -131,9 +132,8 @@ function WizardBody({
                   </span>
                 </span>
                 <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-              </span>
+              </Card>
             )
-            // 自定义 kind 直接用 MountDialog 的 trigger(预选 kind);catalog/plugin 走 pickSource。
             if (source.mountKind) {
               return (
                 <MountDialog
@@ -159,12 +159,7 @@ function WizardBody({
 }
 
 /**
- * 统一「添加工具」向导 —— 把原本散在集成目录 / 节点注册 / Plugin 三页的入口收敛成一处:
- * 选来源 → 配置 → 挂载并预检(可见分步 + 失败诊断 + 可见回滚)。
- *
- * - 内置集成(catalog):向导内一站式完成,复用 buildIntegrationCalls + 可见步骤 runner。
- * - 自定义 kind(mcp/http/context/skillhub/remote):交给既有 MountDialog(逻辑已测)。
- * - 自定义 plugin:引导到 Plugin 注册页(契约校验后再回来挂)。
+ * 统一「添加工具」向导 —— 使用 Juice Sheet 侧滑抽屉承载来源选择、配置与分步挂载预检。
  */
 export function AddToolWizard({
   trigger,
@@ -192,31 +187,27 @@ export function AddToolWizard({
   const close = () => changeOpen(false)
 
   return (
-    <Dialog onOpenChange={changeOpen} open={open}>
+    <Sheet onOpenChange={changeOpen} open={open} side="right">
       {trigger !== null && (
-        <DialogTrigger asChild>
+        <SheetTrigger asChild>
           {trigger ?? (
             <Button size="sm">
               <Plus />
               添加工具
             </Button>
           )}
-        </DialogTrigger>
+        </SheetTrigger>
       )}
-      <DialogContent
-        className="top-0 right-0 bottom-0 left-auto flex h-auto max-h-none w-full max-w-full flex-col gap-0 rounded-none border-y-0 border-r-0 bg-panel p-0 sm:max-w-2xl"
-        showCloseButton
-        side="right"
-      >
-        <DialogHeader className="shrink-0 border-b border-border/80 bg-card px-5 py-4 sm:px-6">
-          <DialogTitle className="text-lg">添加工具</DialogTitle>
-          <DialogDescription>
+      <SheetContent className="w-full max-w-full bg-panel sm:max-w-2xl" side="right">
+        <SheetHeader className="bg-card">
+          <SheetTitle>添加工具</SheetTitle>
+          <SheetDescription>
             选择工具来源，完成连接配置，然后查看可以使用的工具。
-          </DialogDescription>
-        </DialogHeader>
+          </SheetDescription>
+        </SheetHeader>
 
         <WizardBody defaultPath={defaultPath} key={sessionId} onClose={close} />
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   )
 }

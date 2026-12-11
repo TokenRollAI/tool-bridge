@@ -1,7 +1,7 @@
+import { Alert, InputGroup, InputGroupAddon, InputGroupInput, Spinner } from '@tokenroll/juice/primitives'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { ArrowUpRight, Search, SearchX, X } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
-import { Spinner } from '@tokenroll/juice/primitives'
 import type { ToolSearchPage } from '@/lib/types'
 import type { ApiError } from '@/lib/api'
 import {
@@ -19,8 +19,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { toolHref } from '@/lib/toolNavigation'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
 import { useToolSearch } from '@/lib/queries'
+import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 
 function errorTitle(error: Error): string {
@@ -51,19 +51,21 @@ function sourceName(path: string): string {
 
 function PartialSourceSummary({ sources }: { sources: SearchSource[] }) {
   return (
-    <div
-      aria-live="polite"
-      className="border-b border-warn/25 bg-warn-soft/75 px-4 py-3 text-xs text-warn"
-      role="status"
-    >
-      <p className="font-medium">{sources.some(source => source.status === 'index_capacity') ? '搜索索引已达容量上限，部分工具可能尚未收录。' : '部分联邦来源未完成，结果可能不完整。'}</p>
-      {sources.length > 0 && (
-        <p className="mt-1 font-mono">
-          {sources.map(source => (
-            `${sourceName(source.path)}（${SOURCE_STATUS_LABEL[source.status]}）`
-          )).join('、')}
+    <div className="border-b border-border/70 p-3">
+      <Alert aria-live="polite" role="status" tone="warn">
+        <p className="text-xs font-medium">
+          {sources.some(source => source.status === 'index_capacity')
+            ? '搜索索引已达容量上限，部分工具可能尚未收录。'
+            : '部分联邦来源未完成，结果可能不完整。'}
         </p>
-      )}
+        {sources.length > 0 && (
+          <p className="mt-1 font-mono text-xs">
+            {sources.map(source => (
+              `${sourceName(source.path)}（${SOURCE_STATUS_LABEL[source.status]}）`
+            )).join('、')}
+          </p>
+        )}
+      </Alert>
     </div>
   )
 }
@@ -111,33 +113,32 @@ export function SearchPage() {
       <PageHeader actions={<Button asChild variant="outline"><Link to="/tools">浏览工具连接</Link></Button>} description="搜索可见命令，直接打开表单开始使用。" title="工具搜索" />
 
       <form className="mt-6 flex min-w-0 flex-col gap-2 sm:flex-row" onSubmit={submit}>
-        <div className="relative min-w-0 flex-1">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
+        <InputGroup className="min-w-0 flex-1">
+          <InputGroupAddon>
+            <Search aria-hidden="true" className="size-4 text-muted-foreground" />
+          </InputGroupAddon>
+          <InputGroupInput
             aria-label="工具搜索关键词"
             autoComplete="off"
-            className="h-10 pr-10 pl-9.5 text-sm"
             maxLength={1024}
             onChange={event => setDraft(event.target.value)}
             placeholder="工具名称、说明或反馈关键词"
             value={draft}
           />
           {draft && (
-            <Button
-              aria-label="清空搜索关键词"
-              className="absolute top-1/2 right-1.5 -translate-y-1/2"
-              onClick={() => setDraft('')}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <X />
-            </Button>
+            <InputGroupAddon className="pr-1">
+              <Button
+                aria-label="清空搜索关键词"
+                onClick={() => setDraft('')}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <X />
+              </Button>
+            </InputGroupAddon>
           )}
-        </div>
+        </InputGroup>
         <Select
           onValueChange={(value) => {
             setFederation(value === 'local' || value === 'recursive' ? value : 'auto')
@@ -159,10 +160,10 @@ export function SearchPage() {
         </Button>
       </form>
 
-      <div className="tb-slab mt-5 min-h-[24rem] overflow-hidden rounded-[16px]">
+      <Card className="mt-5 min-h-[24rem] overflow-hidden rounded-[16px]" variant="slab">
         {!query
           ? (
-              <EmptyState className="m-5" icon={Search} title="输入关键词开始搜索" />
+              <EmptyState icon={Search} title="输入关键词开始搜索" variant="inline" />
             )
           : search.isPending
             ? (
@@ -180,10 +181,10 @@ export function SearchPage() {
                         重试
                       </Button>
                     )}
-                    className="m-5"
                     icon={SearchX}
                     title={errorTitle(search.error)}
                     tone="danger"
+                    variant="inline"
                   >
                     <p>{search.error.message}</p>
                   </EmptyState>
@@ -192,7 +193,7 @@ export function SearchPage() {
                 ? (
                     <>
                       {partial && <PartialSourceSummary sources={degradedSources} />}
-                      <EmptyState className="m-5" icon={SearchX} title="没有可见的匹配工具" />
+                      <EmptyState icon={SearchX} title="没有可见的匹配工具" variant="inline" />
                     </>
                   )
                 : (
@@ -242,6 +243,7 @@ export function SearchPage() {
                               <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
                                 <Badge
                                   aria-label={`关键词覆盖 ${relevance.matchedTermCount}/${relevance.totalTermCount}`}
+                                  className="tabular-nums"
                                   title={`覆盖率 ${Math.round(relevance.coverage * 100)}%`}
                                   variant="outline"
                                 >
@@ -280,7 +282,7 @@ export function SearchPage() {
                       />
                     </>
                   )}
-      </div>
+      </Card>
 
       {search.isFetching && !search.isFetchingNextPage && !search.isPending && (
         <p

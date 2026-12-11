@@ -30,7 +30,8 @@ const BANNED_PREFIXES = [
   '@base-ui/',
 ]
 
-const BANNED_RAW_TAGS = ['button', 'input', 'textarea', 'select', 'label', 'table']
+const BANNED_RAW_TAGS = ['button', 'input', 'textarea', 'select', 'label', 'table', 'aside', 'header', 'nav']
+const LEGACY_SURFACE_CLASS_RE = /\btb-(?:slab|well)\b/g
 
 function isBannedPackage(specifier) {
   return BANNED_PACKAGES.includes(specifier) || BANNED_PREFIXES.some(prefix => specifier.startsWith(prefix))
@@ -121,6 +122,18 @@ function findRawHtmlControls(content) {
   return hits
 }
 
+function findLegacySurfaceClasses(content) {
+  const cleaned = stripComments(content)
+  const hits = []
+  let match
+  LEGACY_SURFACE_CLASS_RE.lastIndex = 0
+  while ((match = LEGACY_SURFACE_CLASS_RE.exec(cleaned)) !== null) {
+    const line = cleaned.slice(0, match.index).split('\n').length
+    hits.push({ className: match[0], line })
+  }
+  return hits
+}
+
 function resolveUiSibling(fromFile, specifier) {
   let candidateBase = null
   if (specifier.startsWith('./') || specifier.startsWith('../')) {
@@ -191,6 +204,14 @@ for (const file of srcFiles) {
         message: `Raw <${hit.tag}> is forbidden in Dashboard UI. Use @tokenroll/juice/primitives or a Juice-backed @/components/ui/* wrapper.`,
       })
     }
+    for (const hit of findLegacySurfaceClasses(content)) {
+      violations.push({
+        file: rel,
+        line: hit.line,
+        rule: 'legacy-surface-class',
+        message: `Legacy ".${hit.className}" container class is forbidden. Compose @tokenroll/juice Card or Surface instead.`,
+      })
+    }
   }
 }
 
@@ -244,7 +265,7 @@ if (process.argv.includes('--json')) {
   }, null, 2))
 } else if (violations.length === 0) {
   console.log(
-    `[check-dashboard-juice] PASS — ${juiceBackedCount}/${uiTsxFiles.length} UI primitives backed by @tokenroll/juice, 0 banned UI deps/imports, 0 raw HTML controls.`,
+    `[check-dashboard-juice] PASS — ${juiceBackedCount}/${uiTsxFiles.length} UI primitives backed by @tokenroll/juice, 0 banned UI deps/imports, 0 raw HTML controls/shells, 0 legacy .tb-slab/.tb-well containers.`,
   )
 } else {
   const byRule = new Map()

@@ -1,3 +1,4 @@
+import { Alert } from '@tokenroll/juice/primitives'
 import { Download } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -5,6 +6,7 @@ import type { ApiError, InvokeResult } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CopyButton } from '@/components/CopyButton'
 import { Button } from '@/components/ui/button'
+import { Surface } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
@@ -34,12 +36,7 @@ export function ResultView({
 }) {
   if (error) {
     return (
-      <div
-        className={cn(
-          'rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3.5',
-          className,
-        )}
-      >
+      <Alert className={className} role="alert" tone="danger">
         <p className="font-mono text-xs font-medium text-destructive">
           {error.code}
           {' · HTTP '}
@@ -47,7 +44,7 @@ export function ResultView({
           {error.retryable ? ' · retryable' : ''}
         </p>
         <p className="mt-1 text-sm text-foreground">{error.message}</p>
-      </div>
+      </Alert>
     )
   }
   if (!result) return null
@@ -95,20 +92,24 @@ export function ResultView({
       <TabsContent className="m-0 p-3 sm:p-3.5" value="rendered">
         {isJson
           ? (
-              <pre className="tb-well max-h-[32rem] max-w-full overflow-auto px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
-                {pretty ?? result.text}
-              </pre>
+              <Surface className="max-h-[32rem] max-w-full overflow-auto rounded-[10px] px-3.5 py-3" variant="recessed">
+                <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
+                  {pretty ?? result.text}
+                </pre>
+              </Surface>
             )
           : (
-              <div className="tb-well prose prose-sm dark:prose-invert max-w-none overflow-x-auto px-3.5 py-3 break-words prose-pre:max-w-full prose-pre:overflow-x-auto prose-pre:rounded-[8px] prose-pre:bg-card prose-pre:text-xs prose-code:font-mono sm:px-4">
+              <Surface className="prose prose-sm dark:prose-invert max-w-none overflow-x-auto rounded-[10px] px-3.5 py-3 break-words prose-pre:max-w-full prose-pre:overflow-x-auto prose-pre:rounded-[8px] prose-pre:bg-card prose-pre:text-xs prose-code:font-mono sm:px-4" variant="recessed">
                 <Markdown remarkPlugins={[remarkGfm]}>{result.text}</Markdown>
-              </div>
+              </Surface>
             )}
       </TabsContent>
       <TabsContent className="m-0 p-3 sm:p-3.5" value="raw">
-        <pre className="tb-well max-h-[32rem] max-w-full overflow-auto px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
-          {result.text}
-        </pre>
+        <Surface className="max-h-[32rem] max-w-full overflow-auto rounded-[10px] px-3.5 py-3" variant="recessed">
+          <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
+            {result.text}
+          </pre>
+        </Surface>
       </TabsContent>
     </Tabs>
   )

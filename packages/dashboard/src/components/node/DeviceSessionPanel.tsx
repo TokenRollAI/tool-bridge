@@ -161,10 +161,10 @@ function SessionPanel({ commands }: { commands: NonNullable<ReturnType<typeof se
 
   return (
     <section aria-label="设备进程会话" className="min-w-0 space-y-4 py-2">
-      <header>
+      <div>
         <h2 className="font-semibold">设备进程会话</h2>
         <p className="mt-1 text-sm text-muted-foreground">长命令可持续运行。关闭页面或停止观察后，进程继续运行。断线可恢复，daemon 重启后会话失效。</p>
-      </header>
+      </div>
       <div className="space-y-2">
         <Label className="text-sm font-normal" htmlFor={inputId}>命令输入（JSON）</Label>
         <Textarea id={inputId} onChange={event => setInput(event.target.value)} rows={4} value={input} />

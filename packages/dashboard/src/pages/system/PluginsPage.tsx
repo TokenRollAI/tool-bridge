@@ -45,6 +45,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { EditPluginDialog, RegisterPluginDialog } from './forms/PluginFormDialogs'
 import { PluginReleaseDialog } from './forms/PluginReleaseDialog'
 import { BuiltinCatalog } from './BuiltinCatalog'
@@ -530,7 +531,7 @@ export function PluginsPage() {
         <BuiltinCatalog />
       </section>
 
-      <section className="tb-slab mt-6 flex flex-col gap-3 rounded-[16px] p-4 sm:flex-row sm:items-center">
+      <Card as="section" className="mt-6 flex flex-col gap-3 rounded-[16px] p-4 sm:flex-row sm:items-center" variant="slab">
         <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[var(--juice-w6)] text-foreground">
           <FileCheck2 className="size-4" />
         </span>
@@ -561,9 +562,9 @@ export function PluginsPage() {
             </Badge>
           </div>
         )}
-      </section>
+      </Card>
 
-      <div className="tb-slab mt-4 min-w-0 overflow-hidden rounded-[16px]">
+      <Card className="mt-4 min-w-0 overflow-hidden rounded-[16px]" variant="slab">
         {list.isPending
           ? (
               <div className="grid gap-3 p-4">
@@ -580,17 +581,17 @@ export function PluginsPage() {
                       重新加载
                     </Button>
                   )}
-                  className="border-0"
                   icon={Plug2}
                   title="无法读取 Plugin 注册表"
                   tone="danger"
+                  variant="inline"
                 >
                   <p>{list.error.message}</p>
                 </EmptyState>
               )
             : items.length === 0
               ? (
-                  <EmptyState className="border-0" icon={Plug2} title="还没有已注册的插件">
+                  <EmptyState icon={Plug2} title="还没有已注册的插件" variant="inline">
                     <p>从发布源安装插件，或手动注册已有服务。</p>
                   </EmptyState>
                 )
@@ -773,7 +774,7 @@ export function PluginsPage() {
             unit="个 Plugin"
           />
         )}
-      </div>
+      </Card>
 
       {inspecting && (
         <PluginDetailsDialog

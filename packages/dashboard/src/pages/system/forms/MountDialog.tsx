@@ -1,16 +1,18 @@
-import { Loader2, Plus, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
+import { Alert } from '@tokenroll/juice/primitives'
+import { Loader2, Plus } from 'lucide-react'
 import type { MountCompletion } from '@/components/add-tool/MountCompletion'
 import type { RegistryNode } from '@/lib/types'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet'
 import {
   useIntegrationCatalog,
   useInvalidate,
@@ -204,32 +206,32 @@ export function MountDialog({
   }
 
   return (
-    <Dialog onOpenChange={changeOpen} open={open}>
+    <Sheet onOpenChange={changeOpen} open={open} side="right">
       {trigger !== null && (
-        <DialogTrigger asChild>
+        <SheetTrigger asChild>
           {trigger ?? (
             <Button size="sm">
               <Plus />
               挂载节点
             </Button>
           )}
-        </DialogTrigger>
+        </SheetTrigger>
       )}
-      <DialogContent
-        className="top-0 right-0 bottom-0 left-auto flex h-dvh max-h-none w-full max-w-full flex-col gap-0 rounded-none border-y-0 border-r-0 p-0 sm:max-w-3xl"
+      <SheetContent
+        className="w-full max-w-full bg-panel sm:max-w-3xl"
         showCloseButton={!orchestrator.isPending && !finishing}
         side="right"
       >
-        <DialogHeader className="border-b px-5 py-5 sm:px-7">
-          <DialogTitle className="pr-8 text-lg">
+        <SheetHeader className="bg-card sm:px-7">
+          <SheetTitle className="pr-8 text-lg">
             {isReplacement ? '替换现有节点' : '挂载节点'}
-          </DialogTitle>
-          <DialogDescription>
+          </SheetTitle>
+          <SheetDescription>
             配置工具的类型、路径与连接方式。同一路径已存在时，将替换原有连接配置。
-          </DialogDescription>
-        </DialogHeader>
+          </SheetDescription>
+        </SheetHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
+        <SheetBody className="sm:px-7 sm:py-6">
           <div className="grid gap-5">
             <FormSection
               description="确定节点在能力树中的位置、类型与面向使用者的说明。"
@@ -252,16 +254,15 @@ export function MountDialog({
               />
 
               {(isReplacement || mayReplaceUnloaded) && (
-                <div className="flex items-start gap-2.5 rounded-lg border border-warn/30 bg-warn/[0.045] px-3 py-2.5 text-xs">
-                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warn" />
-                  <p>
-                    <span className="font-medium text-warn">
+                <Alert tone="warn">
+                  <p className="text-xs leading-5">
+                    <strong className="font-medium">
                       {isReplacement ? '这个 path 已存在。' : '列表还有未加载页，该 path 可能已经存在。'}
-                    </span>
+                    </strong>
                     {' '}
                     继续写入会整体替换同 path 的 kind、描述、连接配置与虚拟化设置。
                   </p>
-                </div>
+                </Alert>
               )}
 
             </FormSection>
@@ -278,17 +279,14 @@ export function MountDialog({
             />
 
             {err && (
-              <p
-                className="rounded-md border border-destructive/30 bg-destructive/[0.045] px-3 py-2.5 text-xs text-destructive"
-                role="alert"
-              >
+              <Alert role="alert" tone="danger">
                 {err}
-              </p>
+              </Alert>
             )}
           </div>
-        </div>
+        </SheetBody>
 
-        <DialogFooter className="border-t bg-background px-5 py-4 sm:px-7">
+        <SheetFooter className="bg-card sm:px-7">
           <Button disabled={orchestrator.isPending || finishing} onClick={() => void submit()}>
             {(orchestrator.isPending || finishing) && <Loader2 className="animate-spin" />}
             {finishing
@@ -299,8 +297,8 @@ export function MountDialog({
                   ? `确认写入 ${form.path.trim() || form.kind}`
                   : `挂载 ${form.path.trim() || form.kind}`}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   )
 }

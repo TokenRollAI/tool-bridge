@@ -1,3 +1,4 @@
+import { Alert, InputGroup, InputGroupAddon, InputGroupInput } from '@tokenroll/juice/primitives'
 import { Plus, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
@@ -12,7 +13,7 @@ import { useIntegrationCatalog } from '@/lib/queries'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
+import { Card } from '@/components/ui/card'
 import { IntegrationDialog } from './forms/IntegrationDialog'
 
 function exportAuthLabel(item: NonNullable<ReturnType<typeof useIntegrationCatalog>['data']>[number], exportId: string): string {
@@ -39,7 +40,6 @@ export function BuiltinCatalog() {
   const catalog = useIntegrationCatalog()
   const [search, setSearch] = useState('')
 
-  // 包进 useMemo:裸 `?? []` 每次渲染都是新引用,下面的过滤 memo 会失效。
   const all = useMemo(() => catalog.data ?? [], [catalog.data])
   const items = useMemo(() => {
     const needle = search.trim().toLowerCase()
@@ -55,34 +55,25 @@ export function BuiltinCatalog() {
 
   if (catalog.isError) {
     return (
-      <p className="tb-slab rounded-[14px] p-4 text-sm text-muted-foreground">
-        读取内置目录失败:
+      <Alert role="alert" tone="danger">
+        读取内置目录失败：
         {catalog.error.message}
-      </p>
+      </Alert>
     )
   }
 
   if (all.length === 0) {
     return (
-      <div className="tb-slab rounded-[14px] p-4 text-sm text-muted-foreground">
-        <p>这个宿主没有装配内置集成。</p>
-        <p className="mt-1 text-xs">
-          装配发生在**构建期**:宿主同时传
+      <Alert tone="neutral">
+        <p className="text-sm font-medium text-foreground">当前网关未装配内置集成</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          内置集成在网关
           {' '}
-          <code className="font-mono">builtinPluginBindings</code>
-          (代码)与
+          <strong className="font-semibold text-foreground">构建期</strong>
           {' '}
-          <code className="font-mono">BUILTIN_CATALOG</code>
-          (声明)。见
-          {' '}
-          <code className="font-mono">packages/gateway/src/deployEntry.ts</code>
-          {' '}
-          与
-          {' '}
-          <code className="font-mono">packages/server/src/main.ts</code>
-          。
+          随宿主镜像一同打包；若需接入外部工具，请在下方安装外部插件或在「工具连接」中挂载 MCP / HTTP 服务。
         </p>
-      </div>
+      </Alert>
     )
   }
 
@@ -94,23 +85,25 @@ export function BuiltinCatalog() {
           {' '}
           <span className="font-mono font-medium tabular-nums text-foreground">{all.length}</span>
           {' '}
-          个集成 · 直接挂载即可用(无需注册)
+          个集成 · 直接挂载即可用（无需注册）
         </div>
         <div className="flex items-center gap-2">
-          <div className="relative w-full sm:w-64">
-            <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="pl-8"
+          <InputGroup className="w-full sm:w-64">
+            <InputGroupAddon>
+              <Search className="size-3.5 text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label="过滤内置集成"
               onChange={e => setSearch(e.target.value)}
               placeholder="过滤集成"
               value={search}
             />
-          </div>
+          </InputGroup>
           <IntegrationDialog />
         </div>
       </div>
 
-      <div className="tb-slab overflow-hidden rounded-[16px]">
+      <Card className="overflow-hidden rounded-[16px]" variant="slab">
         <Table>
           <TableHeader>
             <TableRow>
@@ -172,7 +165,6 @@ export function BuiltinCatalog() {
                   </div>
                 </TableCell>
                 <TableCell>
-                  {/* 目录行内直接挂载:预选该 provider、派生默认路径,不必去顶部再搜一次。 */}
                   <IntegrationDialog
                     defaultProvider={item.id}
                     trigger={(
@@ -196,7 +188,7 @@ export function BuiltinCatalog() {
             )}
           </TableBody>
         </Table>
-      </div>
+      </Card>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router'
+import { Spinner, Surface } from '@tokenroll/juice/primitives'
 import { lazy, type ReactNode, Suspense } from 'react'
-import { Spinner } from '@tokenroll/juice/primitives'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSession } from '@/lib/session-context'
 
@@ -63,10 +63,10 @@ const KeysPage = lazy(() => import('@/pages/system/KeysPage').then(module => ({ 
 function AppBooting() {
   return (
     <div className="grid h-svh place-items-center bg-background text-foreground">
-      <div className="tb-slab flex items-center gap-3 px-4 py-3 font-mono text-xs text-muted-foreground">
+      <Surface className="flex items-center gap-3 px-4 py-3 font-mono text-xs text-muted-foreground" variant="slab">
         <Spinner size="xs" />
         <span>正在打开工作区</span>
-      </div>
+      </Surface>
     </div>
   )
 }

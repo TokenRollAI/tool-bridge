@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { Card, Surface } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 
 interface State {
@@ -28,7 +29,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
     )
     return (
       <main className="grid h-svh place-items-center overflow-y-auto bg-background px-5 py-10 text-foreground">
-        <section className="tb-slab w-full max-w-lg rounded-[20px] p-6 sm:p-8">
+        <Card as="section" className="w-full max-w-lg rounded-[20px] p-6 sm:p-8" variant="slab">
           <div className="grid size-10 place-items-center rounded-[10px] bg-destructive-soft text-destructive">
             <AlertTriangle className="size-5" />
           </div>
@@ -41,15 +42,17 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
               : '已保留本机连接档案。请刷新重试；如问题持续，请检查浏览器控制台。'}
           </p>
           {!chunkFailure && (
-            <pre className="tb-well mt-4 max-h-28 overflow-auto px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
-              {this.state.error.message}
-            </pre>
+            <Surface className="mt-4 max-h-28 overflow-auto rounded-[10px] px-3 py-2" variant="recessed">
+              <pre className="font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">
+                {this.state.error.message}
+              </pre>
+            </Surface>
           )}
           <Button className="mt-6" onClick={() => window.location.reload()}>
             <RefreshCw />
             刷新控制台
           </Button>
-        </section>
+        </Card>
       </main>
     )
   }

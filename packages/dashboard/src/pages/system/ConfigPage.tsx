@@ -1,5 +1,5 @@
 import { type ConfigStatus, parseRuntimeConfig } from '@tool-bridge/sdk/client'
-import { Spinner } from '@tokenroll/juice/primitives'
+import { Alert, Spinner } from '@tokenroll/juice/primitives'
 import { Play, RefreshCw, Save } from 'lucide-react'
 import { useState } from 'react'
 import {
@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { useConn } from '@/lib/session-context'
 import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { invoke } from '@/lib/api'
 import { configSchemaFields } from './forms/configSchema'
 
@@ -48,7 +49,7 @@ function ConfigEditor({ status, schema, refresh }: { refresh: () => Promise<unkn
   }
   return (
     <div className="space-y-5">
-      <div className="tb-slab flex flex-wrap items-center gap-3 rounded-[16px] px-5 py-4 text-sm">
+      <Card className="flex flex-wrap items-center gap-3 rounded-[16px] px-5 py-4 text-sm" variant="slab">
         <Badge variant={status.state === 'applied' ? 'ok' : 'warn'}>{status.state}</Badge>
         <span className="font-mono text-xs tabular-nums text-muted-foreground">
           期望版本
@@ -64,10 +65,10 @@ function ConfigEditor({ status, schema, refresh }: { refresh: () => Promise<unkn
           {!busy && <Play />}
           应用已保存版本
         </Button>
-      </div>
-      {status.lastError && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">上次应用失败，请检查服务状态后重试。</p>}
+      </Card>
+      {status.lastError && <Alert role="alert" tone="danger">上次应用失败，请检查服务状态后重试。</Alert>}
       {changed.length > 0 && (
-        <section className="tb-slab rounded-[16px] p-5 text-sm">
+        <Card as="section" className="rounded-[16px] p-5 text-sm" variant="slab">
           <h2 className="font-semibold tracking-tight">等待生效的字段</h2>
           <Table className="mt-3 w-full table-fixed text-left text-sm">
             <TableHeader>
@@ -87,9 +88,9 @@ function ConfigEditor({ status, schema, refresh }: { refresh: () => Promise<unkn
               ))}
             </TableBody>
           </Table>
-        </section>
+        </Card>
       )}
-      <section className="tb-slab rounded-[16px] p-5 sm:p-6">
+      <Card as="section" className="rounded-[16px] p-5 sm:p-6" variant="slab">
         <h2 className="mb-5 text-base font-semibold tracking-tight">运行设置</h2>
         <SchemaFields disabled={busy} fields={fields} idPrefix="runtime-config" onChange={setSettings} value={settings} />
         <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-border/70 pt-4">
@@ -99,9 +100,9 @@ function ConfigEditor({ status, schema, refresh }: { refresh: () => Promise<unkn
           </Button>
           <p className="text-xs text-muted-foreground">保存与应用分别执行；冲突时不会覆盖其他管理员的修改。</p>
         </div>
-      </section>
-      {message && <p className="text-sm text-ok" role="status">{message}</p>}
-      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+      </Card>
+      {message && <Alert role="status" tone="ok">{message}</Alert>}
+      {error && <Alert role="alert" tone="danger">{error}</Alert>}
     </div>
   )
 }
@@ -121,7 +122,7 @@ export function ConfigPage() {
         description="管理运行设置，并核对期望配置与实际生效版本。"
         title="实例设置"
       />
-      {(config.isError || schema.isError) && <p className="rounded-[12px] border border-destructive/30 bg-destructive-soft px-4 py-3 text-sm text-destructive" role="alert">配置读取失败，需要部署管理员权限。</p>}
+      {(config.isError || schema.isError) && <Alert role="alert" tone="danger">配置读取失败，需要部署管理员权限。</Alert>}
       {(config.isPending || schema.isPending) && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
           <Spinner size="xs" />

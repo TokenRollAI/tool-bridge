@@ -23,6 +23,7 @@ import { toast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Card } from '@/components/ui/card'
 
 /** 净分 ≤ 此值的条目不进 ~help 默认区块(与网关一致,仅作展示标注)。 */
 const HIDE_SCORE = -3
@@ -281,7 +282,7 @@ export function FeedbackPanel({ path }: { path: string }) {
                 </EmptyState>
               )
             : (
-                <div className="tb-slab divide-y divide-border/70 overflow-hidden rounded-[14px]">
+                <Card className="divide-y divide-border/70 overflow-hidden rounded-[14px]" variant="slab">
                   {items.map(f => (
                     <FeedbackRow
                       expanded={expanded === f.id}
@@ -291,7 +292,7 @@ export function FeedbackPanel({ path }: { path: string }) {
                       path={path}
                     />
                   ))}
-                </div>
+                </Card>
               )}
     </div>
   )

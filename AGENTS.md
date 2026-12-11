@@ -82,9 +82,10 @@ S3 签名用 aws4fetch、CLI 用 commander…)。手写路由、协议、签名�
 
 ## Dashboard UI 统一使用 Juice UI
 
-`packages/dashboard` 的全部交互控件、浮层、提示与数据表格必须直接使用 `@tokenroll/juice`（`@tokenroll/juice/primitives` / `@tokenroll/juice/blocks`）或在其之上组合的 `@/components/ui/*` 封装：
+`packages/dashboard` 的全部外壳布局（`AppShell` / `Sidebar` / `AppHeader` / `PageHeader`）、容器与抽屉（`Card` / `Surface` / `Sheet` / `StatStrip` / `KeyValueList` / `Alert`）、导航（`Breadcrumbs` / `Tabs`）及全部交互控件、浮层、提示与数据表格必须直接使用 `@tokenroll/juice`（`@tokenroll/juice/primitives` / `@tokenroll/juice/blocks`）或在其之上组合的 `@/components/ui/*` 封装：
 - 禁止引入 `radix-ui` / `@radix-ui/*` / `sonner` / `cmdk` / `@headlessui/*` / `@base-ui/*`；
-- 禁止在页面或业务组件里裸写 `<button>`、非 `type="file"` 的 `<input>`、`<textarea>`、`<select>`、`<label>`、`<table>`；
+- 禁止在页面或业务组件里裸写 `<aside>`、`<header>`、`<nav>`、`<button>`、非 `type="file"` 的 `<input>`、`<textarea>`、`<select>`、`<label>`、`<table>`；
+- 禁止使用遗留 `.tb-slab` / `.tb-well` 手写容器类，统一组合 Juice `Card` / `Surface`；
 - `packages/dashboard/src/components/ui/*.tsx` 下的每个基础组件都必须直接或传递组合自 `@tokenroll/juice`（不得只套 Tailwind 样式壳冒充）。
 - 该约束由 `eslint.config.mjs` 与 `pnpm check:juice`（已接入 `pnpm verify`）强制门禁校验。
 

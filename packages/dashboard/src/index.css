@@ -252,23 +252,7 @@
     @apply mx-auto w-full max-w-7xl px-4 py-6 sm:px-7 lg:px-10 lg:py-8;
   }
 
-  /* Concentric hardware slab with selectable developer text */
-  .tb-slab {
-    border-radius: 16px;
-    background: var(--card);
-    color: var(--card-foreground);
-    box-shadow: var(--juice-shadow-slab);
-    user-select: text;
-  }
-
-  /* Inset well for grouped metadata, filters, and technical readouts */
-  .tb-well {
-    border-radius: 10px;
-    background: var(--juice-w4);
-    box-shadow: var(--juice-well-inset);
-  }
-
-  /* Raised floating overlay surface (dialogs, command palette, popovers) */
+  /* Raised floating overlay surface (dialogs, sheets, command palette, popovers) */
   .tb-pop {
     --fill-slab: var(--popover);
     background: var(--popover);
@@ -277,7 +261,75 @@
   }
 }
 
-/* RJSF 自带 shadcn 样式；危险操作与字段沿用同一主题契约。 */
+/* Refine Juice Surface / Card material for Porcelain Light & Neutral Obsidian Dark */
+.j-surface[data-variant="slab"],
+.j-card[data-variant="slab"] {
+  user-select: text;
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.dark .j-surface[data-variant="slab"],
+.dark .j-card[data-variant="slab"],
+.juice-root[data-theme="dark"] .j-surface[data-variant="slab"],
+.juice-root[data-theme="dark"] .j-card[data-variant="slab"] {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045), var(--juice-shadow-slab);
+}
+
+.j-surface[data-variant="recessed"] {
+  user-select: text;
+}
+
+.j-app-input-group {
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--border) 95%, transparent);
+  background: var(--card);
+  overflow: hidden;
+  transition: border-color 140ms var(--juice-out), box-shadow 140ms var(--juice-out);
+}
+
+.j-app-input-group:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 20%, transparent);
+}
+
+.dark .j-app-input-group,
+.juice-root[data-theme="dark"] .j-app-input-group {
+  background: var(--juice-w4);
+}
+
+/* RJSF 自带 shadcn 样式；统一字段间距、清晰归属关系与 Juice 输入框表面契约。 */
+.tb-schema-form .flex.flex-col.gap-2:has(> .flex > .w-full) {
+  gap: 1.375rem;
+}
+
+.tb-schema-form .flex.flex-col.gap-2:has(> label) {
+  gap: 0.375rem;
+}
+
+.tb-schema-form label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.tb-schema-form .flex.flex-col.gap-2:has(> label) > span.text-muted-foreground,
+.tb-schema-form p.text-muted-foreground,
+.tb-schema-form .field-description {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+.tb-schema-form :is(input:not([type="checkbox"]):not([type="radio"]), textarea, [role="combobox"]) {
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+  background: var(--juice-w4);
+  box-shadow: var(--juice-well-inset);
+}
+
 .tb-schema-form .bg-destructive {
   background-color: var(--destructive);
   color: var(--destructive-foreground);
@@ -286,6 +338,7 @@
 .tb-schema-form :is(input, textarea, [role="combobox"]):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+  background: var(--card);
 }
 
 /* 触屏扩大真实交互目标，不改变桌面信息密度。 */

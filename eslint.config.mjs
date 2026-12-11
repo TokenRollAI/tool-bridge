@@ -132,6 +132,26 @@ export default [
           message: 'Dashboard 禁止裸写 <table>，请使用 @tokenroll/juice/primitives Table 或 @/components/ui/table。',
           selector: 'JSXOpeningElement[name.name="table"]',
         },
+        {
+          message: 'Dashboard 禁止裸写 <aside>，请使用 @tokenroll/juice/primitives AppShell.Sidebar / Sidebar / Surface。',
+          selector: 'JSXOpeningElement[name.name="aside"]',
+        },
+        {
+          message: 'Dashboard 禁止裸写 <header>，请使用 @tokenroll/juice/primitives AppHeader / PageHeader / Card.Header。',
+          selector: 'JSXOpeningElement[name.name="header"]',
+        },
+        {
+          message: 'Dashboard 禁止裸写 <nav>，请使用 @tokenroll/juice/primitives Sidebar.Content / Breadcrumbs / NavigationMenu。',
+          selector: 'JSXOpeningElement[name.name="nav"]',
+        },
+        {
+          message: 'Dashboard 禁止使用遗留 .tb-slab / .tb-well 容器类，请使用 @tokenroll/juice Card 或 Surface。',
+          selector: 'Literal[value=/\\btb-(slab|well)\\b/]',
+        },
+        {
+          message: 'Dashboard 禁止使用遗留 .tb-slab / .tb-well 容器类，请使用 @tokenroll/juice Card 或 Surface。',
+          selector: 'TemplateElement[value.raw=/\\btb-(slab|well)\\b/]',
+        },
       ],
     },
   }),

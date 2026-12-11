@@ -1,3 +1,4 @@
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@tokenroll/juice/primitives'
 import { ChevronRight, Search, TerminalSquare, TriangleAlert } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
 import { useMemo, useState } from 'react'
@@ -9,7 +10,7 @@ import { CmdPanel } from '@/components/node/CmdPanel'
 import { sessionCommands } from '@/lib/deviceSession'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
+import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import { DeviceSessionPanel } from './DeviceSessionPanel'
 
@@ -31,7 +32,6 @@ export function CommandWorkspace({
   const navigate = useNavigate()
   const location = useLocation()
   const [query, setQuery] = useState('')
-  // 点击命令即在弹窗里打开调用编辑器(而不是再挤一个侧栏列)。null = 关闭。
   const [openTool, setOpenTool] = useState<string | null>(
     () => (cmds.some(cmd => cmd.name === initialTool) ? initialTool ?? null : null),
   )
@@ -49,9 +49,11 @@ export function CommandWorkspace({
   if (sessionCommands(sessionCmds)) return <DeviceSessionPanel cmds={sessionCmds} />
 
   return (
-    <section
+    <Card
       aria-label="命令工作区"
-      className="tb-slab min-w-0 overflow-hidden rounded-[16px]"
+      as="section"
+      className="min-w-0 overflow-hidden rounded-[16px]"
+      variant="slab"
     >
       <div className="border-b border-border/70 bg-[var(--juice-w4)] px-4 py-3.5">
         <div className="flex items-center gap-2.5">
@@ -67,11 +69,13 @@ export function CommandWorkspace({
           </div>
         </div>
         {cmds.length > 5 && (
-          <div className="relative mt-3">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
+          <InputGroup className="mt-3">
+            <InputGroupAddon>
+              <Search className="size-3.5 text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
               aria-label="筛选命令"
-              className="h-9 pr-9 pl-8.5 font-mono text-xs"
+              className="font-mono text-xs"
               onChange={event => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') setQuery('')
@@ -80,11 +84,11 @@ export function CommandWorkspace({
               value={query}
             />
             {query && (
-              <span className="absolute top-1/2 right-2.5 -translate-y-1/2 font-mono text-xs tabular-nums text-muted-foreground">
+              <InputGroupAddon className="font-mono text-xs tabular-nums text-muted-foreground">
                 {visible.length}
-              </span>
+              </InputGroupAddon>
             )}
-          </div>
+          </InputGroup>
         )}
       </div>
 
@@ -110,25 +114,28 @@ export function CommandWorkspace({
                   variant="ghost"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="min-w-0 truncate font-mono text-[13px] font-medium">
                         {cmd.name}
                       </span>
                       <Badge variant="outline">
                         {cmd.scope}
                       </Badge>
+                      {cmd.effect && cmd.effect !== cmd.scope && (
+                        <Badge variant={cmd.effect === 'destructive' ? 'warn' : 'secondary'}>
+                          {cmd.effect === 'destructive' && <TriangleAlert className="size-2.5" />}
+                          {cmd.effect}
+                        </Badge>
+                      )}
+                      {cmd.confirm && (
+                        <Badge variant="destructive">
+                          需确认
+                        </Badge>
+                      )}
                     </span>
                     {cmd.h && (
                       <span className="mt-1 line-clamp-2 block pr-1 text-xs leading-5 text-muted-foreground">
                         {cmd.h}
-                      </span>
-                    )}
-                    {(cmd.effect || cmd.confirm) && (
-                      <span className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-                        {cmd.effect === 'destructive' && <TriangleAlert className="size-3 text-warn" />}
-                        {[cmd.effect, cmd.confirm ? 'confirm' : undefined]
-                          .filter(Boolean)
-                          .join(' · ')}
                       </span>
                     )}
                   </span>
@@ -162,6 +169,6 @@ export function CommandWorkspace({
           )}
         </DialogContent>
       </Dialog>
-    </section>
+    </Card>
   )
 }
