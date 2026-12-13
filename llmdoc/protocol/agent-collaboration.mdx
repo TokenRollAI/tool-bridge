@@ -1,11 +1,12 @@
 ---
-description: "Agent 登记、会话与任务委托。agent:// 离线投递、session:// 定向领取、tb delegate、回执恢复、needs_review、PostgreSQL 原子提交和收件箱订阅 /~tasks/watch。"
+description: "Agent 登记、会话与任务委托。agent:// 离线投递、session:// 定向领取、回执恢复、needs_review、收件箱订阅 /~tasks/watch 和核验项目评审 /~tasks/review。"
 kind: architecture
 relations:
   related:
     - protocol/resource-discovery.mdx
     - app-runtime/mcp-interop.mdx
     - cli/argument-contract.mdx
+    - device/device-daemon.mdx
     - events/durable-topics.mdx
     - hosts-deploy/state-store-decision.mdx
 code:
@@ -19,6 +20,9 @@ code:
     - packages/core/test/protocol/collaborationWire.test.ts
     - packages/app/src/agentProfiles.ts
     - packages/app/src/agentTasks.ts
+    - packages/app/src/projectReview.ts
+    - packages/app/src/deviceNodes.ts
+    - packages/app/src/deviceHello.ts
     - packages/app/src/inbox.ts
     - packages/app/src/inboxSignals.ts
     - packages/app/src/events.ts
@@ -27,6 +31,7 @@ code:
     - packages/app/src/routes/mcp.ts
     - packages/app/src/tbApp.ts
     - packages/app/test/collaboration.test.ts
+    - packages/app/test/projectReview.test.ts
     - packages/app/test/inbox.test.ts
     - packages/app/test/mcp.integration.test.ts
     - packages/server/src/pgStateStore.ts
@@ -51,6 +56,8 @@ code:
     - packages/dashboard/src/components/collaboration/agent-window-context.ts
     - packages/dashboard/src/components/collaboration/Agents.tsx
     - packages/dashboard/src/components/collaboration/DelegateForm.tsx
+    - packages/dashboard/src/components/collaboration/ProjectPicker.tsx
+    - packages/dashboard/src/components/collaboration/ReviewFiles.tsx
     - packages/dashboard/src/components/collaboration/Tasks.tsx
     - packages/dashboard/src/components/collaboration/shared.ts
     - packages/dashboard/src/pages/CollaborationPage.tsx
@@ -79,8 +86,8 @@ SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 H
 
 发起方需要目标路径的 `read,call`，无需注册自己。创建时绑定发起密钥、接收方档案 ID 和登记密钥。
 只有双方相应密钥在具备当前权限时能读任务，管理员没有额外查阅权。定向会话限制领取，不隔离同一接收密钥的收件箱。
-任务说明与报告是待核实的文本。可选的 `reference` 与 `version` 必须成对提供。引用不传凭据、不授予权限，
-也不锁定实际内容。执行前须独立核对发起人、资源权限和版本。
+任务说明与报告是待核实的文本。普通引用 `reference` 与 `version` 成对提供，版本由发起方声明，须自行核实。
+核验项目评审改用独立的 `project` 字段。两种形式互斥，也可都省略。委托不转交凭据或资源权限。
 
 | 当前状态 | 允许的后续动作 |
 |---|---|
@@ -93,8 +100,8 @@ SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 H
 
 ## 并发与回执
 
-- 创建按发起密钥 ID 与规范化的 `requestId` UUID 去重。相同目标、说明、引用与版本返回原任务的当前状态，
-  改动输入返回冲突。回执丢失先核对已发出列表，恢复时用原身份、原输入和原请求 ID。
+- 创建按发起密钥 ID 与规范化的 `requestId` UUID 去重。重放时核对目标、说明、引用、版本及项目 URI。输入一致则返回原任务当前状态，
+  不重新访问设备或替换摘要。改动输入返回冲突。回执丢失先核对已发出列表，恢复时用原身份、原输入和原请求 ID。
 - 宿主必须提供 `commitAgentProfile` 与 `commitAgentTask` 各自的原子写入能力。PostgreSQL 在事务中锁定相关密钥和档案，
   更新任务还锁定原任务版本。锁后按数据库当前时间重验权限与期限，续期检查旧租约，等待锁期间过期也不能复活。
   档案 revision 防止关闭或续期与旧会话决定交错。任务转换取任务与相关租约中较早的到期时间。
@@ -124,11 +131,18 @@ SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 H
   项目正文过滤会排除识别到的会话文件，不能据此推断进程或测试已隔离。
 - Dashboard 的「协作」页位于 `/ui/collaboration`。证明和最后一次未确认的委托仅在当前标签页内存中保留。
   应用内导航保留会话，切换身份或刷新页面后无法恢复证明。离开页面不等于已在服务端关闭会话。
-- [MCP](../app-runtime/mcp-interop.mdx) 通过 `tb_tasks` 查询，`tb_delegate` 发起或取消。接收方的会话管理、领取与报告由宿主完成。
+- [网关 MCP](../app-runtime/mcp-interop.mdx) 通过 `tb_tasks` 查询，`tb_delegate` 发起或取消。接收方的会话管理、领取与报告由宿主完成。
+  [本机评审 MCP](../cli/argument-contract.mdx#codex-评审与本机-mcp) 仅把已领取任务的只读文件工具交给客户端。
   证明不得交给模型或写入 URI、任务正文、报告、日志及普通输出。
 
-## 跨项目验收
+## 核验项目评审
 
-`verify-project.ts` 验证两名均有网关项目权限的接收方。未获设备目录授权的一方能收到委托，但无权打开项目。
-获授权的一方领取后重读文件核对版本，通过真实离线 Pi RPC 获取远端 Git 摘要，由原会话提交报告。
-发起方在该会话关闭后仍能读取报告和对应版本。
+1. 创建时 `project` 只接受精确的 `device://<id>/projects/<name>`。Dashboard 须明确选择设备路径，不能按同名候选自动绑定。
+   网关以发起方身份取[设备可见文本版本](../device/device-daemon.mdx#设备端项目授权)。任务公开 URI、摘要、文件数和字节数，内部记住设备注册密钥 ID，不保存文件副本。
+2. 领取时用接收方自己的项目 `read,call` 和目录授权核验同一摘要，单独保存接收方 binding。不得借用发起方权限。
+   创建、领取、完成还须在提交时复核对应调用者的项目权限。领取失败保留待领取状态，交付冲突保留原领取状态。
+3. 仅原领取窗口凭有效证明调用 `POST /~tasks/review`（SDK `tasks.review`），限 `check/list/read/grep`。目标、binding 和版本取自任务，不能由读者指定。
+   RPC 前后核查注册身份、挂载和最近声明的路径。只实时调用已声明的只读操作，不走插件或 Mailbox，不下发会话证明、任务正文或上传能力。
+   返回数据前重新认证并复核任务版本、领取状态、会话和权限。撤下项目、更换注册者、权限失效或版本不符时丢弃结果。
+4. Dashboard 仅在领取任务的浏览器会话中按需列目录、读文本和搜索关键词。结果须匹配任务版本，搜索词、正文及会话证明不进入查询缓存。
+5. 提交报告再核对原设备、接收方绑定和项目摘要。若资料已变，可由原窗口说明原因并拒绝，或核实后另发委托。拒绝和取消不依赖设备在线。

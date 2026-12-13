@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 tb agent watch 的 Codex 与 Pi 提醒、tb project open 的 Pi 远程工具、project doctor 的 Tailscale 诊断、退出码与结果未知、分页、配置、凭证和三入口对等。
+description: tb CLI 参数与返回契约，含 tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、Pi 远程项目、Tailscale 诊断、退出码与凭据。
 kind: guide
 relations:
   requires:
@@ -59,6 +59,9 @@ code:
     - packages/cli/src/project/address.ts
     - packages/cli/src/project/contract.ts
     - packages/cli/src/project/client.ts
+    - packages/cli/src/project/codex.ts
+    - packages/cli/src/project/reviewMcp.ts
+    - packages/cli/test/reviewMcp.test.ts
     - packages/cli/src/project/pi.ts
     - packages/cli/src/project/piHost.d.ts
     - packages/cli/src/project/network.ts
@@ -161,6 +164,27 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 接收方先 `tb task claim`，再用原窗口 `complete` 或 `decline`。状态与越权边界见[任务委托](../protocol/agent-collaboration.mdx)。
 `verify:collaboration` 用 HTTPS 和两个接收窗口验证丢失回执恢复、竞争领取、交付和失联。
 
+### 只读评审
+
+`tb delegate --project` 先按项目规则将短名或 URI 解析为明确的设备地址，再发起[核验项目评审](../protocol/agent-collaboration.mdx#核验项目评审)。
+不能同时传 `--reference` 或 `--revision`。同一请求恢复时使用原设备地址，避免短名重新解析到其他项目。
+
+领取后，原窗口用 `tb task check <id>` 核对摘要，用 `tb task ls-files`、`read`、`grep` 查看任务绑定的文本。
+`tb task open <id>` 通过私有管道把任务 ID、会话证明与预期版本交给 Pi 扩展。读取证明后即释放文件锁，避免阻塞续期。
+启动时重新核对项目和版本，`--check` 只验握手。即使底层另有编辑或执行权限，评审只提供 `ls/read/grep`，
+不回退到普通项目或本机工具。核验失败时先查任务状态，禁止切换到其他版本继续提交报告。
+
+#### Codex 评审与本机 MCP
+
+`tb task open <id> --codex` 在临时目录启动新的交互式 Codex。须有与当前网关、身份匹配的 `tb login` 档案。
+宿主的 Shell 沙箱可能阻止命令直接联网，因此按次传入只读沙箱、`features.shell_tool=false`、关闭网页搜索，
+并加载必需的 `tb_review` stdio 服务。配置包含任务 ID 和会话文件绝对路径，不放入密钥、证明内容或项目正文。
+这些选项只影响本次启动，用户原有的其他 MCP 与插件仍可能可用。三项只读工具的限制只约束 `tb_review`。
+
+`--codex --check` 先验证项目，再用 `codex mcp get tb_review --json` 核对生效的命令、参数与工具白名单，
+不启动模型回合，也未验证工具实际读取。验收须分开覆盖 SDK stdio 调用与真实 Codex 进程调用。
+后者可用回环模型替身请求读取已知文件并核对返回值，不能据此断言真实模型会自行完成评审。
+
 ### 收件箱与宿主提醒
 
 `tb agent watch <name>` 读取[待领取快照](../protocol/agent-collaboration.mdx#收件箱订阅)，不会开会话、续期或接单。
@@ -191,10 +215,10 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 Pi 复用原生工具输入，实际操作走远端项目。不能只把工作目录改到本地同名目录，也不能让未授权、
 不支持或断线的文件操作、搜索、终端命令落回本地执行。编辑前须读取版本。Pi 扩展由宿主加载，
 CLI 打包需保留独立扩展入口。握手成功不证明宿主进程具有操作系统级隔离。
-`packages/cli/scripts/verify-project.ts` 分开验证最小注册权限的手动登录与无登录设备的配对。
-后者先确认首次挂载为空，再验证接收方别名、项目短名、URI 与完整路径绑定一致。接收方有各自的 Agent 登记权限和项目读取、调用权限，
-仍须单独获得目录授权。真实离线 Pi RPC 验证[委托版本与报告](../protocol/agent-collaboration.mdx#跨项目验收)、命令限制和运行中撤销。
-最后禁用设备密钥，验证即使没有后续请求，空闲连接也会终止。
+`packages/cli/scripts/verify-project.ts` 通过 HTTPS/WSS 分开验证专用密钥登录与无登录设备的空挂载配对，核对接收方别名、项目短名和完整路径。
+评审任务验证无目录授权时不能领取、Pi `--check`、列表与读搜、其他文件改变时拒绝读取与交付、恢复原文后交付及终态禁止读取。
+该脚本另用 MCP SDK 启动 `tb task mcp` 子进程，核对工具清单和远端文件正文，无需模型。
+普通项目另用真实离线 Pi RPC 取 Git 摘要，按手动引用交付报告，核对命令限制和运行中撤销。最后禁用设备密钥，验证空闲连接也会终止。
 保留 `strictParsing` 对新增叶子命令的未知参数拒绝检查。
 
 `tb project doctor` 只对照本机 Tailscale 状态与目标地址解析。脚本检查返回的 `status`，
