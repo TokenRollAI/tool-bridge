@@ -1,3 +1,4 @@
+import { pairingResults, type SecretKeyView } from '@tool-bridge/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 /**
@@ -32,6 +33,7 @@ function tmpDataDir(): string {
 async function startServer(
   dataDir: string,
   reclaimSec = 60,
+  replicaId?: string,
 ): Promise<{ baseUrl: string, server: TbServer, wsBase: string }> {
   const config = await testServerConfig({
     port: 0,
@@ -40,6 +42,7 @@ async function startServer(
     adminSk: ADMIN_SK,
     encryptionKey: ENCRYPTION_KEY,
     deviceReclaimSec: reclaimSec,
+    ...(replicaId ? { replicaId, redisUrl: process.env.TB_TEST_REDIS_URL } : {}),
   })
   const server = createTbServer(config)
   const { port } = await server.start()
@@ -173,6 +176,101 @@ describe('DeviceHub 升级认证', () => {
         ws.on('error', reject)
       }),
     ).rejects.toThrow('upgrade rejected: 404')
+  })
+})
+
+describe('DeviceHub 设备码配对', () => {
+  async function anonymous(baseUrl: string, action: 'start' | 'poll' | 'inspect', body: object) {
+    return fetch(`${baseUrl}/~device/pair/${action}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body), redirect: 'error',
+    })
+  }
+
+  it('两个副本同时领取同一申请，仅签发一把限时密钥，首次连接不公开任何项目或 Shell', async () => {
+    // testServerConfig uses dataDir to select one isolated PG schema for both replicas.
+    const dir = tmpDataDir()
+    const a = await startServer(dir, 60, 'pairing-a')
+    cleanups.push(() => a.server.close())
+    const b = await startServer(dir, 60, 'pairing-b')
+    cleanups.push(() => b.server.close())
+    const deviceId = 'paired-mac'
+    const mountPath = 'device/' + deviceId
+    const ttlSeconds = 600
+    const started = await anonymous(a.baseUrl, 'start', { deviceId, ttlSeconds })
+    expect(started.status).toBe(200)
+    expect(started.headers.get('cache-control')).toContain('no-store')
+    const { userCode, deviceCode, intervalSeconds } = pairingResults.start.parse(await started.json())
+    expect(intervalSeconds).toBe(3)
+    expect((await anonymous(b.baseUrl, 'inspect', { userCode })).status).toBe(401)
+    const inspected = await postJson(b.baseUrl, '~device/pair/inspect', { userCode })
+    const review = pairingResults.inspect.parse(await inspected.json())
+    expect(review).toMatchObject({ deviceId, ttlSeconds, status: 'pending' })
+    const decision = { userCode, requestId: review.requestId }
+    const approved = await postJson(b.baseUrl, '~device/pair/approve', decision)
+    expect(approved.status).toBe(200)
+    expect(await approved.json()).toEqual({ ...review, status: 'approved' })
+
+    await sleep(intervalSeconds * 1000)
+    const responses = await Promise.all([a, b].map(({ baseUrl }) => anonymous(baseUrl, 'poll', { deviceCode })))
+    const polls = await Promise.all(responses.map(async (response) => {
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toContain('no-store')
+      const value = await response.json()
+      const result = pairingResults.poll.parse(value)
+      if (result.status !== 'issued') expect(value).toEqual({ status: 'consumed' })
+      return result
+    }))
+    expect(polls.map(p => p.status).sort()).toEqual(['consumed', 'issued'])
+    const issued = polls.find(p => p.status === 'issued')!
+    expect(issued.deviceId).toBe(deviceId)
+    expect(issued.expiresAt).toBeDefined()
+    const repeated = await postJson(a.baseUrl, '~device/pair/approve', decision)
+    expect(await repeated.json()).toEqual({ ...review, status: 'consumed' })
+
+    const keys = await postJson(b.baseUrl, 'system/sk/list', {})
+    const { items } = await keys.json() as { items: SecretKeyView[] }
+    const devices = items.filter(key => key.owner === 'device:' + deviceId)
+    expect(devices).toHaveLength(1)
+    const key = devices[0]!
+    expect(key).toMatchObject({ id: issued.keyId, expiresAt: issued.expiresAt, registerPaths: [mountPath] })
+    expect(Date.parse(key.expiresAt!) - Date.parse(key.createdAt)).toBe(ttlSeconds * 1000)
+    expect(key).not.toHaveProperty('pairedDeviceId')
+    expect(key).not.toHaveProperty('hash')
+    const extend = await postJson(a.baseUrl, 'system/sk/update', {
+      id: key.id, patch: { expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+    })
+    expect(extend.status).toBe(403)
+
+    // The name is occupied even before the first hello materializes a registry node.
+    const other = pairingResults.start.parse(await (await anonymous(b.baseUrl, 'start', { deviceId })).json())
+    const similar = await postJson(a.baseUrl, '~device/pair/inspect', { userCode: other.userCode })
+    const { requestId } = pairingResults.inspect.parse(await similar.json())
+    const duplicate = await postJson(a.baseUrl, '~device/pair/approve', { userCode: other.userCode, requestId })
+    expect(duplicate.status).toBe(409)
+
+    for (const hello of [
+      { deviceId: 'other-mac', mountPath, expose: {} },
+      { deviceId, expose: { shell: { allow: ['echo'] } } },
+    ]) {
+      const wrong = await wsConnect(a.wsBase, hello.deviceId, issued.secret)
+      const rejected = nextFrame(wrong)
+      wrong.send(JSON.stringify({ type: 'hello', ...hello }))
+      expect(await rejected).toMatchObject({ type: 'error', error: { code: 'permission_denied' } })
+    }
+    expect((await registryGet(b.baseUrl, mountPath)).status).toBe(404)
+
+    const ws = await wsConnect(b.wsBase, deviceId, issued.secret)
+    const ready = nextFrame(ws)
+    ws.send(JSON.stringify({ type: 'hello', deviceId, expose: {} }))
+    expect(await ready).toMatchObject({ type: 'ready', mountPath })
+    expect(await (await registryGet(a.baseUrl, mountPath)).json()).toMatchObject({ online: true })
+    for (const path of ['shell', 'fs', 'projects']) {
+      expect((await registryGet(a.baseUrl, mountPath + '/' + path)).status).toBe(404)
+    }
+    const disabled = await postJson(a.baseUrl, 'system/sk/update', { id: key.id, patch: { disabled: true } })
+    expect(disabled.status).toBe(200)
+    await expect(wsConnect(b.wsBase, deviceId, issued.secret)).rejects.toThrow('upgrade rejected: 401')
   })
 })
 

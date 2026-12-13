@@ -19,6 +19,7 @@ import {
   validatePath,
 } from '@tool-bridge/core'
 import { type SearchDirtyMarker, SearchSynchronizer } from './search/synchronizer'
+import { pairedOwner } from './devicePairing'
 
 export { SearchSynchronizer } from './search/synchronizer'
 
@@ -39,6 +40,7 @@ export interface DeviceHello {
 export interface HelloAcceptance {
   keyId: string
   mountPath: TreePath
+  paired?: true
   /**
    * 设备节点是否已进入工具搜索索引。false 表示 canonical audit 容量
    * (`TOOL_SEARCH_AUDIT_NODE_LIMIT`)已被 registry 撑满,索引保留 last-known-good,
@@ -173,6 +175,26 @@ async function assertRegisterPath(
   if (!res.allow) throw res.error
 }
 
+const projectCommands = new Set(['info', 'list', 'read', 'grep', 'edit', 'run'])
+
+async function assertPairedIdentity(store: StateStore, ctx: CallContext, hello: DeviceHello, mount: string) {
+  const owner = await pairedOwner(store, hello.deviceId.toLowerCase())
+  if (owner && owner !== ctx.keyId) {
+    throw new TBError('conflict', 'Device ID belongs to an existing pairing')
+  }
+  if (ctx.pairedDeviceId === undefined) return
+  if (owner !== ctx.keyId || ctx.pairedDeviceId !== hello.deviceId || mount !== 'device/' + hello.deviceId) {
+    throw new TBError('permission_denied', 'Paired device ID and mount cannot be changed')
+  }
+  const { shell, fs, nodes } = hello.expose
+  if (shell || fs || nodes?.some(node => node.kind !== 'tool' || node.config !== undefined
+    || !/^projects\/[a-z0-9][a-z0-9._-]{0,62}$/.test(node.path)
+    || !node.cmds?.length || node.cmds.some(cmd => !projectCommands.has(cmd.name)
+      || (cmd.delivery !== undefined && cmd.delivery !== 'realtime')))) {
+    throw new TBError('permission_denied', 'Paired devices can only advertise project tools')
+  }
+}
+
 export async function processDeviceHello(opts: {
   authorization: string | undefined
   deviceIdHint: string
@@ -194,6 +216,7 @@ export async function processDeviceHello(opts: {
   if (authCtx === null) throw TBError.unauthenticated()
 
   const mountPath = normalizePath(hello.mountPath ?? `device/${hello.deviceId}`)
+  await assertPairedIdentity(store, authCtx, hello, mountPath)
   const invalid = validatePath(mountPath)
   if (invalid) throw invalid
   if (!check(authCtx, mountPath, 'register').allow) {
@@ -256,5 +279,5 @@ export async function processDeviceHello(opts: {
   const searchIndexed = searchSync === undefined
     ? true
     : await searchSync.rebuildAll(searchMarkers)
-  return { mountPath, keyId: authCtx.keyId, searchIndexed }
+  return { mountPath, keyId: authCtx.keyId, searchIndexed, ...(authCtx.pairedDeviceId ? { paired: true } : {}) }
 }

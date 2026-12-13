@@ -1,6 +1,6 @@
 {
   "name": "@tool-bridge/app",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "description": "Host-neutral HTBP application: assemble the tool-bridge tree on any runtime by injecting state, object, secret, device-channel and search adapters",
   "type": "module",
   "license": "MIT",
@@ -39,6 +39,7 @@
     "@modelcontextprotocol/core": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "hono": "catalog:",
+    "hono-rate-limiter": "0.5.4",
     "zod": "catalog:"
   },
   "devDependencies": {

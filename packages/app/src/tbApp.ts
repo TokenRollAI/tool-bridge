@@ -17,6 +17,7 @@ import {
   handleFeedbackGet,
   handleFeedbackPost,
 } from './routes/feedback'
+import { registerPairingReview, registerPublicPairing } from './routes/devicePairing'
 import { runHandler, tbErrorResponse, withSecurityHeaders } from './responses'
 import { registerDeviceMailboxRoutes } from './routes/deviceMailbox'
 import { handleAuthorize, handleRegister } from './routes/register'
@@ -57,6 +58,7 @@ export function createTbApp(deps: TbAppDeps): Hono<{ Variables: Vars }> {
   registerPublicRoutes(app, env)
   registerEventWebhooks(app, deps)
   registerStoreCapabilityRoutes(app, deps)
+  registerPublicPairing(app, deps)
 
   const oauth = deps.mcpOAuth
   if (oauth) {
@@ -86,6 +88,11 @@ export function createTbApp(deps: TbAppDeps): Hono<{ Variables: Vars }> {
         }
         return response
       }
+      // Paired keys authorize WebSocket registration only, never an alternate
+      // registration path, mailbox, OAuth initiation or other HTTP commands.
+      if (ctx.pairedDeviceId && c.req.path !== '/system/device/ws' && c.req.path !== '/~help') {
+        return tbErrorResponse(new TBError('permission_denied', 'Device credentials are restricted to the device channel'))
+      }
       c.set('authenticate', authenticate)
       c.set('store', store)
       c.set('ctx', ctx)
@@ -96,6 +103,7 @@ export function createTbApp(deps: TbAppDeps): Hono<{ Variables: Vars }> {
     await next()
   })
 
+  registerPairingReview(app)
   registerMcpRoute(app, env)
   registerSearchRoute(app, env)
   registerDeviceMailboxRoutes(app, env)
