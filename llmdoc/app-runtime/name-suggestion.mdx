@@ -1,0 +1,82 @@
+---
+description: "资源命名助手与 DeepSeek 命名预览。/~assistant/name、tb assistant name、HTTP 挂载表单、规则回退、一次派发、预算与插件取消信号。"
+kind: architecture
+relations:
+  related:
+    - protocol/resource-discovery.mdx
+    - plugins/plugin-runtime.mdx
+    - cli/argument-contract.mdx
+    - dashboard/canvas-architecture.mdx
+code:
+  paths:
+    - packages/core/src/protocol/nameSuggestionWire.ts
+    - packages/core/src/protocol/openapi.ts
+    - packages/core/src/protocol/public.ts
+    - packages/core/test/protocol/nameSuggestionWire.test.ts
+    - packages/app/src/tbApp.ts
+    - packages/app/src/routes/nameSuggestion.ts
+    - packages/app/src/nameSuggestion.ts
+    - packages/app/src/providers/pluginClient.ts
+    - packages/app/test/nameSuggestion.test.ts
+    - packages/plugin-sdk/src/index.ts
+    - packages/plugin-sdk/test/plugin.test.ts
+    - packages/plugins/src/_runtime/plugin.ts
+    - packages/plugins/src/_runtime/providerHttp.ts
+    - packages/plugins/src/deepseek/api.ts
+    - packages/plugins/src/deepseek/handwritten.json
+    - packages/plugins/src/deepseek/schema.handwritten.ts
+    - packages/plugins/test/migration/deepseekParity.test.ts
+    - packages/plugins/test/providers/deepseek.test.ts
+    - packages/plugins/test/runtime/providerHttp.test.ts
+    - packages/sdk/src/client/client.ts
+    - packages/sdk/src/client/index.ts
+    - packages/sdk/test/client/nameSuggestion.test.ts
+    - packages/cli/src/commands/assistant.ts
+    - packages/cli/src/pairingCredentials.ts
+    - packages/cli/test/assistant.test.ts
+    - packages/cli/scripts/verify-project.ts
+    - packages/dashboard/src/pages/system/forms/HttpNameSuggestion.tsx
+    - packages/dashboard/src/pages/system/forms/MountDialog.tsx
+    - packages/dashboard/src/pages/system/forms/RegistryKindFields.tsx
+    - packages/dashboard/src/pages/system/forms/registryConfig.ts
+    - packages/dashboard/test/mountDialog.dom.test.tsx
+---
+
+# 资源命名助手与 DeepSeek 预览
+
+`POST /~assistant/name` 需要认证。SDK 的 `suggestName`、`tb assistant name` 和 Dashboard 的 HTTP 挂载表单
+只预览一个候选名称。预览不创建节点、不占用路径、不改变权限，正式注册仍须重新校验路径、冲突和授权。
+
+## 默认规则与发送范围
+
+只接收 1–16 个操作标识符及可选的外部调用授权。命令行的 `--tools-file` 与表单都在客户端解析 HTTP 工具定义，
+只提取操作名。网关默认按操作名中的共同词生成建议，避开保留根和当前可见快照中的同名节点。
+不可通过建议推断隐藏资源或全局唯一性。调用方须确认名称本身可公开，已知凭据前缀过滤无法识别所有敏感内容。
+
+外部预览必须同时提交 `allowExternal: true` 与 `deepseekPath`。使用 HTTPS 网关根地址，仅本机回环允许 HTTP。
+仅将去重后的操作名作为模型输入数据。挂载配置、端点、工具定义、目录内容、其他注册信息及凭据不得进入提示词。
+
+- CLI 使用当前账户和网关，`--deepseek <path>` 指定已挂载节点。展示目标、操作名和费用提示，
+  非交互模式还须 `--yes`。不能借用设备配对密钥或临时切换到其他账户发起外部预览。
+- Dashboard 先取规则建议，每次外发单独确认。编辑表单或切换会话使旧预览失效，取消在途请求并忽略迟到结果。
+  用户主动采用时只填空路径，已有路径仅供复制建议。挂载类型等静态选项用 `enum` 与 `ui:enumNames`，
+  避免编辑时由 `oneOf` 触发 AJV 动态编译。保留 CSP 对 `unsafe-eval` 的限制。
+
+## 付费调用边界
+
+1. 要求 `system/secret` 的 `admin` 及所选挂载的 `read,call` 权限。只解析一次，绑定带 `authRef` 的内置
+   DeepSeek `actions` 导出。拒绝同名外部注册、设备节点、本地替代处理器或隐藏的 `create_chat_completion`。
+   非法授权组合、权限不足和错误挂载直接报错。
+2. 派发前用共享 StateStore 的 CAS 预扣预算，所有副本共用每 60 秒 6 次的窗口。
+   不支持 CAS、争用失败或预算耗尽均不派发。每次预览最多发起一次模型请求，限制输出长度并禁用流式响应。
+   `singleAttempt` 阻止网关重试。DeepSeek 的 OpenAI 兼容端点禁止重定向，避免重放计费请求，
+   该设置只作用于这个客户端。响应丢失、超时或取消都不能证明未计费。
+3. 外部阶段合并五秒时限和调用方取消信号。`PluginCallContext.signal` 来自宿主 Request，
+   以不可枚举属性传给 provider，不进入协议或可序列化的调用上下文。provider 须显式转交信号。
+   共享 HTTP 客户端将其与自身超时合并，覆盖请求和响应体消费。调用方取消不可重试，不转发取消原因。
+4. 仅接受正常完成的单条 JSON 建议，名称须符合短横线分隔的小写格式，证据来自原操作名集合且候选无已知冲突。
+   模型不可用、结果无效、冲突、超时或限额触发时返回 `source: local` 和稳定的 `reason`。
+   不回显模型原文、上游报错或密钥。SDK 也拒绝未授权却标记为 `deepseek` 的结果。
+
+命名调用依赖内置 `create_chat_completion` 支持新增的模型标识。该动作的 schema 由手写版本维护，
+[迁移校验](../plugins/designing-and-migrating-plugins.mdx)只排除明确新增的模型枚举，仍比对其余输入及完整输出。

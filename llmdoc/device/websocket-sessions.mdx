@@ -61,7 +61,7 @@ Node 的 `DeviceHub` 持有活 WebSocket、连接 generation 与本进程 call �
 - 实时投递不能只按 deviceId 寻址。同一设备改挂路径或更换注册密钥后，树上的旧节点仍可能可见。
   app 从命中节点提取注册者 keyId 与 mountPath，作为 `expectedRegistration` 传给宿主。
   Redis 转发须保留该约束，持有连接的 DeviceHub 在鉴权后复核连接代际及注册身份。
-  每条活连接按最新 hello 核对相对节点路径。工具声明了 `cmds` 时还要检查命令名，空表拒绝全部，省略表保留旧设备的按路径调用。
+  hello 将相对路径 `advertisedPaths` 写入设备元信息，供其他副本的[资源发现](../protocol/resource-discovery.mdx)排除撤下的节点，不存 FS 根或参数。实时投递仍按活连接核对路径及命令。工具 `cmds` 为空表拒绝全部，省略表保留旧设备的按路径调用。
   即使旧索引仍能搜到，发现注册身份冲突或活连接已撤回目标时也必须返回 `conflict`，不得投递或通过 fallback 转入 Mailbox。
   此约束仅用于宿主路由，不下发给设备。与随帧传递的调用者 `context.caller.keyId` 分属两种身份。
 
