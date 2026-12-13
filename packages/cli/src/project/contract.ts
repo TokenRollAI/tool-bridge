@@ -1,0 +1,55 @@
+import { z } from 'zod/v4'
+import { deviceNameSchema, projectNameSchema } from './address'
+
+export const projectCommands = ['git diff --stat', 'node --test'] as const
+const command = z.enum(projectCommands)
+const path = z.string().min(1).max(4096).describe('Path relative to this project. Use "." for its root.')
+const bound = z.strictObject({ binding: z.uuid().describe('Current grant returned by info. Never switch grants implicitly.') })
+const version = z.string().min(1).max(128)
+const directory = path.optional().default('.')
+const edit = z.strictObject({ oldText: z.string().min(1), newText: z.string() })
+
+export const projectInputs = {
+  info: z.strictObject({}),
+  list: bound.extend({ path: directory }),
+  read: bound.extend({ path }),
+  edit: bound.extend({ path, version, edits: z.array(edit).min(1).max(128) }),
+  grep: bound.extend({
+    path: directory,
+    pattern: z.string().min(1).max(2048),
+    literal: z.boolean().optional(),
+    ignoreCase: z.boolean().optional(),
+    limit: z.int().min(1).max(200).optional(),
+    glob: z.string().min(1).max(512).optional(),
+  }),
+  run: bound.extend({ command }),
+}
+
+const display = z.string().min(1).refine(value => !value.includes('\0'))
+export const projectResults = {
+  info: bound.extend({
+    name: projectNameSchema, deviceId: deviceNameSchema,
+    editable: z.boolean(), commands: z.array(command),
+    expiresAt: z.iso.datetime().optional(),
+  }),
+  list: z.strictObject({
+    entries: z.array(z.strictObject({ name: display, kind: z.enum(['directory', 'file']) })),
+    truncated: z.boolean(),
+  }),
+  read: z.strictObject({ content: z.string(), version }),
+  edit: z.strictObject({ version }),
+  grep: z.strictObject({
+    matches: z.array(z.strictObject({ path: display, text: z.string(), line: z.int().positive() })),
+    truncated: z.boolean(),
+  }),
+  run: z.object({
+    stdout: z.string(), stderr: z.string(), exitCode: z.int(), stdoutTruncated: z.boolean(),
+    stderrTruncated: z.boolean(), outcome: z.enum(['exited', 'signaled', 'timed_out']),
+    signal: z.string().optional(), startedAt: z.string(), completedAt: z.string(),
+  }),
+}
+
+export type ProjectCommand = typeof projectCommands[number]
+export type ProjectInfo = z.infer<typeof projectResults.info>
+export type ProjectEdit = z.infer<typeof edit>
+export type GrepOptions = Pick<z.infer<typeof projectInputs.grep>, 'ignoreCase' | 'literal' | 'glob' | 'limit'>

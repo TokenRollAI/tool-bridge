@@ -30,6 +30,7 @@ import {
 import WS, { type ClientOptions } from 'ws'
 import { assertDeviceSessionPaths, deviceSessionBindings, sessionExposeNodes } from './deviceSessions'
 import { createFileDeviceOperationJournal } from './deviceMailboxJournal'
+import { createProjectRuntime } from './project/runtime'
 import { CliError } from './http'
 
 export { deviceWsUrl }
@@ -43,6 +44,7 @@ export interface DeviceConnectionOptions {
   onMailboxError?: (error: Error) => void
   onReady?: (mountPath: string) => void
   onStateChange?: (state: DeviceConnectionState) => void
+  projects?: boolean
   shellSessionPath?: string
   sk: string
 }
@@ -123,6 +125,10 @@ function cliError(error: unknown): CliError {
 }
 
 export function startDeviceConnection(opts: DeviceConnectionOptions): DeviceConnectionHandle {
+  if (opts.projects && (Object.keys(opts.expose).length || opts.mountPath || opts.commandProfiles?.length || opts.shellSessionPath)) {
+    throw new CliError('Projects cannot be mixed with other exposures or custom mount paths')
+  }
+  let projects: ReturnType<typeof createProjectRuntime> | undefined
   const shell = opts.expose.shell === undefined
     ? undefined
     : createShellExecutor({ allow: opts.expose.shell.allow ?? [] })
@@ -187,6 +193,7 @@ export function startDeviceConnection(opts: DeviceConnectionOptions): DeviceConn
     const mount = slash < 0 ? call.path : call.path.slice(0, slash)
     const cmd = slash < 0 ? '' : call.path.slice(slash + 1)
     try {
+      if (projects) return await projects.invoke(mount, cmd, call)
       if (sessionPaths.has(mount)) {
         return await sessions.invoke(mount, cmd, call.arguments, {
           ...(call.context === undefined ? {} : { caller: call.context.caller }),
@@ -310,7 +317,13 @@ export function startDeviceConnection(opts: DeviceConnectionOptions): DeviceConn
   const connection = openPortableDeviceConnection({
     baseUrl: opts.baseUrl,
     deviceId: opts.deviceId,
-    expose: async () => expose,
+    expose: async () => {
+      if (!opts.projects) return expose
+      // Re-read the saved roots at every handshake; never keep a stale project handler across reconnects.
+      projects = undefined
+      projects = createProjectRuntime(opts.baseUrl, opts.deviceId)
+      return { ...expose, nodes: projects.nodes }
+    },
     mountPath: opts.mountPath,
     webSocketFactory: nodeWebSocketFactory,
     credentialProvider,

@@ -85,6 +85,56 @@ tb help docs/context7            # 节点级 ~help(工具索引)
 tb call docs/context7/resolve-library-id --args '{"query":"react"}'
 ```
 
+## 用 Pi 打开另一台设备上的项目
+
+本地分支试用时在仓库根运行 `pnpm --filter @tool-bridge/cli build`，用 `node packages/cli/dist/index.js` 代替下文的 `tb`。启动 Pi 要求 Node 22+ 的 npm 版 CLI 和同目录的 `dist/project-pi.js`。本轮验证了 Pi 1.5.2。设备端正文搜索需要 `rg`。设备使用独立二进制时，运行 Node 测试还需要在 PATH 中提供 `node`。
+
+**先准备两个身份。** 当前版本沿用已配置的网关和密钥。网关地址必须是 HTTPS 根地址，只有回环测试可用 HTTP。管理员在受信任终端执行以下命令，分别保管两次签发的凭据。不要把明文密钥写进参数、共享文件或日志。
+
+```sh
+tb sk create --owner device:mac --scope 'device/mac/**:register' --register-path device/mac
+tb sk create --owner agent:reviewer --scope 'device/mac/projects/bridge:read,call'
+```
+
+在设备和调用端分别使用可信终端。先检查 `TB_SK` 和 `TB_BASE_URL`，它们会覆盖本地档案。使用交互式登录时，先在当前终端运行 `unset TB_SK TB_BASE_URL`，按提示粘贴对应密钥。
+
+**在设备上**，用第一把密钥登录同一个网关。把接收方的公开密钥 ID（第二次返回的 UUID，可由管理员用 `tb sk list` 核对）填入下方变量。不要填写密钥本身。
+
+```sh
+tb login --profile device --base-url https://bridge.example
+REVIEWER_ID='<接收方密钥 ID>'
+tb share ./my-repo --device-id mac --name bridge --to "$REVIEWER_ID"
+tb connect --device-id mac --projects
+```
+
+首次预览后确认。默认长期、只读、不开 Shell。重复相同授权无需再批。前台退出会离线，原授权保留。Linux 用户服务可在分享后用 `tb daemon install --device-id mac --projects` 代替前台连接。请使用独立设备 ID，不与既有普通设备连接争用。新增项目名须重新连接以更新目录。已连接项目每次请求都会检查本地授权。
+
+**在调用端**，用第二把密钥登录。先验证绑定再打开会话。日常只需最后一条命令。
+
+```sh
+tb login --profile reviewer --base-url https://bridge.example
+tb project info device/mac/projects/bridge
+tb project open device/mac/projects/bridge --check
+tb project open device/mac/projects/bridge
+```
+
+`--check` 启动 Pi 检查扩展和绑定，不发起模型对话。正式会话由已安装的 Pi 管理模型及其费用。确认状态栏显示目标设备和项目，再用相对路径查看目录、读文件和搜索正文。切换项目要重新打开。Pi 的本地设置、附件、剪贴板和界面仍在宿主权限下，不能把它当作系统级沙箱。
+
+### 修改或撤回授权
+
+```sh
+# 同一目录同一接收方，增加编辑已有文件和查看 Git 差异的权限
+tb share ./my-repo --device-id mac --name bridge --to "$REVIEWER_ID" --edit --git-diff
+tb share list --device-id mac
+tb share revoke bridge --device-id mac --to "$REVIEWER_ID"
+```
+
+- 每次提交完整范围。去掉 `--edit` 会收回编辑能力。扩大范围须确认，权限变化后既有绑定失效，请重新打开。自动化须明确传 `--yes`。限时授权使用 `--ttl 7200`（秒）。同一接收方已有长期授权时，先撤销或另选密钥。
+- `--git-diff` 只允许精确命令 `git diff --stat`，可能显示文件过滤范围以外的路径。另加 `--node-test` 才允许运行 `node --test`。**测试以设备上的系统用户执行项目代码，能访问项目外的内容。** 仅给可信代码和接收方开放，建议使用隔离账户。撤销不能回滚已执行的命令。
+- 文件工具不提供随意写入、新建或删除。先读再改，旧版本或重复匹配会报冲突。仅处理 256 KiB 以内的 UTF-8 文本。默认排除隐藏路径、依赖和构建目录、密钥类文件、软链接和多链接文件，按目录应用 `.gitignore`、`.ignore`、`.rgignore`、`.tbignore`。过滤不能识别源码里内嵌的秘密。
+- 普通设备的 `--fs`、`--allow`、`--command-profile`、`--path` 不能和 `--projects` 混用。网关的 read/call 权限和设备端给密钥 ID 的批准须同时满足。共享的显示名及工具元数据按网关可见范围展示，不含本机绝对根或批准名单。
+- Tailscale 用户可运行 `tb project doctor --json` 对照本机 Tailscale 节点与系统 DNS。结果 `matched`、`mismatch`、`unverified` 仅说明地址核对结果。不探测网关，不自动换地址，不表示已经建立设备直达连接。
+
 ## 把 Linux 机器作为 daemon 接入
 
 Linux + systemd 上不需要手写 unit。先用一把只允许注册该设备路径的 Device SK 建立独立

@@ -47,6 +47,12 @@ describe('未知 flag 必须报错(事故回归)', () => {
 
   it('每个叶子命令的未知 flag 都报错', async () => {
     const cases: string[][] = [
+      ['project', 'open', 'device/mac/projects/bridge', '--bogus'],
+      ['project', 'info', 'device/mac/projects/bridge', '--bogus'],
+      ['project', 'doctor', '--bogus'],
+      ['share', 'add', '.', '--to', 'caller', '--bogus'],
+      ['share', 'list', '--bogus'],
+      ['share', 'revoke', 'bridge', '--to', 'caller', '--bogus'],
       ['setup', 'status', '--bogus'],
       ['setup', 'pair', '--directory', '/tmp/bootstrap', '--bogus'],
       ['setup', 'defaults', '--token-file', 'token', '--bogus'],

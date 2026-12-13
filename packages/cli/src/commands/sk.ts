@@ -96,7 +96,7 @@ export function skCreateCommand() {
 Examples:
   tb sk create --owner agent:researcher --scope 'docs/**:read,call' --description "read-only docs agent"
   tb sk create --owner user:alice --scope '**:read,write,call,register,admin'
-  tb sk create --owner device:build-01 --scope 'device/build-01/**:read,call' --register-path device/build-01`,
+  tb sk create --owner device:build-01 --scope 'device/build-01/**:register' --register-path device/build-01`,
     )
     .action(async (opts) => {
       const asJson = Boolean(opts.json)
@@ -107,7 +107,7 @@ Examples:
       const registerPaths = opts.registerPath
       // 既无 scope 又无 register-path = 一把什么都做不了的 key。这在人类交互下几乎总是漏给了
       // --scope,静默签出会让人以为成功了、实际调用全被拒。TTY 下确认一次;--json/脚本放行
-      // (device-only key 合法地可以没有 scope,只靠 register-path)。
+      // (设备注册仍须 register 权限,register-path 只限定路径)。
       if (scopes.length === 0 && registerPaths.length === 0 && !asJson) {
         await confirmDestructive(
           opts,

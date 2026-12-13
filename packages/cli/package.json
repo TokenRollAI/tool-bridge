@@ -1,6 +1,6 @@
 {
   "name": "@tool-bridge/cli",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "description": "tb \u2014 Tool Bridge CLI: one gateway for HTBP/MCP/HTTP tools, contexts, and device shells",
   "type": "module",
   "license": "MIT",
@@ -29,18 +29,23 @@
     "typecheck": "tsc --noEmit",
     "build": "tsup",
     "build:binary": "sh scripts/build-binary.sh",
+    "verify:project": "pnpm build && tsx scripts/verify-project.ts",
     "dev": "tsx src/index.ts",
     "test": "vitest run"
   },
   "dependencies": {
     "@clack/prompts": "^1.7.0",
     "commander": "~15.0.0",
+    "ignore": "^7.0.6",
     "marked": "^15.0.12",
     "marked-terminal": "^7.3.0",
     "p-retry": "^7.1.1",
     "partysocket": "catalog:",
+    "proper-lockfile": "catalog:",
+    "write-file-atomic": "catalog:",
     "ws": "catalog:",
-    "yaml": "^2.9.0"
+    "yaml": "^2.9.0",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@commander-js/extra-typings": "15.0.0",
@@ -50,6 +55,8 @@
     "@tool-bridge/sdk": "workspace:*",
     "@types/marked-terminal": "^6.1.1",
     "@types/node": "catalog:",
+    "@types/proper-lockfile": "catalog:",
+    "@types/write-file-atomic": "catalog:",
     "@types/ws": "catalog:",
     "chokidar": "^4.0.3",
     "tsup": "catalog:",

@@ -11,6 +11,7 @@ import { assertDeviceSessionPaths, deviceSessionBindings, sessionExposeNodes } f
 import { collect, resolveTarget, withGlobalOpts } from '../args'
 import { asArray, printJson, printLine } from '../output'
 import { runDeviceConnection } from '../deviceRuntime'
+import { projectOrigin } from '../project/address'
 import { resolveDeviceId } from '../deviceId'
 import { CliError } from '../http'
 
@@ -23,6 +24,7 @@ export interface ConnectArgs {
   fsReadonly?: boolean
   json?: boolean
   path?: string
+  projects?: boolean
   /** `--no-shell` → false;缺省(undefined)= 暴露 shell。 */
   shell?: boolean
   shellSessionPath?: string
@@ -37,6 +39,7 @@ export interface PreparedConnect {
   deviceId: string
   expose: DeviceExpose
   mountPath?: string
+  projects?: boolean
   shellSessionPath?: string
   sk: string
 }
@@ -149,6 +152,13 @@ export function prepareConnect(args: ConnectArgs): PreparedConnect {
   }
   if (!target.sk) throw new CliError('missing SK: pass --sk, set TB_SK, or run tb login')
   const deviceId = resolveDeviceId(args.deviceId ? String(args.deviceId) : undefined)
+  if (args.projects) {
+    if (args.path || args.shellSessionPath || args.fsReadonly
+      || asArray(args.allow).length || asArray(args.fs).length || asArray(args.commandProfile).length) {
+      throw new CliError('--projects cannot be mixed with --path, --allow, --fs or command profiles')
+    }
+    return { projects: true, deviceId, baseUrl: projectOrigin(target.baseUrl), sk: target.sk, expose: {} }
+  }
   const commandProfiles = readCommandProfiles(asArray(args.commandProfile))
   const expose = buildExpose(args, commandProfiles)
   return {
@@ -189,6 +199,7 @@ export function connectCommand() {
       'Connect this machine as a device (long-running; exposes shell, fs, and/or structured commands)',
     )
     .argument('[url]', 'Gateway base URL (mutually exclusive with --base-url)')
+    .option('--projects', 'Serve approved projects only (tb share). No general shell or fs.')
     .option('--device-id <id>', 'Override stable local device id')
     .option('--path <path>', 'Mount path (default: device/<device-id>)')
     .option(
@@ -211,6 +222,7 @@ export function connectCommand() {
       'after',
       `
 Examples:
+  tb connect --projects                         # grants from tb share
   tb connect --allow git --allow npm            # shell restricted to git/npm
   tb connect --no-shell --fs ~/projects --fs-readonly
   tb connect --no-shell --command-profile ./device-ops.json

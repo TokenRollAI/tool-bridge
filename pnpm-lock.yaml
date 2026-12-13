@@ -24,6 +24,12 @@ catalogs:
     '@types/node':
       specifier: ^26.1.0
       version: 26.1.0
+    '@types/proper-lockfile':
+      specifier: ^4.1.4
+      version: 4.1.4
+    '@types/write-file-atomic':
+      specifier: ^4.0.3
+      version: 4.0.3
     '@types/ws':
       specifier: 8.18.1
       version: 8.18.1
@@ -33,6 +39,9 @@ catalogs:
     partysocket:
       specifier: 1.3.0
       version: 1.3.0
+    proper-lockfile:
+      specifier: ^4.1.2
+      version: 4.1.2
     tsup:
       specifier: ^8.5.1
       version: 8.5.1
@@ -45,6 +54,9 @@ catalogs:
     vitest:
       specifier: ^4.1.10
       version: 4.1.10
+    write-file-atomic:
+      specifier: ^7.0.0
+      version: 7.0.1
     ws:
       specifier: 8.21.0
       version: 8.21.0
@@ -174,6 +186,9 @@ importers:
       commander:
         specifier: ~15.0.0
         version: 15.0.0
+      ignore:
+        specifier: ^7.0.6
+        version: 7.0.6
       marked:
         specifier: ^15.0.12
         version: 15.0.12
@@ -186,12 +201,21 @@ importers:
       partysocket:
         specifier: 'catalog:'
         version: 1.3.0(react@19.2.7)
+      proper-lockfile:
+        specifier: 'catalog:'
+        version: 4.1.2
+      write-file-atomic:
+        specifier: 'catalog:'
+        version: 7.0.1
       ws:
         specifier: 'catalog:'
         version: 8.21.0
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
+      zod:
+        specifier: 'catalog:'
+        version: 4.4.3
     devDependencies:
       '@commander-js/extra-typings':
         specifier: 15.0.0
@@ -214,6 +238,12 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.0
+      '@types/proper-lockfile':
+        specifier: 'catalog:'
+        version: 4.1.4
+      '@types/write-file-atomic':
+        specifier: 'catalog:'
+        version: 4.0.3
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.1
