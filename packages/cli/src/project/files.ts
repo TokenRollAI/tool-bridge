@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
 import ignore from 'ignore'
 import type { GrepOptions, ProjectEdit } from './contract'
+import { isAgentSessionFile } from '../agentSession'
 import { searchText } from './fileSearch'
 
 const MAX_BYTES = 256 * 1024
@@ -102,7 +103,8 @@ async function textOf(file: Entry): Promise<string | undefined> {
     if (n !== current.size || (await fd.stat()).ctimeMs !== current.ctimeMs) conflict()
     const content = bytes.subarray(0, n)
     if (content.includes(0) || !isUtf8(content)) return undefined
-    return content.toString()
+    const text = content.toString()
+    return isAgentSessionFile(text) ? undefined : text
   } finally {
     await fd.close()
   }

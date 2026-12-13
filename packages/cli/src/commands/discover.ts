@@ -73,7 +73,10 @@ export async function uniqueResource(target: Target, input: DiscoverInput): Prom
     error.hint = 'Use tb discover to inspect matches. ' + choices.join(', ')
     throw error
   }
-  if (hit.presence && hit.presence !== 'online') {
+  // A registered agent can receive grants while its windows are offline. Bind
+  // the grant to its key ID. Device/project bindings still require a live route.
+  const offlineAgent = hit.kind === 'agent' && hit.agentId && hit.presence === 'offline'
+  if (hit.presence && hit.presence !== 'online' && !offlineAgent) {
     throw new CliError('The requested resource is ' + hit.presence + '. Reconnect its device and retry.', 'unavailable')
   }
   return hit

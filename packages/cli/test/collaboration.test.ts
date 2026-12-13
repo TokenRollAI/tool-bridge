@@ -1,0 +1,319 @@
+import {
+  chmodSync, existsSync, linkSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from 'node:fs'
+import { type AgentProfile, type AgentSession, type AgentTask } from '@tool-bridge/sdk/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ProjectFiles } from '../src/project/files'
+import { resetFetch, setFetch } from '../src/http'
+import { runMain } from '../src/main'
+
+const origin = 'https://gateway.example'
+const key = 'tbk_collaboration_fixture'
+const name = 'reviewer'
+const uri = 'agent://' + name
+const sessionId = randomUUID()
+const token = 'r'.repeat(43)
+const otherToken = 'z'.repeat(43)
+const sessionUri = `session://${name}/${sessionId}`
+const expiresAt = new Date(Date.now() + 3600_000).toISOString()
+const session = { name, sessionId, token, expiresAt } satisfies AgentSession
+const proof = { name, sessionId, token }
+const profile = {
+  name, uri, id: randomUUID(), keyId: randomUUID(), description: '只读评审', presence: 'online',
+  sessions: [{ id: sessionId, uri: sessionUri, expiresAt }],
+} satisfies AgentProfile
+const createdAt = new Date().toISOString()
+const task: AgentTask = {
+  id: randomUUID(), to: uri, recipientId: profile.id, senderId: randomUUID(),
+  requestId: randomUUID(), instruction: '请核对改动', state: 'pending',
+  createdAt, expiresAt, updatedAt: createdAt,
+}
+const claimed: AgentTask = { ...task, state: 'claimed', claimantId: sessionId }
+const previousExit = process.exitCode
+let home: string
+let file: string
+
+function mock(...responses: unknown[]) {
+  const fetcher = vi.fn<typeof fetch>(async () => {
+    const next = responses.shift()
+    if (next instanceof Error) throw next
+    if (next === undefined) throw new Error('Unexpected request')
+    return next instanceof Response ? next : Response.json(next)
+  })
+  setFetch(fetcher)
+  return fetcher
+}
+
+async function invoke(...args: string[]) {
+  process.exitCode = 0
+  const out = vi.mocked(process.stdout.write)
+  const err = vi.mocked(process.stderr.write)
+  out.mockClear()
+  err.mockClear()
+  const result = await runMain(args, { from: 'user' })
+  const stdout = out.mock.calls.map(([s]) => String(s)).join('')
+  const stderr = err.mock.calls.map(([s]) => String(s)).join('')
+  for (const secret of [key, token, otherToken]) expect(stdout + stderr).not.toContain(secret)
+  expect(process.exitCode).toBe(result.ok ? 0 : 1)
+  return { ...result, stdout, stderr }
+}
+
+async function json(...args: string[]) {
+  const result = await invoke(...args, '--json')
+  expect(result.stderr).toBe('')
+  return JSON.parse(result.stdout)
+}
+
+function requests(fetcher: ReturnType<typeof mock>) {
+  return fetcher.mock.calls.map(([url, init]) => {
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ' + key)
+    expect(String(url)).toMatch(/^https:\/\/gateway\.example\/~(agents|tasks)\/[a-z]+$/)
+    return [String(url).slice(origin.length), JSON.parse(String(init?.body))]
+  })
+}
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'tb-collab-'))
+  file = join(home, 'window.json')
+  vi.stubEnv('XDG_CONFIG_HOME', join(home, 'config'))
+  vi.stubEnv('TB_BASE_URL', origin)
+  vi.stubEnv('TB_SK', key)
+  vi.stubEnv('TB_AGENT_SESSION_FILE', undefined)
+  vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+  vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+  mock()
+})
+
+afterEach(() => {
+  process.exitCode = previousExit
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+  resetFetch()
+  rmSync(home, { force: true, recursive: true })
+})
+
+describe('registered agents and session files', () => {
+  it('registers and lists with global flags at root, group and leaf, including exact names and paging', async () => {
+    const page = { items: [profile], cursor: 'reviewer' }
+    const fetcher = mock(profile, page, { items: [profile] })
+    expect(JSON.parse((await invoke('--json', 'agent', 'register', name, '--description', profile.description)).stdout)).toEqual(profile)
+    expect(JSON.parse((await invoke('agent', '--json', 'ls', '--limit', '1', '--cursor', 'docs')).stdout)).toEqual(page)
+    expect(await json('agent', 'ls', '--name', name)).toEqual({ items: [profile] })
+    expect(requests(fetcher)).toEqual([
+      ['/~agents/register', { name, description: profile.description }],
+      ['/~agents/list', { cursor: 'docs', limit: 1 }],
+      ['/~agents/list', { name }],
+    ])
+  })
+
+  it('keeps a distinct file per window and renews or closes only the requested session', async () => {
+    const other = join(home, 'sessions', 'second.json')
+    const second = { ...session, sessionId: randomUUID(), token: otherToken }
+    const renewed = { ...session, expiresAt: new Date(Date.now() + 5400_000).toISOString() }
+    const fetcher = mock(session, second, renewed, { closed: true })
+    vi.stubEnv('TB_AGENT_SESSION_FILE', file)
+    expect(await json('agent', 'open', name)).toEqual({ name, sessionId, uri: sessionUri, expiresAt })
+    const first = readFileSync(file, 'utf8')
+    expect(first).toContain(token)
+    expect(first).not.toContain(key)
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(await json('agent', 'open', name)).toMatchObject({ ok: false, code: 'conflict' })
+    expect(readFileSync(file, 'utf8')).toBe(first)
+    expect(await json('agent', 'open', name, '--session-file', other)).toMatchObject({ sessionId: second.sessionId })
+    expect(await json('agent', 'heartbeat')).toMatchObject({ sessionId, expiresAt: renewed.expiresAt })
+    expect(readFileSync(file, 'utf8')).toContain(renewed.expiresAt)
+    expect(await json('agent', 'close')).toEqual({ closed: true })
+    expect(existsSync(file)).toBe(false)
+    expect(readFileSync(other, 'utf8')).toContain(otherToken)
+    expect(requests(fetcher)).toEqual([
+      ['/~agents/open', { name }], ['/~agents/open', { name }], ['/~agents/heartbeat', proof], ['/~agents/close', proof],
+    ])
+  })
+
+  it('does not send proof to another origin or from a different login, even with a matching owner', async () => {
+    const fetcher = mock(session)
+    vi.stubEnv('TB_AGENT_SESSION_FILE', file)
+    await json('agent', 'open', name)
+    vi.stubEnv('TB_BASE_URL', 'https://other.example')
+    expect(await json('agent', 'heartbeat')).toMatchObject({ code: 'permission_denied' })
+    vi.stubEnv('TB_BASE_URL', origin)
+    vi.stubEnv('TB_SK', 'tbk_another')
+    expect(await json('task', 'claim', task.id)).toMatchObject({ code: 'permission_denied' })
+    expect(await json('agent', 'close')).toMatchObject({ code: 'permission_denied' })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(existsSync(file)).toBe(true)
+  })
+
+  it('will not replace an unrelated file that appeared while opening a session', async () => {
+    const fetcher = mock()
+    fetcher.mockImplementationOnce(async () => {
+      writeFileSync(file, 'unrelated', { mode: 0o600 })
+      return Response.json(session)
+    })
+    expect(await json('agent', 'open', name, '--session-file', file)).toMatchObject({ code: 'conflict' })
+    expect(readFileSync(file, 'utf8')).toBe('unrelated')
+  })
+
+  it('will not renew or close the same file while another session change is pending', async () => {
+    vi.stubEnv('TB_AGENT_SESSION_FILE', file)
+    const fetcher = mock(session)
+    await json('agent', 'open', name)
+    const started = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<Response>()
+    fetcher.mockImplementationOnce(async () => {
+      started.resolve()
+      return released.promise
+    })
+    const pending = runMain(['agent', 'heartbeat', '--json'], { from: 'user' })
+    await started.promise
+    try {
+      expect(await json('agent', 'close')).toMatchObject({ code: 'conflict' })
+      expect(fetcher).toHaveBeenCalledTimes(2)
+    } finally {
+      released.resolve(Response.json(session))
+      expect(await pending).toEqual({ ok: true })
+    }
+    expect(readFileSync(file, 'utf8')).toContain(token)
+  })
+
+  it('keeps proof after failed heartbeats, invalid session replies and uncertain close outcomes', async () => {
+    const fetcher = mock(session, Response.json({ code: 'permission_denied', message: token }, { status: 403 }),
+      { ...session, sessionId: randomUUID(), token: otherToken }, new Error(token))
+    vi.stubEnv('TB_AGENT_SESSION_FILE', file)
+    await json('agent', 'open', name)
+    const before = readFileSync(file)
+    expect(await json('agent', 'heartbeat')).toMatchObject({ ok: false, code: 'permission_denied' })
+    expect(await json('agent', 'heartbeat')).toMatchObject({ ok: false, outcome: 'unknown' })
+    expect(await json('agent', 'close')).toMatchObject({ ok: false, outcome: 'unknown' })
+    expect(readFileSync(file)).toEqual(before)
+    expect(fetcher).toHaveBeenCalledTimes(4)
+  })
+
+  it.skipIf(process.platform === 'win32')('refuses unsafe file types, permissions and damaged session data before dispatch', async () => {
+    const fetcher = mock(session)
+    vi.stubEnv('TB_AGENT_SESSION_FILE', file)
+    chmodSync(home, 0o755)
+    expect(await json('agent', 'open', name)).toMatchObject({ code: 'permission_denied' })
+    chmodSync(home, 0o700)
+    await json('agent', 'open', name)
+    chmodSync(file, 0o644)
+    expect(await json('agent', 'heartbeat')).toMatchObject({ code: 'permission_denied' })
+    chmodSync(file, 0o600)
+    const alias = join(home, 'alias.json')
+    symlinkSync(file, alias)
+    expect(await json('agent', 'close', '--session-file', alias)).toMatchObject({ code: 'permission_denied' })
+    rmSync(alias)
+    linkSync(file, alias)
+    expect(await json('agent', 'heartbeat')).toMatchObject({ code: 'permission_denied' })
+    rmSync(alias)
+    writeFileSync(file, 'broken' + token)
+    expect(await json('agent', 'close')).toMatchObject({ code: 'unavailable' })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('never forwards session files as instructions, reports, or shared project text', async () => {
+    const fetcher = mock(session)
+    vi.stubEnv('TB_AGENT_SESSION_FILE', file)
+    await json('agent', 'open', name)
+    expect(await json('delegate', uri, '--instruction-file', file)).toMatchObject({ code: 'invalid_argument' })
+    expect(await json('task', 'complete', task.id, '--report-file', file)).toMatchObject({ code: 'invalid_argument' })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    const files = new ProjectFiles(home)
+    await expect(files.read('window.json')).rejects.toMatchObject({ code: 'invalid_argument' })
+    await expect(files.edit('window.json', 'v1', [])).rejects.toMatchObject({ code: 'invalid_argument' })
+    expect((await files.grep('token', 'window.json')).matches).toEqual([])
+    const publicJson = JSON.stringify({ kind: 'example', session: {} })
+    writeFileSync(join(home, 'data.json'), publicJson)
+    expect((await files.read('data.json')).content).toBe(publicJson)
+  })
+})
+
+describe('delegation receipts and claims', () => {
+  it('preserves UTF-8 file contents, a versioned reference and exact session target', async () => {
+    const instruction = '核验第 1 行。\n'
+    const input = { instruction, requestId: task.requestId, to: sessionUri, reference: 'context://bridge/src/App.ts', version: 'v1' }
+    const fetcher = mock({ ...task, ...input })
+    const path = join(home, 'review.md')
+    writeFileSync(path, instruction)
+    expect(await json('delegate', sessionUri, '--instruction-file', path, '--request-id', input.requestId,
+      '--reference', input.reference, '--revision', input.version)).toEqual({ ...task, ...input })
+    expect(requests(fetcher)).toEqual([['/~tasks/create', input]])
+  })
+
+  it('reports the generated request ID after a lost receipt and never retries on its own', async () => {
+    const fetcher = mock(new Error('network unavailable'))
+    const result = await json('delegate', uri, task.instruction)
+    expect(result).toMatchObject({ ok: false, outcome: 'unknown', kind: 'network' })
+    expect(result.requestId).toMatch(/^[a-f0-9-]{36}$/)
+    expect(result.hint).toContain('--request-id ' + result.requestId)
+    expect(requests(fetcher)).toEqual([['/~tasks/create', { to: uri, instruction: task.instruction, requestId: result.requestId }]])
+    mock({ ...task, requestId: result.requestId })
+    expect(await json('delegate', uri, task.instruction, '--request-id', result.requestId)).toEqual({ ...task, requestId: result.requestId })
+  })
+
+  it('normalizes a caller-supplied UUID in the request and the receipt recovery hint', async () => {
+    const fetcher = mock(new Error('network unavailable'))
+    const requestId = '4a61e699-c0ad-47f6-bdda-3654c11bd489'
+    const result = await json('delegate', uri, task.instruction, '--request-id', requestId.toUpperCase())
+    expect(result.requestId).toBe(requestId)
+    expect(result.hint).toContain('--request-id ' + requestId)
+    expect(requests(fetcher)).toEqual([['/~tasks/create', { to: uri, instruction: task.instruction, requestId }]])
+  })
+
+  it('uses the right mailbox, shows an empty page cursor and retrieves or cancels by ID', async () => {
+    const fetcher = mock({ items: [task] }, { items: [], cursor: 'next' }, task, { ...task, state: 'cancelled' })
+    expect(await json('task', 'ls')).toEqual({ items: [task] })
+    expect((await invoke('task', 'ls', '--box', 'sent', '--cursor', 'prev', '--limit', '1')).stdout).toContain('next cursor: next')
+    expect(await json('task', 'get', task.id)).toEqual(task)
+    expect(await json('task', 'cancel', task.id)).toMatchObject({ state: 'cancelled' })
+    expect(requests(fetcher)).toEqual([
+      ['/~tasks/list', { box: 'inbox' }], ['/~tasks/list', { box: 'sent', limit: 1, cursor: 'prev' }],
+      ['/~tasks/get', { id: task.id }], ['/~tasks/cancel', { id: task.id }],
+    ])
+  })
+
+  it.each([['complete', 'completed'], ['decline', 'declined']])('sends the proof only in claim and %s request bodies', async (action, state) => {
+    const report = '已完成核验\n'
+    const fetcher = mock(session, claimed, { ...claimed, state, report })
+    const path = join(home, 'report.md')
+    writeFileSync(path, report)
+    await json('agent', 'open', name, '--session-file', file)
+    expect(await json('task', 'claim', task.id, '--session-file', file)).toEqual(claimed)
+    expect(await json('task', action, task.id, '--session-file', file, '--report-file', path)).toEqual({ ...claimed, state, report })
+    expect(requests(fetcher)).toEqual([
+      ['/~agents/open', { name }], ['/~tasks/claim', { id: task.id, session: proof }],
+      ['/~tasks/' + action, { id: task.id, report, session: proof }],
+    ])
+  })
+
+  it('sanitizes terminal control sequences without changing JSON', async () => {
+    const instruction = '\x1b[2Jreview\x07\nagain'
+    const item = { ...claimed, instruction, state: 'needs_review' }
+    mock(item, item)
+    const text = (await invoke('task', 'get', task.id)).stdout
+    expect(text).toContain('needs_review')
+    expect(text).toContain('review')
+    expect(text).not.toContain('\x1b')
+    expect(text).not.toContain('\x07')
+    expect(await json('task', 'get', task.id)).toEqual(item)
+  })
+
+  it('rejects invalid combinations, unsafe gateways and missing proofs without dispatch', async () => {
+    const fetcher = mock()
+    for (const args of [
+      ['agent', 'register', 'bad/path'], ['agent', 'ls', '--cursor', 'c', '--name', name],
+      ['agent', 'ls', '--limit', '101'], ['agent', 'open', name], ['agent', 'heartbeat', '--session-file', '-'],
+      ['agent', 'ls', '--base-url', 'http://other.example'], ['agent', 'close', '--session-file', file],
+      ['delegate', 'context://bridge', 'review'], ['delegate', uri], ['delegate', uri, ' '],
+      ['delegate', uri, 'review', '--instruction-file', 'a'], ['delegate', uri, 'review', '--revision', 'v1'],
+      ['delegate', uri, 'review', '--reference', 'context://bridge'], ['delegate', uri, 'review', '--request-id', 'bad'],
+      ['task', 'claim', task.id], ['task', 'ls', '--limit', '101'], ['task', 'ls', '--box', 'bad'],
+      ['task', 'get', 'bad'], ['task', 'complete', task.id], ['task', 'decline', task.id, 'sorry', '--report-file', 'a'],
+    ]) expect(await json(...args), args.join(' ')).toMatchObject({ ok: false })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+})

@@ -1,5 +1,6 @@
 import { Command, type CommandUnknownOpts } from 'commander'
 import { pubCommand, subCommand, topicCommand, waitCommand } from './commands/events'
+import { agentCommand, delegateCommand, taskCommand } from './commands/collaboration'
 import { configCommand, setupCommand, storageCommand } from './commands/management'
 import { integrationCommand } from './commands/integration'
 import { maintenanceCommand } from './commands/maintenance'
@@ -60,6 +61,7 @@ function showGlobalOptionsInHelp(command: CommandUnknownOpts): void {
  * - store upload/stat/get/share/revoke-share/rm/list:部署级默认对象存储。
  * - skill ls/get/search/publish/rm/mount/unmount:skillhub(Agent Skill 仓库)。
  * - connect、daemon、device ls、mount fs:设备反向注册与本机守护。
+ * - agent、delegate、task:接收方注册、窗口会话、委托与报告。
  * - plugin register/list/get/update/health/rm:插件注册表。
  *
  * commander 严格解析:未知 flag / 多余 positional / 缺 required 一律报错退出,
@@ -98,6 +100,9 @@ Operational feedback (when troubleshooting):
   program.addCommand(noteCommand())
   program.addCommand(feedbackCommand())
   program.addCommand(discoverCommand())
+  program.addCommand(agentCommand())
+  program.addCommand(delegateCommand())
+  program.addCommand(taskCommand())
   program.addCommand(assistantCommand())
   program.addCommand(searchCommand())
   program.addCommand(lsCommand())

@@ -126,7 +126,7 @@ tb project open bridge
 tb project open device://mac/projects/bridge
 ```
 
-短名只在当前网关、当前身份和指定类型下解析。重名、离线或结果不完整时不会自动选一台。发现只读取登记信息。打开项目还会核对设备上的目录授权，启动 Pi 的要求见下一节。
+短名只在当前网关、当前身份和指定类型下解析。重名、离线或结果不完整时不会自动选一台。发现只读取登记信息。打开项目还会核对设备上的目录授权，详见[用 Pi 打开另一台设备上的项目](#用-pi-打开另一台设备上的项目)。
 
 | 想知道什么 | 命令 |
 |---|---|
@@ -138,7 +138,9 @@ tb project open device://mac/projects/bridge
 
 文件与技能的地址只定位到所属节点。命令是否存在以 `tb help` 为准，`tb call` 仍使用完整命令路径。精确查询可加 `--exact`。自动化只有在精确查询返回 `found`、`partial=false` 且只有一项时才可按名字选择。注册表扫描不完整时用 `--path <节点路径>` 指定节点。
 
-若设备上也有同一网关的个人登录，可以用 `tb share ./my-repo --device-id mac --name bridge --to agent://reviewer`。普通身份只能解析自己的 `agent:<名称>`，列出其他身份需要对 `system/sk` 同时具备 read 与 admin 权限。核对预览中的接收方 UUID。日后撤销使用原 UUID，改名或同名密钥不会接管已有授权。没有个人登录时，继续使用下节的 UUID 流程。
+若设备上也有同一网关的个人登录，可以用 `tb share ./my-repo --device-id mac --name bridge --to agent://reviewer`。对 `system/agent/reviewer` 有 read 权限时可以查找已注册的接收方，即使它暂时离线。原有的 `agent:<名称>` 密钥别名也可以用于分享，默认只能查自己的别名，列出其他密钥须在 `system/sk` 同时具备 read 与 admin 权限。
+
+确认分享时核对接收方的公开密钥 ID（`keyId`）。撤销时仍用这个 UUID，同名身份不会接管已有授权。没有个人登录或存在同名候选时，直接使用明确的接收方密钥 ID。
 
 ### 给 HTTP 工具起名
 
@@ -157,6 +159,46 @@ tb assistant name --tools-file tools.json --deepseek models/deepseek
 ```
 
 外部建议要求在当前登录网关拥有 `system/secret` 的 admin 权限及模型节点的 read、call 权限。确认前检查网关、挂载和操作名。确认后可能产生费用，非交互式调用须显式传 `--yes`。业务数据只取操作名，名称中也不要放隐私或密钥。模型超时、返回格式错误或重名时保留本地建议。Dashboard 在「工具 → 添加工具 → HTTP 端点 → 连接与认证」填写工具定义后可预览，采纳和提交各自独立。
+
+## 委托一次评审
+
+两端使用同一 HTTPS 网关，各自登录。只有接收工作的一方需要注册。以下示例中，评审者需要 `system/agent/reviewer:register`，发起方需要 `system/agent/reviewer:read,call`。若要检查实际项目，请另外批准评审者的目录权限。委托只传递任务说明和可选的资源引用，不会转交凭据、复制文件或授予访问权。
+
+**接收方**先登记一次，再为当前窗口开启会话。会话文件放在项目外的私有目录中。每个接收窗口使用独立文件。
+
+```sh
+tb agent register reviewer --description '检查代码变更和测试结果'
+export TB_AGENT_SESSION_FILE="$(mktemp -d)/window.json"
+tb agent open reviewer
+```
+
+**发起方**可以把任务交给长期 Agent，也可以用 `tb agent ls` 列出的 `session://reviewer/<会话 ID>` 指定一个窗口。
+
+```sh
+tb agent ls --name reviewer
+tb delegate agent://reviewer '核对价格计算改动并给出测试结果' \
+  --reference context://bridge --revision a1b2c3
+tb task ls --box sent
+```
+
+发起后会得到任务 ID 和请求 ID。资源地址和版本要一起提供，也可以都省略。版本是发起方声明的核对依据，网关不会冻结目录或自动验证版本。内容较长时，用 `--instruction-file review.md` 替代命令行中的任务说明。
+
+**接收方**在原窗口主动查看并领取任务。只有领取成功的窗口可以完成或拒绝。核对发起人、资料权限和实际版本后再执行。注册和开启会话都不会自动运行模型或命令。
+
+```sh
+tb task ls
+TASK_ID='<任务 ID>'
+tb task claim "$TASK_ID"
+# 执行评审后提交报告，无法执行时可改用 tb task decline "$TASK_ID" '缺少读取权限'
+tb task complete "$TASK_ID" --report-file report.md
+tb agent close
+```
+
+**发起方**用 `tb task get <任务 ID>` 查看状态和报告。只在待领取时可以用 `tb task cancel <任务 ID>` 取消。
+
+- 会话有效期为一小时，到期前用 `tb agent heartbeat` 续期。命令行也可以显式传 `--session-file <文件>`。打开会话会创建新的 0600 文件，确认关闭后删除。不要复制、提交或共享这个文件。两个窗口都能查看同一登录身份的收件箱，只有持有对应会话凭据的窗口可以领取定向任务。
+- 待领取任务 24 小时后过期。定向窗口提前关闭时，未领取的任务也会过期。已领取任务超时或窗口失联后可能进入 `needs_review`，应先核实原执行者的结果，系统不会自动转派。
+- 如果发起委托时丢失回执，先用 `tb task ls --box sent --json` 按 `requestId` 核对。需要恢复时，用原登录和相同内容附加 `--request-id <原请求 UUID>`。相同请求返回原任务，内容不同会报冲突。自动化可以先生成并保留该 UUID。任务和报告内容对相关身份可见，请勿包含敏感数据。两个文件参数都支持用 `-` 从标准输入读取。
 
 ## 用 Pi 打开另一台设备上的项目
 

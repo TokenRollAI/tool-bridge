@@ -55,15 +55,15 @@ export function configureGlobalOpts<
 }
 
 /** 分页参数的统一解析与网关上限校验。 */
-export function parsePageOpts(opts: { cursor?: string, limit?: string }): {
+export function parsePageOpts(opts: { cursor?: string, limit?: string }, maximum = 200): {
   cursor?: string
   limit?: number
 } {
   let limit: number | undefined
   if (opts.limit !== undefined) {
     limit = Number(opts.limit)
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-      throw new CliError(`invalid --limit "${opts.limit}": expected an integer between 1 and 200`)
+    if (!Number.isInteger(limit) || limit < 1 || limit > maximum) {
+      throw new CliError(`invalid --limit "${opts.limit}": expected an integer between 1 and ${maximum}`)
     }
   }
   const cursor = opts.cursor === undefined ? undefined : String(opts.cursor).trim()
@@ -79,9 +79,9 @@ export function withPageOpts<
   Args extends unknown[],
   Opts extends OptionValues,
   GlobalOpts extends OptionValues,
->(cmd: Command<Args, Opts, GlobalOpts>) {
+>(cmd: Command<Args, Opts, GlobalOpts>, maximum = 200) {
   return cmd
-    .option('--limit <n>', 'Page size (1-200)')
+    .option('--limit <n>', `Page size (1-${maximum})`)
     .option('--cursor <cursor>', 'Continue from a previous page cursor')
 }
 
