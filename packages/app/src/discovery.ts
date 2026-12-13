@@ -1,6 +1,6 @@
 import {
   type CallContext, canonicalizePath, check, derivePresence, isContextExpired, isTBError,
-  KEY_DEVICE_META, NodeRegistryStore, SKRegistryStore, type StateStore, TBError,
+  KEY_DEVICE_META, KEY_NODE, NodeRegistryStore, SKRegistryStore, type StateStore, TBError,
   TOOL_SEARCH_AUDIT_NODE_LIMIT, type TreeNode,
 } from '@tool-bridge/core'
 import {
@@ -17,6 +17,7 @@ const deviceMeta = z.object({
 })
 const agentScanLimit = 500
 const projectCommands = ['info', 'list', 'read', 'grep', 'edit', 'run']
+const projectPath = /^device\/([a-z0-9_][a-z0-9._-]*)\/projects\/[a-z0-9][a-z0-9._-]{0,62}$/
 const fold = (value: string) => value.toLowerCase().normalize('NFC')
 
 function address(kind: ResourceKind, name: string, selector?: string): ResourceHit | undefined {
@@ -41,10 +42,10 @@ function ownerOf(node: TreeNode): DeviceNodeMarker | null {
   return deviceToolMarker(node)
 }
 
-function projectOf(node: TreeNode, marker: DeviceNodeMarker | null): boolean {
+export function projectOf(node: TreeNode, marker: DeviceNodeMarker | null): boolean {
   // A path that happens to look like a project is not a registered project tool.
   return !!marker && node.kind === 'tool' && marker.mountPath === 'device/' + marker.deviceId
-    && /^device\/[a-z0-9_][a-z0-9._-]*\/projects\/[a-z0-9][a-z0-9._-]{0,62}$/.test(node.path)
+    && projectPath.test(node.path)
     && node.path.startsWith(marker.mountPath + '/')
     && projectCommands.every(command => marker.cmds?.some(c => c.name === command))
 }
@@ -61,6 +62,23 @@ interface Source {
   marker: DeviceNodeMarker | null
   node: TreeNode
   root?: TreeNode
+}
+
+function parseDeviceMeta(data: unknown) {
+  const parsed = deviceMeta.safeParse(data)
+  if (!parsed.success) throw new TBError('unavailable', 'Device registration unavailable')
+  return parsed.data
+}
+
+function currentMount(
+  node: TreeNode, marker: DeviceNodeMarker, root: TreeNode | undefined, meta: z.infer<typeof deviceMeta> | undefined,
+) {
+  const mount = canonicalizePath(marker.mountPath)
+  if (!root || root.path !== mount || root.deviceId !== marker.deviceId || root.registeredBy !== node.registeredBy
+    || !node.path.startsWith(mount + '/')) return false
+  return !meta || (meta.deviceId === marker.deviceId && meta.keyId === root.registeredBy
+    && canonicalizePath(meta.mountPath) === mount
+    && (!meta.advertisedPaths || meta.advertisedPaths.includes(node.path.slice(mount.length + 1))))
 }
 
 // Device metadata is gateway-owned. Never dereference a plugin config, issue a
@@ -81,9 +99,7 @@ async function sources(store: StateStore, registry: NodeRegistryStore, nodes: Tr
   const metadata = new Map<string, z.infer<typeof deviceMeta>>()
   for (let i = 0; i < keys.length; i += 100) {
     for (const [key, data] of await store.getMany(keys.slice(i, i + 100))) {
-      const parsed = deviceMeta.safeParse(data)
-      if (!parsed.success) throw new TBError('unavailable', 'Device registration unavailable')
-      metadata.set(key, parsed.data)
+      metadata.set(key, parseDeviceMeta(data))
     }
   }
   const output: Source[] = []
@@ -100,23 +116,27 @@ async function sources(store: StateStore, registry: NodeRegistryStore, nodes: Tr
     const mount = canonicalizePath(marker.mountPath)
     const root = roots.get(mount)
     const meta = metadata.get(KEY_DEVICE_META + marker.deviceId)
-    if (!root || root.deviceId !== marker.deviceId || root.registeredBy !== node.registeredBy
-      || !node.path.startsWith(mount + '/')) continue
-    if (meta && (meta.deviceId !== marker.deviceId || meta.keyId !== root.registeredBy
-      || canonicalizePath(meta.mountPath) !== mount
-      || (meta.advertisedPaths && !meta.advertisedPaths.includes(node.path.slice(mount.length + 1))))) continue
-    output.push({ node, marker, root })
+    if (currentMount(node, marker, root, meta)) output.push({ node, marker, root })
   }
   return output
 }
 
-/** Task reviews use the same device registration and visibility checks as discovery. */
+/** Project reads use the same device registration and visibility checks as discovery. */
 export async function registeredProject(store: StateStore, ctx: CallContext, path: string) {
-  const registry = new NodeRegistryStore(store)
-  const node = await registry.get(path)
-  const [source] = await sources(store, registry, filterListVisible([node], ctx.scopes))
-  if (!source?.marker || node.path !== path || !projectOf(node, source.marker)) throw TBError.notFound()
-  return { node, marker: source.marker }
+  // A physical project address determines all three keys. Read one snapshot
+  // instead of resolving the project, its owner and the advertisement in turn.
+  const deviceId = projectPath.exec(path)?.[1]
+  if (!deviceId) throw TBError.notFound()
+  const mount = 'device/' + deviceId
+  const metaKey = KEY_DEVICE_META + deviceId
+  const rows = await store.getMany([KEY_NODE + path, KEY_NODE + mount, metaKey])
+  const node = rows.get(KEY_NODE + path) as TreeNode | undefined
+  const root = rows.get(KEY_NODE + mount) as TreeNode | undefined
+  if (!node || node.path !== path || !filterListVisible([node], ctx.scopes).length) throw TBError.notFound()
+  const marker = deviceToolMarker(node)
+  const meta = rows.has(metaKey) ? parseDeviceMeta(rows.get(metaKey)) : undefined
+  if (!marker || !projectOf(node, marker) || !currentMount(node, marker, root, meta)) throw TBError.notFound()
+  return { node, marker, advertised: meta?.advertisedPaths !== undefined }
 }
 
 function resourceFromNode({ node, root, marker }: Source, query: ResourceUri | null, now: number) {

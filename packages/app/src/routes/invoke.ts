@@ -67,10 +67,12 @@ import { assertNodeConfigMutation, invalidateNodeDerivedState } from '../registr
 import { createPluginContextProvider } from '../providers/pluginContext'
 import { renderResult, tbErrorResponse } from '../responses'
 import { invalidateToolCache } from '../providers/toolCache'
+import { isProjectRead, liveProjectRead } from './workspace'
 import { rejectStoreCapabilityBodyFields } from './store'
 import { remotePassthroughIfMatch } from '../federation'
 import { resolveStoreRequestOrigin } from '../store'
 import { decodePath, scopeForCmd } from '../paths'
+import { projectOf } from '../discovery'
 import { invokeEvent } from '../events'
 
 // --- POST /<path> 数据面调用 ---
@@ -175,6 +177,16 @@ export async function handleInvoke(c: AppContext, env: RouteEnv): Promise<Respon
     const declared = toolMarker.cmds?.find(item => item.name.toLowerCase() === command)
     if (toolMarker.cmds !== undefined && declared === undefined) throw TBError.notFound('not found')
     const request = await readInvokeRequest()
+    if (isProjectRead(command) && projectOf(node, toolMarker)) {
+      if (request.delivery !== 'realtime') {
+        throw new TBError('invalid_argument', 'Project reads require realtime delivery')
+      }
+      const value = await liveProjectRead(c, deps, node.path, command, request.arguments, node)
+      const response = renderResult(value, negotiate(c.req.header('accept')))
+      response.headers.set('x-tb-delivery', 'realtime')
+      response.headers.set('cache-control', 'no-store')
+      return response
+    }
     const capability = declared?.delivery ?? 'realtime'
     const canRealtime = capability === 'realtime' || capability === 'both'
     const canMailbox = capability === 'mailbox' || capability === 'both'

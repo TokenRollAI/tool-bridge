@@ -33,6 +33,8 @@ import {
   helpJsonSchema,
   livenessResponseSchema,
   matchesTaskReview,
+  matchesWorkspacePage,
+  matchesWorkspaceRead,
   type NameSuggestion,
   type NameSuggestionInput,
   nameSuggestionInputSchema,
@@ -89,6 +91,13 @@ import {
   type WireToolSearchPage,
   type WireToolSearchRequest,
   type WireTreeJson,
+  type WorkspaceCommand,
+  type WorkspaceInput,
+  workspaceInputs,
+  type WorkspaceResult,
+  workspaceResults,
+  type WorkspaceTarget,
+  workspaceTarget,
 } from '@tool-bridge/core/protocol'
 import { statusFallback, validTimeout } from '../shared/transport'
 
@@ -311,6 +320,12 @@ export interface ToolBridgeClient {
   }
   text(opts: ClientRequestOptions): Promise<string>
   validateConnection(opts?: { signal?: AbortSignal }): Promise<void>
+  /** Read a pinned live device project without falling back to generic tool dispatch. */
+  workspace: {
+    [K in WorkspaceCommand]: (
+      target: WorkspaceTarget, body: WorkspaceInput<K>, opts?: { signal?: AbortSignal },
+    ) => Promise<WorkspaceResult<K>>
+  }
 }
 
 /** Pairing can return a long-lived key. Require an unambiguous HTTPS origin, except on loopback. */
@@ -896,6 +911,18 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     return privateResult(response, schema, 'Agent collaboration')
   }
 
+  const workspaceRequest = async <T>(
+    target: WorkspaceTarget, command: WorkspaceCommand, body: unknown,
+    schema: ClientResponseSchema<T>, signal?: AbortSignal,
+  ) => {
+    const { deviceId, name } = parseRequest(target, workspaceTarget)
+    const response = await requestRaw({
+      path: `/~workspace/device/${deviceId}/projects/${name}/${command}`,
+      method: 'POST', accept: 'application/json', body, signal,
+    }, false, { requireKey: true, secureOrigin: true })
+    return privateResult(response, schema, 'Workspace access')
+  }
+
   const taskAction = async (
     action: 'cancel' | 'claim' | 'complete' | 'decline' | 'get',
     input: { id: string, report?: string, session?: SessionProof },
@@ -960,6 +987,38 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
       },
       async close(input, opts) {
         return collaborate('/~agents/close', sessionProofOf(input), agentResults.close, opts?.signal)
+      },
+    },
+    workspace: {
+      async info(target, input, opts) {
+        const body = parseRequest(input, workspaceInputs.info)
+        const address = parseRequest(target, workspaceTarget)
+        const result = await workspaceRequest(address, 'info', body, workspaceResults.info, opts?.signal)
+        if (result.deviceId !== address.deviceId || result.name !== address.name) {
+          throw new ToolBridgeClientError('conflict', 409, 'Project identity changed')
+        }
+        return result
+      },
+      async list(target, input, opts) {
+        const body = parseRequest(input, workspaceInputs.list)
+        const result = await workspaceRequest(target, 'list', body, workspaceResults.list, opts?.signal)
+        if (body.listingVersion && body.listingVersion !== result.listingVersion) {
+          throw new ToolBridgeClientError('conflict', 409, 'Directory listing changed')
+        }
+        if (!matchesWorkspacePage(body, result)) throw protocolError('Unexpected directory page')
+        return result
+      },
+      async read(target, input, opts) {
+        const body = parseRequest(input, workspaceInputs.read)
+        const result = await workspaceRequest(target, 'read', body, workspaceResults.read, opts?.signal)
+        if (!matchesWorkspaceRead(body, result)) throw protocolError('Unexpected file range')
+        return result
+      },
+      async grep(target, input, opts) {
+        const body = parseRequest(input, workspaceInputs.grep)
+        const result = await workspaceRequest(target, 'grep', body, workspaceResults.grep, opts?.signal)
+        if (!matchesWorkspacePage(body, result)) throw protocolError('Unexpected search page')
+        return result
       },
     },
     tasks: {
