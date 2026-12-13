@@ -2,6 +2,7 @@
 export {
   createToolBridgeClient,
   pairingOrigin,
+  parseNameSuggestionInput,
   ToolBridgeClientError,
 } from './client'
 export type {
@@ -114,9 +115,10 @@ export type {
   ProcessSessionState,
   ProcessSessionSummary,
 } from '@tool-bridge/core/device'
-export { fixedControlPlaneOpenApi } from '@tool-bridge/core/protocol'
+export { fixedControlPlaneOpenApi, formatResourceUri, parseResourceUri, RESOURCE_KINDS } from '@tool-bridge/core/protocol'
+export type { DiscoverInput, DiscoverResult, ResourceHit, ResourceKind, ResourceUri } from '@tool-bridge/core/protocol'
 
-export type { FixedControlPlaneOpenApi } from '@tool-bridge/core/protocol'
+export type { FixedControlPlaneOpenApi, NameSuggestion, NameSuggestionInput } from '@tool-bridge/core/protocol'
 
 export type {
   WireAction as Action,

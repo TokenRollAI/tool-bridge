@@ -66,6 +66,7 @@ describe('validatePath', () => {
     '~register',
     '~describe',
     '~search',
+    '~discover',
   ])('保留段 %s 作段 → invalid_argument', (seg) => {
     expect(validatePath(`a/${seg}/c`)?.code).toBe('invalid_argument')
   })
