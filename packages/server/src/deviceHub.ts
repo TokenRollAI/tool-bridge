@@ -17,6 +17,7 @@
 import type { Duplex } from 'node:stream'
 import type * as http from 'node:http'
 import {
+  canonicalizePath,
   decodeDeviceFrame,
   type DeviceCallAttempt,
   DeviceGatewaySession,
@@ -59,7 +60,26 @@ interface DeviceMeta {
   mountPath: TreePath
 }
 
+// Registration rows may outlive the connection which advertised them.
+// Resolve the last command segment against this connection's hello, including an explicitly empty catalog.
+function advertisedRoutes(expose: DeviceMetaExpose) {
+  const routes = new Map<string, Set<string> | null>()
+  if (expose.fs) routes.set('fs', null)
+  if (expose.shell) routes.set('shell', new Set(['exec']))
+  for (const node of expose.nodes ?? []) {
+    if (node.kind !== 'tool' && node.kind !== 'context') continue
+    const names = node.kind === 'tool' ? node.cmds?.map(cmd => cmd.name.toLowerCase()) : undefined
+    routes.set(canonicalizePath(node.path), names ? new Set(names) : null)
+  }
+  return (path: string) => {
+    const slash = path.lastIndexOf('/')
+    const commands = routes.get(path.slice(0, slash))
+    return commands === null || commands?.has(path.slice(slash + 1)) === true
+  }
+}
+
 interface Conn {
+  advertises?: (path: string) => boolean
   authorization: string | undefined
   deviceId: string
   isAlive: boolean
@@ -68,6 +88,17 @@ interface Conn {
   mountPath?: TreePath
   session: DeviceGatewaySession
   ws: WebSocket
+}
+
+// A mismatched route is a refusal, not an offline device. Preserve the reason
+// across Redis so the HTTP side cannot turn this refusal into a mailbox enqueue.
+type RoutedAttempt = DeviceCallAttempt & { registrationMismatch?: true }
+
+function matchesRegistration(
+  expected: DeviceInvokeRequest['expectedRegistration'],
+  actual: Pick<Conn, 'keyId' | 'mountPath'>,
+): boolean {
+  return expected === undefined || (expected.keyId === actual.keyId && expected.mountPath.toLowerCase() === actual.mountPath?.toLowerCase())
 }
 
 function isDeviceMeta(value: unknown): value is DeviceMeta {
@@ -169,13 +200,21 @@ export class DeviceHub {
    * 只能把调用送到 socket 所在进程)。都没有 → deviceOffline。
    */
   async invoke(deviceId: string, req: DeviceInvokeRequest): Promise<DeviceCallAttempt> {
-    if (this.activeByDevice.has(deviceId)) return await this.invokeLocal(deviceId, req)
-    const offline: DeviceCallAttempt = {
+    const attempt: RoutedAttempt | null | undefined = this.activeByDevice.has(deviceId)
+      ? await this.invokeLocal(deviceId, req)
+      : await this.router?.forward(deviceId, req)
+    if (req.expectedRegistration && (!attempt || attempt.disposition === 'not_dispatched')) {
+      // A disconnected replacement may have left a different mount in the
+      // shared store. Its key must not get a fallback for the old mount either.
+      const meta = await this.store.get(KEY_DEVICE_META + deviceId)
+      if (attempt?.registrationMismatch || (isDeviceMeta(meta) && !matchesRegistration(req.expectedRegistration, meta))) {
+        throw new TBError('conflict', 'Device registration changed. Refresh the target before calling it again.')
+      }
+    }
+    return attempt ?? {
       disposition: 'not_dispatched',
       result: { ok: false, error: TBError.deviceOffline().toJSON() },
     }
-    if (this.router === undefined) return offline
-    return (await this.router.forward(deviceId, req)) ?? offline
   }
 
   /**
@@ -184,7 +223,7 @@ export class DeviceHub {
    * router 收到转发来的调用时回调这里 —— **不能**回调 `invoke`:本地连接刚断时
    * 那会再次查路由并转发,在两个副本间弹来弹去。这里没有连接就直接 offline。
    */
-  private async invokeLocal(deviceId: string, req: DeviceInvokeRequest): Promise<DeviceCallAttempt> {
+  private async invokeLocal(deviceId: string, req: DeviceInvokeRequest): Promise<RoutedAttempt> {
     const offline: DeviceCallAttempt = {
       disposition: 'not_dispatched',
       result: { ok: false, error: TBError.deviceOffline().toJSON() },
@@ -208,7 +247,12 @@ export class DeviceHub {
       conn.session.reject(TBError.unauthenticated())
       return offline
     }
-    if (this.activeByDevice.get(deviceId) !== conn) return offline
+    const active = this.activeByDevice.get(deviceId)
+    if (active && req.expectedRegistration
+      && (!matchesRegistration(req.expectedRegistration, active) || !active.advertises?.(req.path))) {
+      return { ...offline, registrationMismatch: true }
+    }
+    if (active !== conn) return offline
     return await new Promise<DeviceCallAttempt>(resolve => conn.session.call(
       req,
       (result, disposition) => resolve({ disposition, result }),
@@ -367,6 +411,7 @@ export class DeviceHub {
     }
     const meta: DeviceMeta = { deviceId: conn.deviceId, mountPath, keyId, connectedAt: now }
     await this.store.put(KEY_DEVICE_META + conn.deviceId, meta)
+    conn.advertises = advertisedRoutes(hello.expose)
     conn.keyId = keyId
     conn.mountPath = mountPath
     this.cancelReclaim(conn.deviceId)

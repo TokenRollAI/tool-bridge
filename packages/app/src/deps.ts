@@ -49,6 +49,8 @@ export interface DeviceInvokeRequest {
   arguments: Record<string, unknown>
   /** 网关鉴权后的调用方来源与权威期限;缺省则不写入 call 帧。 */
   context?: DeviceCallContext
+  /** 仅宿主路由使用。按树调用必须与活连接注册身份一致；旧的直连调用可省略。不得下发给设备。 */
+  expectedRegistration?: { keyId: string, mountPath: TreePath }
   id: string
   /** 相对 mountPath 且含命令叶子段,如 "shell/exec"、"fs/get"。 */
   path: string

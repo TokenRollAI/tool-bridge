@@ -36,6 +36,7 @@ import {
   attemptDevice,
   deviceCallContextFrom,
   deviceMarkerOf,
+  deviceParentMount,
   deviceToolMarker,
   invokeDevice,
   relativeDevicePath,
@@ -200,6 +201,7 @@ export async function handleInvoke(c: AppContext, env: RouteEnv): Promise<Respon
     if (request.delivery === 'fallback' && deps.device === undefined) return await enqueue()
 
     const attempt = await attemptDevice(deps, toolMarker.deviceId, {
+      expectedRegistration: { keyId: node.registeredBy, mountPath: toolMarker.mountPath },
       // 帧 path 含命令叶子段:<mount 相对路径>/<命令>。
       path: `${relativeDevicePath(node.path, toolMarker.mountPath)}/${command}`,
       arguments: request.arguments,
@@ -243,6 +245,7 @@ export async function handleInvoke(c: AppContext, env: RouteEnv): Promise<Respon
       throw new TBError('invalid_argument', `unknown cmd '${command}' on '${node.path}'`)
     }
     const result = await invokeDevice(deps, node.config.deviceId, {
+      expectedRegistration: { keyId: node.registeredBy, mountPath: deviceParentMount(node, 'shell') },
       path: 'shell/exec',
       arguments: args,
       context: deviceCallContextFrom(ctx),
@@ -279,6 +282,7 @@ export async function handleInvoke(c: AppContext, env: RouteEnv): Promise<Respon
     if (cfg.provider === 'device-fs') {
       const forwardedArgs = parseContextCmdArgs(command, args)
       const result = await invokeDevice(deps, deviceIdForDeviceFs(cfg), {
+        expectedRegistration: { keyId: node.registeredBy, mountPath: deviceParentMount(node, 'fs') },
         path: `fs/${command}`,
         arguments: forwardedArgs,
         context: deviceCallContextFrom(ctx),
@@ -290,6 +294,7 @@ export async function handleInvoke(c: AppContext, env: RouteEnv): Promise<Respon
     if (cfg.provider !== 'storage' && cfg.provider !== 's3' && contextMarker !== null) {
       const forwardedArgs = parseContextCmdArgs(command, args)
       const result = await invokeDevice(deps, contextMarker.deviceId, {
+        expectedRegistration: { keyId: node.registeredBy, mountPath: contextMarker.mountPath },
         path: `${relativeDevicePath(node.path, contextMarker.mountPath)}/${command}`,
         arguments: forwardedArgs,
         context: deviceCallContextFrom(ctx),

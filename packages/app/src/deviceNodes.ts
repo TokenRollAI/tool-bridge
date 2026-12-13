@@ -13,7 +13,7 @@ import {
   type TreeNode,
   type TreePath,
 } from '@tool-bridge/core'
-import type { DeviceChannel, TbAppDeps } from './deps'
+import type { DeviceChannel, DeviceInvokeRequest, TbAppDeps } from './deps'
 import { issueDeviceCallUpload } from './store'
 
 // ---------- device 节点 ----------
@@ -30,6 +30,15 @@ export function requireDevice(deps: TbAppDeps): DeviceChannel {
   return deps.device
 }
 
+type RegisteredCall = Omit<DeviceInvokeRequest, 'id'> & Required<Pick<DeviceInvokeRequest, 'expectedRegistration'>>
+
+/** hello always writes these two built-in nodes immediately below its mount root. */
+export function deviceParentMount(node: TreeNode, leaf: 'shell' | 'fs'): TreePath {
+  const suffix = '/' + leaf
+  if (!node.path.endsWith(suffix)) throw TBError.notFound()
+  return node.path.slice(0, -suffix.length)
+}
+
 /**
  * 与 invokeDevice 相同的 realtime 尝试，但保留宿主对 dispatch 的权威认知。
  * Mailbox fallback 只能消费 not_dispatched；unknown 必须原样收敛为歧义错误。
@@ -37,7 +46,7 @@ export function requireDevice(deps: TbAppDeps): DeviceChannel {
 export async function attemptDevice(
   deps: TbAppDeps,
   deviceId: string,
-  req: { arguments: Record<string, unknown>, context?: DeviceCallContext, path: string },
+  req: RegisteredCall,
 ): Promise<DeviceCallAttempt> {
   const id = crypto.randomUUID()
   const upload = req.context === undefined
@@ -47,6 +56,7 @@ export async function attemptDevice(
   try {
     attempt = await requireDevice(deps).invoke(deviceId, {
       id,
+      expectedRegistration: req.expectedRegistration,
       path: req.path,
       arguments: req.arguments,
       ...(req.context === undefined ? {} : { context: upload?.context ?? req.context }),
@@ -84,7 +94,7 @@ export async function attemptDevice(
 export async function invokeDevice(
   deps: TbAppDeps,
   deviceId: string,
-  req: { arguments: Record<string, unknown>, context?: DeviceCallContext, path: string },
+  req: RegisteredCall,
 ): Promise<unknown> {
   const attempt = await attemptDevice(deps, deviceId, req)
   if (attempt.result.ok) return attempt.result.value
@@ -136,7 +146,8 @@ export function deviceToolMarker(node: TreeNode): DeviceNodeMarker | null {
 
 /** 帧协议 call 的 path = 节点路径相对设备 mountPath(如 'tools/echo')。 */
 export function relativeDevicePath(nodePath: TreePath, mountPath: string): string {
-  if (nodePath.startsWith(`${mountPath}/`)) return nodePath.slice(mountPath.length + 1)
+  const base = mountPath.toLowerCase()
+  if (nodePath.startsWith(`${base}/`)) return nodePath.slice(base.length + 1)
   throw new TBError('invalid_argument', `device 节点 '${nodePath}' 不在挂载 '${mountPath}' 下`)
 }
 /**
