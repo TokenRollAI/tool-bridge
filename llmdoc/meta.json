@@ -9,8 +9,8 @@
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
     },
     "app-runtime/mcp-interop.mdx": {
-      "validatedRevision": "d372f036f7fb671e7b556c9e05cfa4e7e134768a",
-      "verifiedAt": "2026-12-13T09:41:41.162Z"
+      "validatedRevision": "dc81be225fe569772987227be00f78a4b3052545",
+      "verifiedAt": "2026-12-13T10:32:42.072Z"
     },
     "architecture.mdx": {
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
@@ -19,15 +19,15 @@
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
     },
     "cli/argument-contract.mdx": {
-      "validatedRevision": "fa65404081eced662ebbb8125e196e45218e917d",
-      "verifiedAt": "2026-12-13T10:01:32.450Z"
+      "validatedRevision": "dc81be225fe569772987227be00f78a4b3052545",
+      "verifiedAt": "2026-12-13T10:32:42.072Z"
     },
     "dashboard/canvas-architecture.mdx": {
       "validatedRevision": "46a88758b6db10e680ed96e483d55325c744eaa6"
     },
     "device/device-daemon.mdx": {
-      "validatedRevision": "078f4b213546010e7fd946fb63db76406dbea834",
-      "verifiedAt": "2026-12-13T08:01:58.341Z"
+      "validatedRevision": "dc81be225fe569772987227be00f78a4b3052545",
+      "verifiedAt": "2026-12-13T10:32:42.072Z"
     },
     "device/websocket-sessions.mdx": {
       "validatedRevision": "75af1ec2263f821153ceb644d0b022fcba8a5af6",
@@ -91,8 +91,8 @@
       "verifiedAt": "2026-12-13T08:44:54.698Z"
     },
     "protocol/agent-collaboration.mdx": {
-      "validatedRevision": "fa65404081eced662ebbb8125e196e45218e917d",
-      "verifiedAt": "2026-12-13T10:01:32.450Z"
+      "validatedRevision": "dc81be225fe569772987227be00f78a4b3052545",
+      "verifiedAt": "2026-12-13T10:32:42.072Z"
     }
   },
   "convergence": {
