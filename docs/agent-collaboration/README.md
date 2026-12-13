@@ -1,8 +1,8 @@
 # Tool Bridge 协作功能设计
 
-**本地实现进度**　[CLI 试用步骤](../../packages/cli/README.md#用-pi-打开另一台设备上的项目)已覆盖设备侧独立目录授权、Pi 原生项目工具、限时分享、在线撤权和 Tailscale 地址诊断。实际命令以 CLI 帮助为准，下文是完整产品目标。
+**本地实现进度**　[CLI 试用步骤](../../packages/cli/README.md#用-pi-打开另一台设备上的项目)已覆盖设备码注册、Dashboard 和 CLI 审批、长期与限时设备、独立目录授权、Pi 原生项目工具、限时分享、在线撤权和 Tailscale 地址诊断。实际命令以 CLI 帮助为准，下文是完整产品目标。
 
-本轮仍使用已签发的网关密钥。设备码、通用 Workspace、跨 Agent 委托、内置命名助手、Codex 原生绑定及私网直达仍是设计项。详见[实验记录与验收](acceptance.md)。
+新设备无需提前复制注册密钥，管理员与接收方仍使用网关身份。扫码、通用 Workspace、跨 Agent 委托、内置命名助手、Codex 原生绑定及私网直达仍是设计项。详见[实验记录与验收](acceptance.md)。
 
 > 在 MacBook 上打开 Tool Bridge 项目，找到价格计算错误，改完跑测试，再请评审助手看一下。
 

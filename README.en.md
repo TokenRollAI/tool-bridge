@@ -343,7 +343,11 @@ Use `tb wait project/builds --type build.finished --timeout 30s` to wait for the
 
 ### Connect a local machine to the tree
 
-`tb connect` opens an outbound WebSocket from the machine, so the gateway never needs inbound access to the private network. The shell denies every command by default; only explicitly allowlisted commands can run:
+Run `tb connect https://bridge.example --device-id mac --pair` on the new device. Verify the eight-character code, device ID and duration in the Dashboard or use `tb device approve <code>` as an administrator. Pairings persist by default. Add `--ttl 7200` for a two-hour connection. Pairing alone grants no file or shell access.
+
+Use `tb share` to approve a directory and a recipient, then reconnect with `tb connect --device-id mac --projects`. The recipient can launch Pi using `tb project open device://mac/projects/bridge`. See the [CLI guide](packages/cli/README.md#用设备码连接).
+
+For a general shell or file mount, use a separate device ID with a dedicated registration key. The device opens an outbound WebSocket and only explicitly allowlisted commands can run.
 
 ```sh
 tb connect \

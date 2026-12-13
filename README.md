@@ -352,8 +352,11 @@ tb pub project/builds --type build.finished --data-file build.json
 
 ### 把本地机器接入树
 
-Linux + systemd 上优先用 `tb daemon install`：它会安装用户级服务、启用 login linger、开机
-自启并在网络闪断后自动重连，不依赖 SSH 会话。参数与前台 `tb connect` 相同：
+在新设备上运行 `tb connect https://bridge.example --device-id mac --pair`。在已登录的 Dashboard 进入「设备 → 连接设备」，输入短码并核对设备和期限。管理员也可运行 `tb device approve <短码>`。默认长期，临时配对可加 `--ttl 7200`。首次上线只注册设备目录，不开放文件或 Shell。
+
+完成配对后，用 `tb share` 单独批准项目和接收方，重新以 `tb connect --device-id mac --projects` 连接。接收方用 `tb project open device://mac/projects/bridge` 启动 Pi。详见[连接、授权与撤销](packages/cli/README.md#用设备码连接)。
+
+若需要通用 Shell 和文件挂载，使用另一设备 ID 和专用注册密钥。在 Linux + systemd 上可用 `tb daemon install` 安装用户级服务，启用开机自启和断线重连。
 
 ```sh
 tb daemon install \
