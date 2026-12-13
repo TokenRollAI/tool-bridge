@@ -32,6 +32,7 @@ import {
   healthResponseSchema,
   helpJsonSchema,
   livenessResponseSchema,
+  matchesTaskReview,
   type NameSuggestion,
   type NameSuggestionInput,
   nameSuggestionInputSchema,
@@ -978,7 +979,7 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
         const projected = input?.session ? { ...input, session: sessionProofOf(input.session) } : input
         const body = parseRequest(projected, taskInputs.review)
         const result = await collaborate('/~tasks/review', body, taskResults.review, opts?.signal)
-        if (result.action !== body.action) throw protocolError('Unexpected task review action')
+        if (!matchesTaskReview(body, result)) throw protocolError('Unexpected task review action or page')
         return result as Extract<TaskReviewResult, { action: T['action'] }>
       },
       async watch(input, opts) {

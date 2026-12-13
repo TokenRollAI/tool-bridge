@@ -149,6 +149,53 @@ describe('collaboration wire', () => {
     ]) expect(taskInputs.review.safeParse({ ...claim, ...change }).success).toBe(false)
   })
 
+  it('makes paging opt-in with safe offsets and operation-specific limits in OpenAPI and on the wire', () => {
+    const auth = { id, session: proof }
+    const schemas = fixedControlPlaneOpenApi.components.schemas
+    for (const [query, maximum] of [[{ action: 'list' }, 500], [{ action: 'grep', pattern: 'a' }, 200]] as const) {
+      const input = { ...auth, ...query }
+      expect(taskInputs.review.parse(input)).toStrictEqual(input)
+      for (const offset of [0, Number.MAX_SAFE_INTEGER]) {
+        const page = { ...input, offset, limit: maximum }
+        expect(taskInputs.review.parse(page)).toEqual(page)
+      }
+      for (const patch of [{ offset: -1 }, { offset: 1.1 }, { offset: 2 ** 53 }, { offset: '0' },
+        { limit: maximum + 1 }, { limit: 1.1 }, { limit: 0 }, { nextOffset: 2 }]) {
+        expect(taskInputs.review.safeParse({ ...input, ...patch }).success).toBe(false)
+      }
+      const action = { const: query.action }
+      expect(schemas.TaskReviewInput).toMatchObject({ oneOf: expect.arrayContaining([
+        expect.objectContaining({ properties: expect.objectContaining({
+          action: expect.objectContaining(action),
+          offset: expect.objectContaining({ type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+          limit: expect.objectContaining({ type: 'integer', minimum: 1, maximum }),
+        }) }),
+      ]) })
+      expect(schemas.TaskReviewResult).toMatchObject({ oneOf: expect.arrayContaining([
+        expect.objectContaining({ properties: expect.objectContaining({
+          action: expect.objectContaining(action),
+          nextOffset: expect.objectContaining({ type: 'integer', exclusiveMinimum: 0 }),
+        }) }),
+      ]) })
+    }
+    expect(taskInputs.review.safeParse({ ...auth, action: 'read', path: 'a', offset: 0 }).success).toBe(false)
+    expect(taskInputs.review.safeParse({ ...auth, action: 'check', limit: 1 }).success).toBe(false)
+  })
+
+  it('only advertises a continuation after returning results and indicating more work', () => {
+    for (const rows of [
+      { action: 'list', entries: [{ kind: 'file', name: 'a' }] },
+      { action: 'grep', matches: [{ path: 'a', line: 1, text: 'match' }] },
+    ]) {
+      const page = { ...rows, revision, truncated: true, nextOffset: 1 }
+      expect(taskResults.review.parse(page)).toEqual(page)
+      for (const patch of [{ nextOffset: 0 }, { nextOffset: 1.5 }, { nextOffset: 2 ** 53 },
+        { truncated: false }, rows.action === 'list' ? { entries: [] } : { matches: [] }]) {
+        expect(taskResults.review.safeParse({ ...page, ...patch }).success).toBe(false)
+      }
+    }
+  })
+
   it('requires the project revision on every review result and rejects unexpected fields', () => {
     const match = { path: 'src/readme', text: '📘', line: 1 }
     const grep = { action: 'grep', revision, matches: [match], truncated: false }
