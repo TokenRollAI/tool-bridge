@@ -1,0 +1,93 @@
+---
+description: "资源发现与五类资源 URI。/~discover、tb discover、tb_discover、Dashboard 资源搜索、context:// 项目短名、agent:// 接收方、同名和截断处理。"
+kind: architecture
+relations:
+  related:
+    - protocol/htbp-contract.mdx
+    - app-runtime/mcp-interop.mdx
+    - cli/argument-contract.mdx
+    - device/device-daemon.mdx
+    - device/websocket-sessions.mdx
+code:
+  paths:
+    - packages/core/src/protocol/discoverWire.ts
+    - packages/core/src/protocol/public.ts
+    - packages/core/src/protocol/openapi.ts
+    - packages/core/src/types.ts
+    - packages/core/test/protocol/discoverWire.test.ts
+    - packages/core/test/tree/path.test.ts
+    - packages/app/src/discovery.ts
+    - packages/app/src/routes/discover.ts
+    - packages/app/src/routes/help.ts
+    - packages/app/src/helpModel.ts
+    - packages/app/src/routes/mcp.ts
+    - packages/app/src/paths.ts
+    - packages/app/src/toolNodes.ts
+    - packages/app/src/tbApp.ts
+    - packages/app/test/discovery.test.ts
+    - packages/app/test/mcp.integration.test.ts
+    - scripts/verify-mcp.ts
+    - packages/server/src/deviceHub.ts
+    - packages/server/test/device.integration.test.ts
+    - packages/sdk/src/client/client.ts
+    - packages/sdk/src/client/index.ts
+    - packages/sdk/test/client/discover.test.ts
+    - packages/cli/src/commands/discover.ts
+    - packages/cli/src/commands/help.ts
+    - packages/cli/src/commands/project.ts
+    - packages/cli/src/commands/share.ts
+    - packages/cli/src/pairingCredentials.ts
+    - packages/cli/test/discover.test.ts
+    - packages/cli/scripts/verify-project.ts
+    - packages/dashboard/src/components/ResourceSearch.tsx
+    - packages/dashboard/src/pages/SearchPage.tsx
+    - packages/dashboard/src/pages/ToolsPage.tsx
+    - packages/dashboard/test/resourceSearch.dom.test.tsx
+---
+
+# 资源发现与五类 URI
+
+`POST /~discover` 读取当前身份可见的本地注册信息。SDK 的 `discover`、`tb discover`、MCP 的 `tb_discover`
+和 Dashboard 资源搜索共用此契约。无需命令搜索索引，不刷新上游清单、不访问内容、不向设备发请求。
+查找具体命令可用 `/~search`，取契约用 `~help`，实际调用仍按完整 HTBP 命令路径鉴权。
+
+## 名称与选择器
+
+URI 只在当前网关解析。短名通常来自节点路径末段，同名节点可共享 URI。执行前保留响应中的物理 `path` 或接收方 `keyId`。
+
+| 地址示例 | 解析结果与后续操作 |
+|---|---|
+| `tool://git/diff` | 定位工具节点，单段选择器请求命令。命令是否存在由 Help 核实。 |
+| `context://bridge/src/App.ts` | 定位 Context 或共享项目，保留条目大小写。项目本身用 `context://bridge`。 |
+| `device://mac/projects/bridge` | 从设备 ID 和相对路径定位已声明的资源。项目返回 `context://bridge`、设备 ID 与完整路径。 |
+| `agent://reviewer` | 定位 owner 为 `agent:reviewer` 的可见密钥，仅返回公开标识，不接受选择器。 |
+| `skill://team/Review/SKILL.md` | 定位 SkillHub，选择器保留大小写。发现成功不证明技能条目存在。 |
+
+使用 SDK 的 `parseResourceUri` 和 `formatResourceUri`，不可让 URL 解析器把名称当成主机或折叠路径。
+协议名为小写，名称转小写并做 NFC 规范化，工具与设备的选择器转小写。先按斜杠切段再逐段解码，
+拒绝空段、点段、编码分隔符、二次编码、凭据、查询串和片段。无法用 URI 表示的旧节点仍可按路径访问。
+
+## 可见性与完整性
+
+- 复用树的可见性检查。内置节点需 `read`，MCP、HTTP、tool 与设备 Shell 节点还需 `call`。过期的 Context 和 SkillHub 只过滤不删除。
+  不展开联邦挂载，也不将普通目录或事件主题投影成资源。
+- 设备子节点须与设备根、注册密钥及挂载路径相符。存在 `advertisedPaths` 时还要检查最近一次 hello 的相对路径。
+  只读到子节点的调用者仍可发现它。项目要求真实设备工具标记、标准路径及完整项目命令集，不能只看路径前缀。
+- 同时具备 `system/sk` 的 `read` 与 `admin` 才能查询其他有效 Agent 密钥。其余调用者最多看见自己的 Agent 密钥。
+  同一 owner 下的多把密钥独立列出。
+- 普通关键词可匹配名称、路径、说明或设备 ID。`exact` 精确匹配名称，`path` 限定单个注册节点。
+  普通查询的 `found` 可能含多项。URI 或精确名称有多个匹配时为 `ambiguous`，完整查询无可见结果才为 `not_found`。
+  节点快照、密钥扫描或返回条数任一截断，均以 `partial` 为准。即使只返回一项也不能自动选中。
+
+## 解析之后
+
+CLI 解析别名只接受完整且唯一的精确结果，设备状态为 stale 或 offline 时停止。项目短名和接收方别名的绑定见
+[CLI 项目契约](../cli/argument-contract.mdx#远程项目与-pi)。发现不授予目录访问权。
+
+`tb help` 对 Context 和 Skill 的条目只取所属节点帮助，对 Agent 只显示公开身份。
+当精确授权只覆盖父节点时，`~help` 仍可返回它自己的单段虚拟命令 schema。
+此分支只允许具备 `read` 的内置节点和同时具备 `read,call` 的设备 Shell、MCP、HTTP 或 tool 节点。
+真实子节点、显式拒绝读取的路径和远端挂载仍返回 404。虚拟命令不附加叶子注解，也不扩大调用权限。
+
+Dashboard 的「工具 → 查找资源」打开 `/ui/search?scope=resources`，只在当前会话保留查询和结果，切换连接丢弃迟到响应。
+详情只进入返回的所属节点。复制项目启动命令须核对网关、设备、项目名与真实路径，并且设备在线。

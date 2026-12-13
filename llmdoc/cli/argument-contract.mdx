@@ -5,6 +5,8 @@ relations:
   requires:
     - protocol/htbp-contract.mdx
   related:
+    - protocol/resource-discovery.mdx
+    - app-runtime/name-suggestion.mdx
     - device/durable-mailbox.mdx
     - device/device-daemon.mdx
     - device/pairing.mdx
@@ -31,6 +33,9 @@ code:
     - packages/cli/src/deviceRuntime.ts
     - packages/cli/src/commands/call.ts
     - packages/cli/src/commands/help.ts
+    - packages/cli/src/commands/discover.ts
+    - packages/cli/src/commands/assistant.ts
+    - packages/cli/src/commands/share.ts
     - packages/cli/src/commands/search.ts
     - packages/cli/src/commands/tree.ts
     - packages/cli/src/commands/ls.ts
@@ -67,6 +72,7 @@ code:
     - packages/cli/test/device.test.ts
     - packages/cli/test/status.test.ts
     - packages/cli/test/strictParsing.test.ts
+    - packages/cli/test/helpContract.test.ts
     - packages/cli/test/argSemantics.test.ts
     - packages/cli/test/callUx.test.ts
     - packages/cli/test/ctx.test.ts
@@ -138,6 +144,10 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 项目网关要求 HTTPS origin，回环测试允许 HTTP。凭据、路径前缀、查询和片段不能混入地址。
 项目接收方与配对审批人用各自在目标网关的密钥。显式切换网关时，不能将其他网关的隐式凭据带过去，
 也不能借用[设备注册凭据](../device/pairing.mdx)。
+`tb project info|open` 对短名与 `context://<name>` 做[项目精确发现](../protocol/resource-discovery.mdx)，仅接受唯一完整匹配，
+核对设备 ID、项目名和路径。显式 `device://<id>/projects/<name>` 或等价树路径跳过发现。所有形式都要向设备复核授权。
+`tb share --to agent://<name>` 只在授权时用同一网关的个人密钥查找唯一接收方，保存公开 keyId。
+没有个人登录可直接传 UUID。`tb share revoke` 只接受 UUID，防止同名重建后撤错对象。
 `tb project info` 查询调用者当前的[设备端项目授权](../device/device-daemon.mdx#设备端项目授权)。
 `tb project open` 固定网关、调用密钥、设备、项目与 binding，在独立工作目录启动 Pi，用一次性进程管道
 传递凭据，扩展复核目标与绑定后才确认就绪。脚本用 `--check` 检查握手，无需模型回合。
@@ -146,7 +156,7 @@ Pi 复用原生工具输入，实际操作走远端项目。不能只把工作�
 不支持或断线的文件操作、搜索、终端命令落回本地执行。编辑前须读取版本。Pi 扩展由宿主加载，
 CLI 打包需保留独立扩展入口。握手成功不证明宿主进程具有操作系统级隔离。
 `packages/cli/scripts/verify-project.ts` 分开验证最小注册权限的手动登录与无登录设备的配对。
-后者先确认首次挂载为空，再复用配对共享已授权项目。接收方仅有项目读取、调用权限，
+后者先确认首次挂载为空，再验证接收方别名、项目短名、URI 与完整路径绑定一致。接收方仅有项目读取、调用权限，
 以真实离线 Pi RPC 验证获准命令、未授权命令及运行中撤销。最后禁用设备密钥，验证即使没有后续请求，空闲连接也会终止。
 保留 `strictParsing` 对新增叶子命令的未知参数拒绝检查。
 
@@ -236,6 +246,9 @@ CLI、Dashboard、MCP 的对等以网关工具使用能力为边界。远程 MCP
 Store 的当前对等面是 `system/store`、上述 `tb store` 命令与 Dashboard `/manage/store`。Device SDK 的
 `call.uploadObject` 是设备数据面，不要求 CLI 模拟 call capability，但最终仍消费同一 create/relay/direct
 状态机。
+
+`tb discover` 与 Dashboard 资源搜索、MCP `tb_discover` 均走 `/~discover`。普通资源请求保留代理路径前缀。
+`tb assistant name` 与 HTTP 挂载表单共用[命名预览](../app-runtime/name-suggestion.mdx)，外发须单独批准。
 
 Durable Mailbox 的对等面是普通 command POST 的 `~delivery` + `/~device/operations/*`、
 `tb call --delivery ...` + `tb device op`，以及 Dashboard CmdPanel 的统一 invoke 与 Devices 页的

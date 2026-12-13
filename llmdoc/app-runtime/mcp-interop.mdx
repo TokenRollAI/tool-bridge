@@ -7,6 +7,7 @@ relations:
   related:
     - device/durable-mailbox.mdx
     - cli/argument-contract.mdx
+    - protocol/resource-discovery.mdx
 code:
   paths:
     - packages/plugins/src/feishu/feishuMcp.ts
@@ -49,13 +50,16 @@ MCP 是外部协议兼容面。项目内部历史状态可删，但现代/旧版
 
 | MCP 入口 | 对应 CLI | 契约 |
 |---|---|---|
+| `tb_discover` | `tb discover` | 按名称或 URI 只读查询[本地资源](../protocol/resource-discovery.mdx)，不依赖搜索索引 |
 | `tb_search` | `tb search` | 复用全局搜索选项，默认 compact，选中后按需取 schema |
 | `tb_help` | `tb help` | 浏览节点或完整命令，取得参数、权限、副作用与 delivery metadata |
 | `tb_list_nodes` | `tb ls` / `tb tree` | 按路径与有界深度浏览，不要求 search capability |
 | `tb_call` | `tb call` | `{path,args,delivery?,ttlSeconds?,idempotencyKey?}`，args 缺省空对象 |
 | `tb_device_operations` | `tb device op` | 顶层 `action: list|get|cancel`，其余参数按 action 校验 |
 
-发现返回的 `cmds[].path` 是调用身份，直接放进 `tb_call.path`；已知路径与契约时可直接调用。路径不是 URL
+`tb_discover` 返回资源所属路径或接收方 ID。同名或结果不完整时不可自动选择，选择器不能证明命令存在。
+核实工具命令时，将资源的 `path` 和单段 `selector` 分别传给 `tb_help` 的 `path` 与 `tool`。
+把 Help 返回的 `cmds[].path` 放进 `tb_call.path`。已知完整路径与契约时可直接调用。路径不是 URL
 或 shell 命令。工具、Context、Skill 和可调用的 `system/*` 管理命令复用既有 handler 与权威授权，MCP 不
 新增权限旁路。对等范围是网关工具使用能力；本机文件读写、daemon、安装与 localhost 配对属于 CLI 宿主
 职责，不要求远程 MCP 模拟。
@@ -135,7 +139,8 @@ gateway 明确判断 `not_dispatched` 时入队；设备业务错误属于 compl
 3. consumer E2E：用真实 MCP client 连接 `/~mcp`，验证 modern/legacy、固定入口，以及 help 返回路径直接
    进入 tb_call 的闭环；窄 SK 仍看到固定入口，但发现隐藏越权目标、已知越权路径调用被拒。
 4. 入站 OAuth 测试分两层：`mcpOAuthModel.test.ts` 覆盖哈希落盘、单次 CAS 刷新轮换、90 天滑动过期、issuer 隔离、实时 `activeKey` 复核及授权页严格 CSP/转义；`mcpOAuth.integration.test.ts` 仅替换 ChatGPT CIMD 响应，经正式 `managedServer` 入口验证发现、授权、`Origin`/`Referrer-Policy: same-origin`（含外层 `secureHeaders`）、单次兑换、并发与无 `resource` 刷新、令牌互斥、MCP 权限、HTBP 拒绝令牌与原 SK 撤销。
-5. 真实上游仅在明确提供 URL/凭据时运行 `pnpm verify:mcp`。
+5. 真实上游仅在明确提供 URL 与凭据时运行 `pnpm verify:mcp`。`scripts/verify-mcp.ts` 预期目标开启搜索，
+   以管理员和窄权限密钥核对上述六个入口，并验证按路径发现会隐藏越权目标。未开搜索时仍有 `tb_discover`。
 
 多入口共用 handler 不保证输入契约等价：Zod 默认值或 transform 可能使生成的 JSON Schema 描述输出，
 而 HTTP handler 接受的是输入；MCP 的 schema 前置校验会在到达 handler 前拒绝原本合法的省略字段。
