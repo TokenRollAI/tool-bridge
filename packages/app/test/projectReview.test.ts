@@ -22,6 +22,8 @@ const create = () => ({ to: 'agent://' + name, instruction, project: uri, reques
 const read = { action: 'read', path: 'src/app.ts' }
 const commands: ToolSpec[] = ['info', 'revision', 'list', 'read', 'grep', 'edit', 'run']
   .map(name => ({ name, effect: ['edit', 'run'].includes(name) ? 'write' : 'read', confirm: false }))
+const paging = { properties: { offset: { type: 'integer' }, limit: { type: 'integer' } } }
+const pagedCommands = commands.map(cmd => ['list', 'grep'].includes(cmd.name) ? { ...cmd, inputSchema: paging } : cmd)
 
 type Identity = Awaited<ReturnType<SKRegistryStore['write']>>
 let tb: TestApp
@@ -154,6 +156,78 @@ describe('verified project reviews through the collaboration routes', () => {
     const stored = JSON.stringify(await tb.state.get(TASK_PREFIX + id))
     expect(stored).toContain(receiverGrant)
     for (const value of [senderGrant, session.token, content]) expect(stored).not.toContain(value)
+  })
+
+  it('passes explicit pagination only to the claimed project and checks access on every page', async () => {
+    await connect(pagedCommands)
+    const args = await claim()
+    const { revision } = summary
+    const pinned = { binding: receiverGrant, revision }
+    const list = { ...args, action: 'list', offset: 0, limit: 1 }
+    const grep = { ...args, action: 'grep', offset: 7, limit: 2, pattern: 'Private' }
+    const first = { revision, entries: [{ name: 'a', kind: 'file' }], truncated: true, nextOffset: 1 }
+    const last = { revision, matches: [{ path: read.path, line: 2, text: 'Private' }], truncated: true }
+    invoke.mockResolvedValueOnce(success(first)).mockResolvedValueOnce(success(last))
+    expect(await request(reviewer.secret, 'tasks/review', list)).toEqual({ ...first, action: 'list' })
+    expect(await request(reviewer.secret, 'tasks/review', grep)).toEqual({ ...last, action: 'grep' })
+    await request(reviewer.secret, 'tasks/review', { ...args, action: 'list' })
+    await request(reviewer.secret, 'tasks/review', { ...args, action: 'grep', pattern: 'a' })
+    expect(invoke.mock.calls.map(([, frame]) => frame.arguments)).toStrictEqual([
+      { ...pinned, offset: 0, limit: 1 }, { ...pinned, offset: 7, limit: 2, pattern: 'Private' },
+      pinned, { ...pinned, pattern: 'a' },
+    ])
+    invoke.mockClear()
+    const next = { ...list, offset: 1 }
+    await request(sender.secret, 'tasks/review', next, 403)
+    await request(reviewer.secret, 'tasks/review', { ...next, session: await open() }, 409)
+    await request(reviewer.secret, 'tasks/review', { ...next, binding: senderGrant }, 400)
+    await request(reviewer.secret, 'tasks/review', { ...next, nextOffset: 2 }, 400)
+    await request(reviewer.secret, 'tasks/review', { ...next, offset: -1 }, 400)
+    await keys.update(reviewer.key.id, { scopes: [control] })
+    await request(reviewer.secret, 'tasks/review', next, 404)
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('does not request pages from a legacy device that may silently restart the query', async () => {
+    const args = await claim()
+    for (const action of [{ action: 'list', offset: 0 }, { action: 'list', limit: 2 },
+      { action: 'grep', pattern: 'a', offset: 3 }]) {
+      await request(reviewer.secret, 'tasks/review', { ...args, ...action }, 503)
+    }
+    expect(invoke).not.toHaveBeenCalled()
+    const legacy = { ...args, action: 'grep', pattern: 'a', limit: 10 }
+    expect(await request(reviewer.secret, 'tasks/review', legacy)).not.toHaveProperty('nextOffset')
+    expect(invoke.mock.calls[0]![1].arguments).toStrictEqual({
+      binding: receiverGrant, revision: summary.revision, pattern: 'a', limit: 10,
+    })
+    // Reconnecting the older client with the same device key can also happen during a read.
+    await connect(pagedCommands)
+    invoke.mockImplementationOnce(async (...params) => {
+      await connect(commands)
+      return simulate(...params)
+    })
+    await request(reviewer.secret, 'tasks/review', { ...legacy, offset: 10 }, 503)
+  })
+
+  it('withholds malformed, skipped, repeated, stale and unsolicited pages', async () => {
+    await connect(pagedCommands)
+    const args = await claim()
+    const list = { ...args, action: 'list', offset: 1, limit: 1 }
+    const entry = { name: 'a', kind: 'file' }
+    const page = { revision: summary.revision, entries: [entry], truncated: true, nextOffset: 2 }
+    for (const patch of [{ nextOffset: 1 }, { nextOffset: 3 }, { nextOffset: undefined }, { truncated: false },
+      { entries: [] }, { entries: [entry, entry], nextOffset: 3 }]) {
+      invoke.mockResolvedValueOnce(success({ ...page, ...patch }))
+      await request(reviewer.secret, 'tasks/review', list, 503)
+    }
+    invoke.mockResolvedValueOnce(success(page))
+    await request(reviewer.secret, 'tasks/review', { ...args, action: 'list' }, 503)
+    invoke.mockResolvedValueOnce(success({ ...page, revision: stale }))
+    await request(reviewer.secret, 'tasks/review', list, 409)
+    invoke.mockResolvedValueOnce(success({
+      revision: summary.revision, matches: [{ path: 'a', line: 1, text: content }], truncated: true, nextOffset: 1,
+    }))
+    await request(reviewer.secret, 'tasks/review', { ...args, action: 'grep', pattern: 'a', offset: 2 }, 503)
   })
 
   it('rejects unclaimed, foreign, forged and closed windows before calling the device', async () => {
