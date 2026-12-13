@@ -77,6 +77,9 @@
     },
     "events/durable-topics.mdx": {
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+    },
+    "device/pairing.mdx": {
+      "validatedRevision": null
     }
   },
   "convergence": {

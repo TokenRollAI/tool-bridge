@@ -1,0 +1,91 @@
+---
+description: "设备码配对与退役。tb connect --pair、设备短码审批、Tailscale 反向代理 HTTPS、配对凭据选择与 PostgreSQL 一次性领取。"
+kind: architecture
+relations:
+  related:
+    - device/device-daemon.mdx
+    - device/websocket-sessions.mdx
+    - protocol/security-boundaries.mdx
+code:
+  paths:
+    - packages/core/src/protocol/public.ts
+    - packages/core/src/protocol/pairingWire.ts
+    - packages/core/src/protocol/openapi.ts
+    - packages/core/src/auth/sk.ts
+    - packages/core/src/auth/keyValidity.ts
+    - packages/core/src/store.ts
+    - packages/core/src/types.ts
+    - packages/core/test/protocol/pairingWire.test.ts
+    - packages/app/src/tbApp.ts
+    - packages/app/src/routes/devicePairing.ts
+    - packages/app/src/devicePairing.ts
+    - packages/app/src/deviceHello.ts
+    - packages/app/test/devicePairing.test.ts
+    - packages/server/src/pgStateStore.ts
+    - packages/server/src/deviceHub.ts
+    - packages/server/test/device.integration.test.ts
+    - packages/sdk/src/client/index.ts
+    - packages/sdk/src/client/client.ts
+    - packages/sdk/test/client/pairing.test.ts
+    - packages/cli/src/commands/connect.ts
+    - packages/cli/src/commands/daemon.ts
+    - packages/cli/src/commands/device.ts
+    - packages/cli/src/commands/devicePair.ts
+    - packages/cli/src/commands/share.ts
+    - packages/cli/src/devicePairing.ts
+    - packages/cli/src/pairingCredentials.ts
+    - packages/cli/src/deviceRuntime.ts
+    - packages/cli/test/devicePairing.test.ts
+    - packages/cli/test/deviceRuntime.test.ts
+    - packages/cli/scripts/verify-project.ts
+    - packages/dashboard/src/components/device/DevicePairingDialog.tsx
+    - packages/dashboard/src/pages/system/DevicesPage.tsx
+    - packages/dashboard/test/devicesPage.dom.test.tsx
+---
+
+# 设备码配对与退役
+
+配对只授予指定设备在网关注册的身份。未提供设备凭据时，`tb connect <origin>` 自动发起申请。
+首次领到密钥后只连接设备目录，不开放文件或命令。之后 `tb connect` 复用设备密钥。
+要开放项目，先在设备上[单独授权目录与接收方](device-daemon.mdx#设备端项目授权)，再用 `--projects` 重连。
+
+## 网关与凭据
+
+- `connect`、`daemon install` 与 `share` 先取显式地址，再取 `TB_BASE_URL`。均未指定时，按设备 ID 查本机配对。
+  个人登录为 A、设备只配对 B 时选 B。多个配对须指定网关，未配对才回退个人档案地址。
+- 设备凭据按 origin 和设备 ID 私有保存，加锁复核旧 keyId 后原子替换，不切换个人档案。
+  已配对时优先于环境和个人密钥。普通空连接不会借个人登录自动注册。显式 `--sk` 与 `TB_SK` 仍可用于专用密钥自动化。
+- `tb connect --pair` 或 `--ttl` 显式申请配对，忽略环境和个人密钥，与 `--sk` 互斥。未过期的旧密钥须经网关确认 401 才允许重配，
+  超时或 403 都保留原凭据。默认长期有效，`--ttl` 可选 60–86400 秒，从签发起计时，不能覆盖长期配对。临时连接到期退出。
+- 配对要求 HTTPS 根地址，仅本机回环允许 HTTP。Tailscale Serve 等代理终止 TLS 时，发布 HTTPS 的
+  `canonicalOrigin`（公开访问地址）并限制明文后端的可达范围。服务端借用配置中的协议，保留请求主机，不信任转发头。
+
+## 短码审批与一次性领取
+
+配对校验器从 `@tool-bridge/core/protocol` 导出，避免通过 core 根入口让插件加载。调用端从 `@tool-bridge/sdk/client` 取公开类型与方法。
+固定 API `POST /~device/pair/{start,poll,inspect,approve,deny}` 只收无查询串的 JSON，请求体有大小限制，响应禁止缓存。
+SDK 的 `pairStart`、`pairPoll` 匿名调用，不读取或转发个人密钥。查看、批准、拒绝都要 `system/sk` 的 `admin` 权限。
+
+1. `start` 返回五分钟有效的申请。八位短码 `userCode` 仅供核对申请，只有设备保管的随机 `deviceCode` 能轮询领取。
+   终端提示与 `--json` 配对事件会显示短码，不输出私有领取码和设备密钥。Dashboard 只在当前对话框保留短码，
+   链接、缓存、历史和错误消息不得回显。
+2. Dashboard 的「设备 → 连接设备」与 `tb device inspect|approve|deny <code>` 共用 SDK 审批接口。
+   先核对设备终端上的短码、网关、设备名和期限，再用短码及查看时的 `requestId` 作决定。非交互决策须显式 `--yes`。
+   响应丢失先重新查看。`approved` 仅保留申请，未领取的申请到期不产生密钥。
+3. `poll` 只在首次成功签发时返回 `issued` 和明文密钥。此后 `consumed` 表示申请已消费，在线状态另查
+   [实时会话](websocket-sessions.mdx)。按 `pending` 指示等待，限流后退避。领取结果未知或本机保存失败时请管理员核查已签发密钥，
+   明文无法补取。停止等待也不撤销签发。
+
+多副本共享有界申请账本，按 revision 做 CAS，两个码都只存摘要。共享申请配额与进程内流量限制分别生效。
+PostgreSQL 在同一事务中锁定并重验审批者密钥与权限，核对账本版本、申请时限和设备占用，提交消费、SK 双索引与设备归属。
+宿主缺少设备支持、CAS 或原子 `commitDevicePairing` 时拒绝配对，不能拆成独立写入。
+
+## 注册限制与退役
+
+配对密钥的 owner、注册范围和期限固定。内部身份标记 `pairedDeviceId` 由认证层从密钥记录读取，
+不进入公开密钥视图或插件的 `CallContext` 契约。鉴权入口只允许设备通道与 `/~help` 探测。
+hello 校验设备归属与 `device/<id>` 挂载，只接受空暴露或 `projects/<name>` 下的实时项目工具，
+拒绝自定义路径、通用 Shell、FS、工具配置与 Mailbox。断线不会释放设备归属。
+
+管理员用 `tb sk disable <keyId>` 暂停设备并保留名称，用 `tb sk rm <keyId>` 退役。
+删除或过期后，若网关仍保留设备根或注册元数据，须待正常回收或改用新设备名。重配需重新确认项目授权。

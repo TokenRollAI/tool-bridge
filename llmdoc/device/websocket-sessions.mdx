@@ -3,6 +3,7 @@ description: Node 设备 WebSocket 会话与 Redis 路由，含注册身份冲�
 kind: guide
 relations:
   related:
+    - device/pairing.mdx
     - device/process-sessions.mdx
     - device/durable-mailbox.mdx
     - store/default-store.mdx
@@ -53,7 +54,7 @@ Node 的 `DeviceHub` 持有活 WebSocket、连接 generation 与本进程 call �
 
 ## 不变量
 
-- 设备帧使用 core 稳定 codec，ping/pong 字面量由共享常量产生；socket 生命周期驱动心跳与在线状态。
+- 设备帧使用 core 稳定 codec，ping/pong 由共享常量产生。socket 生命周期驱动心跳与在线状态。[设备码配对](pairing.mdx)允许空连接，DeviceHub 在心跳时也重验配对密钥及注册权限，使闲置连接在禁用、删除或过期后断开。异步重验不能关闭新一代连接。
 - `lastSeenAt` 与 TTL 只在发现投影中把过期 online 降级为 stale，读路径绝不回写下线。Node 的 WS pong 以原子行更新单调推进 `lastSeenAt`，保留在线位、配置与 `updatedAt`。晚于删除的心跳不会重建节点，心跳也不会使搜索审计快照失效。
 - close/error、替换连接、孤儿清扫与回收都须有 generation guard，旧连接不得覆盖新连接。启动 sweep 发现没有活 socket 的崩溃态时同步下线 registry。
 - `deviceLifecycle.ts` 统一调用前 keyId/registerPaths/保留根重验、断线下线和回收。先删除权威子树，再收敛派生索引。标准 Node 在写事务内推进搜索输入 revision，缺少该能力的宿主使用 dirty marker。`deviceHello.ts` 在落库前拒绝规范化路径冲突。
