@@ -167,6 +167,24 @@ describe('project isolation', () => {
     }
   })
 
+  it('returns only requested lines, keeps line endings and pins the full file version', async () => {
+    const { binding } = await approve()
+    const runtime = createProjectRuntime(baseUrl, deviceId)
+    const path = 'file.txt'
+    const full = 'hello\r\n\n世界\nlast'
+    writeFileSync(join(root, path), full)
+    const read = (range: object) => runtime.invoke(mount, 'read', invocation({ binding, path, ...range }))
+    const { version } = await read({}) as { version: string }
+    expect(await read({ offset: 1, limit: 1 })).toEqual({ content: 'hello\r\n', version, offset: 1, nextOffset: 2 })
+    expect(await read({ offset: 2, limit: 2 })).toEqual({ content: '\n世界\n', version, offset: 2, nextOffset: 4 })
+    expect(await read({ offset: 4 })).toEqual({ content: 'last', version, offset: 4 })
+    expect(await read({ offset: 5 })).toEqual({ content: '', version, offset: 5 })
+    await expect(read({ offset: 0 })).rejects.toMatchObject({ code: 'invalid_argument' })
+    await expect(read({ limit: 501 })).rejects.toMatchObject({ code: 'invalid_argument' })
+    writeFileSync(join(root, path), full + ' updated')
+    expect(await read({ limit: 1 })).toMatchObject({ version: expect.not.stringMatching(version) })
+  })
+
   it('rejects an expired binding even while the socket remains connected', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const { binding } = await approve(keyId, false, new Date(Date.now() + 1000).toISOString())

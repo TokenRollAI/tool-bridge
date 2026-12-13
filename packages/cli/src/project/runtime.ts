@@ -11,6 +11,7 @@ import { listProjectGrants, type ProjectGrant, requireProjectGrant } from './gra
 import { devicePairing } from '../pairingCredentials'
 import { projectInputs } from './contract'
 import { projectOrigin } from './address'
+import { lineRange } from './lineRange'
 import { ProjectFiles } from './files'
 
 interface Invocation {
@@ -62,22 +63,28 @@ function projectOperations(first: ProjectGrant) {
     .register('list', {
       description: 'List one directory in this project',
       effect: 'read', confirm: false, inputSchema: projectInputs.list,
-    }, ({ path, revision, offset, limit }, { grant, authorize }) => {
+    }, ({ path, revision, offset, limit, listingVersion }, { grant, authorize }) => {
+      if (revision && listingVersion) throw new TBError('invalid_argument', 'Use only one directory version')
       if (revision) return files.review(grant, revision, authorize, view => view.list(path, { offset, limit }), { action: 'list' })
-      if (offset !== undefined || limit !== undefined) throw new TBError('invalid_argument', 'Paging requires a verified project revision')
-      return files.list(path)
+      return files.list(path, { offset, limit, listingVersion })
     })
     .register('read', {
       description: 'Read a visible UTF-8 project file with its content version',
       effect: 'read', confirm: false, inputSchema: projectInputs.read,
-    }, ({ path, revision }, { grant, authorize }) => revision
-      ? files.review(grant, revision, authorize, view => view.read(path), { action: 'read', path })
-      : files.read(path))
+    }, async ({ path, revision, offset, limit }, { grant, authorize }) => {
+      const ranged = offset !== undefined || limit !== undefined
+      if (revision) {
+        if (ranged) throw new TBError('invalid_argument', 'Line ranges are for live reads only')
+        return files.review(grant, revision, authorize, view => view.read(path), { action: 'read', path })
+      }
+      const file = await files.read(path)
+      return ranged ? lineRange(file, { offset: offset ?? 1, limit: limit ?? 200 }) : file
+    })
     .register('grep', {
       description: 'Search visible project file contents on the device',
       effect: 'read', confirm: false, inputSchema: projectInputs.grep,
-    }, ({ pattern, path, revision, glob, literal, ignoreCase, limit, offset }, { grant, authorize }) => {
-      if (!revision && offset !== undefined) throw new TBError('invalid_argument', 'Paging requires a verified project revision')
+    }, ({ pattern, path, revision, glob, literal, ignoreCase, limit, offset, livePage }, { grant, authorize }) => {
+      if (revision && livePage) throw new TBError('invalid_argument', 'Live paging cannot use a review revision')
       const options = { glob, literal, ignoreCase, limit, offset }
       return revision
         ? files.review(grant, revision, authorize, view => view.grep(pattern, path, options), { action: 'grep', path, glob })

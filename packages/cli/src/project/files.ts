@@ -6,11 +6,12 @@ import writeFileAtomic from 'write-file-atomic'
 import { createHash } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
 import ignore from 'ignore'
-import type { GrepOptions, ListOptions, ProjectEdit } from './contract'
+import { z } from 'zod/v4'
+import type { GrepOptions, ListOptions, LiveListOptions, ProjectEdit } from './contract'
 import type { ProjectGrant } from './grants'
+import { FIRST_SEARCH_BATCH, searchText } from './fileSearch'
 import { isWorkspaceFile } from '../workspace/store'
 import { isAgentSessionFile } from '../agentSession'
-import { searchText } from './fileSearch'
 
 const MAX_BYTES = 256 * 1024
 const MAX_DEPTH = 32
@@ -37,14 +38,17 @@ interface Directory extends Entry {
   rules: { matcher: ignore.Ignore, prefix: string }[]
 }
 
-interface ReviewBudget {
-  checkpoint: () => void
-  inspect: (bytes: number) => void
+interface PolicyScope {
+  checkpoint?: () => void
+  inspect?: (bytes: number) => void
   policies: Map<Entry, string>
+}
+
+interface ReviewBudget extends Required<PolicyScope> {
   visits: number
 }
 
-interface WalkBudget {
+interface WalkBudget extends PolicyScope {
   truncated: boolean
   visits: number
 }
@@ -112,6 +116,22 @@ function fileFilter(glob: string | undefined, base?: string) {
     : basename(path))
 }
 
+// Detect a copied profile or pairing by its record shape, even when renamed.
+// A damaged sibling record must not make the remaining credentials readable.
+const login = z.object({ baseUrl: z.string(), sk: z.string().min(1) })
+const pairing = z.object({ origin: z.string(), deviceId: z.string(), keyId: z.string(), secret: z.string().min(1) })
+
+function isCredentialFile(text: string): boolean {
+  if (!text.startsWith('{')) return false
+  try {
+    const { profiles, devices } = JSON.parse(text)
+    return (profiles !== null && typeof profiles === 'object' && Object.values(profiles).some(p => login.safeParse(p).success))
+      || (Array.isArray(devices) && devices.some(d => pairing.safeParse(d).success))
+  } catch {
+    return false
+  }
+}
+
 // Read from a checked descriptor with a hard bound even if the file grows during the read.
 async function textOf(file: Entry): Promise<string | undefined> {
   if (!file.stat.isFile() || file.stat.nlink !== 1n || file.stat.size > MAX_BYTES) return undefined
@@ -131,20 +151,21 @@ async function textOf(file: Entry): Promise<string | undefined> {
     const content = bytes.subarray(0, n)
     if (content.includes(0) || !isUtf8(content)) return undefined
     const text = content.toString()
-    return isAgentSessionFile(text) || isWorkspaceFile(text) ? undefined : text
+    const candidate = text.trimStart()
+    return isAgentSessionFile(candidate) || isWorkspaceFile(candidate) || isCredentialFile(candidate) ? undefined : text
   } finally {
     await fd.close()
   }
 }
 
-async function readPolicies(entry: Entry, budget?: ReviewBudget) {
+async function readPolicies(entry: Entry, budget?: PolicyScope) {
   const local: string[] = []
   for (const name of ['.gitignore', '.ignore', '.rgignore', '.tbignore']) {
     const absolute = join(entry.absolute, name)
     const stat = await statIfPresent(absolute)
     if (!stat) continue
     if (stat.size > 64 * 1024) throw new TBError('permission_denied', 'Project ignore rules exceed 64 KiB')
-    budget?.inspect(Number(stat.size))
+    budget?.inspect?.(Number(stat.size))
     const text = await textOf({ path: name, absolute, stat })
     if (text === undefined) {
       throw new TBError('permission_denied', 'Cannot safely apply project ignore rules')
@@ -154,25 +175,25 @@ async function readPolicies(entry: Entry, budget?: ReviewBudget) {
   return local
 }
 
-async function directory(entry: Entry, parent?: Directory, budget?: ReviewBudget): Promise<Directory> {
+async function directory(entry: Entry, parent: Directory | undefined, budget: PolicyScope): Promise<Directory> {
   if (!entry.stat.isDirectory()) throw TBError.notFound()
   const rules = [...(parent?.rules ?? [])]
   const local = await readPolicies(entry, budget)
-  budget?.policies.set(entry, versionOf(JSON.stringify(local)))
+  budget.policies.set(entry, versionOf(JSON.stringify(local)))
   for (const text of local) rules.push({ prefix: entry.path ? entry.path + '/' : '', matcher: ignore().add(text) })
   return { ...entry, rules }
 }
 
 // An ignore rule can appear while children are being scanned or rg is
 // running. Revisit nested policies first and the shared root last.
-async function verifyPolicies(budget: ReviewBudget) {
+async function verifyPolicies(budget: PolicyScope) {
   let checked = 0
   for (const [entry, digest] of [...budget.policies].reverse()) {
-    if (++checked % 64 === 0) budget.checkpoint()
+    if (++checked % 64 === 0) budget.checkpoint?.()
     const current = await statIfPresent(entry.absolute)
     if (!current?.isDirectory() || !sameFile(entry.stat, current) || await realpath(entry.absolute) !== entry.absolute
       || versionOf(JSON.stringify(await readPolicies(entry))) !== digest) {
-      throw new TBError('conflict', 'Project directory or ignore rules changed during review.')
+      throw new TBError('conflict', 'Project directory or ignore rules changed. Retry the operation.')
     }
   }
 }
@@ -408,7 +429,7 @@ export class ProjectFiles {
     }
   }
 
-  private async locate(path: string, budget?: ReviewBudget): Promise<{ dir?: Directory, entry: Entry }> {
+  private async locate(path: string, budget: PolicyScope): Promise<{ dir?: Directory, entry: Entry }> {
     const parts = partsOf(path)
     const { absolute, stat } = this.root
     if (!sameFile(stat, await lstat(absolute, { bigint: true })) || await realpath(absolute) !== absolute) conflict()
@@ -424,20 +445,33 @@ export class ProjectFiles {
     return entry.stat.isDirectory() ? { entry, dir } : { entry }
   }
 
-  private async* walk(dir: Directory, mode: 'list' | 'grep', budget: WalkBudget): AsyncGenerator<Entry> {
-    const handle = await opendir(dir.absolute)
+  // Directory iteration order depends on the filesystem. Page through one
+  // deterministic order and only open a bounded batch of files at a time.
+  private async* walk(dir: Directory, mode: 'list' | 'grep', budget: WalkBudget): AsyncGenerator<Entry[]> {
+    const names: string[] = []
+    const handle = await opendir(dir.absolute, { bufferSize: 128 })
     for await (const item of handle) {
       if (++budget.visits > MAX_VISITS || dir.path.split('/').length >= MAX_DEPTH) {
         budget.truncated = true
-        return
+        break
       }
-      const entry = await child(dir, item.name)
-      if (!entry) continue
-      if (mode !== 'grep' || entry.stat.isFile()) yield entry
-      if (mode !== 'list' && entry.stat.isDirectory()) {
-        yield* this.walk(await directory(entry, dir), mode, budget)
-        if (budget.visits > MAX_VISITS) return
+      names.push(item.name)
+    }
+    names.sort()
+    const dirs: Entry[] = []
+    for (let i = 0; i < names.length; i += FIRST_SEARCH_BATCH) {
+      const batch = await Promise.all(names.slice(i, i + FIRST_SEARCH_BATCH).map(name => child(dir, name)))
+      const visible: Entry[] = []
+      for (const entry of batch) {
+        if (!entry) continue
+        if (mode === 'grep' && entry.stat.isDirectory()) dirs.push(entry)
+        else visible.push(entry)
       }
+      if (visible.length) yield visible
+    }
+    for (const entry of dirs) {
+      if (budget.visits > MAX_VISITS) break
+      yield* this.walk(await directory(entry, dir, budget), mode, budget)
     }
   }
 
@@ -482,28 +516,46 @@ export class ProjectFiles {
     }
   }
 
-  async list(path = '.') {
+  async list(path = '.', { offset, limit, listingVersion }: LiveListOptions = {}) {
     return guarded(async () => {
-      const { dir } = await this.locate(path)
-      if (!dir) invalid('Expected a directory')
-      const budget = { visits: 0, truncated: false }
-      const entries: { kind: 'file' | 'directory', name: string }[] = []
-      for await (const item of this.walk(dir, 'list', budget)) {
-        if (entries.length === 500) {
-          budget.truncated = true
-          break
-        }
-        entries.push({ name: basename(item.path), kind: item.stat.isDirectory() ? 'directory' : 'file' })
+      const start = offset ?? 0
+      const size = limit ?? 500
+      if (!Number.isSafeInteger(start) || start < 0 || !Number.isInteger(size) || size < 1 || size > 500) {
+        invalid('Expected a non-negative offset and a list limit between 1 and 500')
       }
-      entries.sort((a, b) => a.name.localeCompare(b.name))
-      return { entries, truncated: budget.truncated }
+      if (start > 0 && !listingVersion) invalid('Continuing a directory listing requires its listingVersion')
+      const paged = offset !== undefined || limit !== undefined || listingVersion !== undefined
+      const budget = { visits: 0, truncated: false, policies: new Map<Entry, string>() }
+      const { dir } = await this.locate(path, budget)
+      if (!dir) invalid('Expected a directory')
+      const entries: { kind: 'file' | 'directory', name: string }[] = []
+      for await (const batch of this.walk(dir, 'list', budget)) {
+        for (const item of batch) {
+          entries.push({ name: basename(item.path), kind: item.stat.isDirectory() ? 'directory' : 'file' })
+        }
+        if (!paged && entries.length > size) break
+      }
+      const version = paged ? versionOf(JSON.stringify([dir.path, entries, budget.truncated])) : undefined
+      if (listingVersion !== undefined && listingVersion !== version) {
+        throw new TBError('conflict', 'Directory listing changed. Restart at offset 0.')
+      }
+      await verifyPolicies(budget)
+      const end = start + size
+      return {
+        entries: entries.slice(start, end),
+        truncated: budget.truncated || end < entries.length,
+        ...(paged && { listingVersion: version }),
+        ...(paged && end < entries.length && { nextOffset: end }),
+      }
     })
   }
 
   private async snapshot(path: string) {
-    const { entry } = await this.locate(path)
+    const budget = { policies: new Map<Entry, string>() }
+    const { entry } = await this.locate(path, budget)
     const content = await textOf(entry)
     if (content === undefined) invalid('Expected a UTF-8 text file of at most 256 KiB')
+    await verifyPolicies(budget)
     return { entry, content, version: versionOf(content) }
   }
 
@@ -546,30 +598,38 @@ export class ProjectFiles {
 
   async grep(pattern: string, path = '.', options: GrepOptions = {}) {
     return guarded(async () => {
-      const { entry, dir } = await this.locate(path)
-      const budget = { visits: 0, truncated: false }
-      const entries = dir ? this.walk(dir, 'grep', budget) : [entry]
+      const budget = { visits: 0, truncated: false, policies: new Map<Entry, string>() }
+      const { entry, dir } = await this.locate(path, budget)
+      const entries = dir ? this.walk(dir, 'grep', budget) : [[entry]]
       const include = fileFilter(options.glob, dir?.path)
       async function* texts() {
         let remaining = MAX_SEARCH_BYTES
-        for await (const file of entries) {
-          if (!include(file.path)) continue
-          if (file.stat.size > MAX_BYTES) {
-            budget.truncated = true
-            continue
+        for await (const batch of entries) {
+          const files: Entry[] = []
+          for (const file of batch) {
+            if (!include(file.path)) continue
+            if (file.stat.size > MAX_BYTES) {
+              budget.truncated = true
+              continue
+            }
+            // Count all inspected bytes, including binary input we will discard.
+            remaining -= Number(file.stat.size)
+            if (remaining < 0) {
+              budget.truncated = true
+              break
+            }
+            files.push(file)
           }
-          // Count all inspected bytes, including binary input we will discard.
-          remaining -= Number(file.stat.size)
-          if (remaining < 0) {
-            budget.truncated = true
-            break
+          const contents = await Promise.all(files.map(textOf))
+          for (const [i, text] of contents.entries()) {
+            if (text !== undefined) yield { path: files[i]!.path, text }
           }
-          const text = await textOf(file)
-          if (text !== undefined) yield { path: file.path, text }
+          if (remaining < 0) return
         }
       }
       const result = await searchText(texts(), pattern, options)
-      return { matches: result.matches, truncated: result.truncated || budget.truncated }
+      await verifyPolicies(budget)
+      return { ...result, truncated: result.truncated || budget.truncated }
     })
   }
 }
