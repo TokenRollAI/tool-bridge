@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、Pi 远程项目、Tailscale 诊断、退出码与凭据。
+description: tb CLI 参数与返回契约，含 tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
 kind: guide
 relations:
   requires:
@@ -61,6 +61,7 @@ code:
     - packages/cli/src/project/client.ts
     - packages/cli/src/project/codex.ts
     - packages/cli/src/project/reviewMcp.ts
+    - packages/cli/src/project/reviewOutput.ts
     - packages/cli/test/reviewMcp.test.ts
     - packages/cli/src/project/pi.ts
     - packages/cli/src/project/piHost.d.ts
@@ -169,7 +170,12 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 `tb delegate --project` 先按项目规则将短名或 URI 解析为明确的设备地址，再发起[核验项目评审](../protocol/agent-collaboration.mdx#核验项目评审)。
 不能同时传 `--reference` 或 `--revision`。同一请求恢复时使用原设备地址，避免短名重新解析到其他项目。
 
-领取后，原窗口用 `tb task check <id>` 核对摘要，用 `tb task ls-files`、`read`、`grep` 查看任务绑定的文本。
+领取后，原窗口用 `tb task check <id>` 全量核对摘要，用 `tb task ls-files`、`read`、`grep` 查看任务绑定的文本。
+`ls-files` 与 `grep` 默认从 `--offset 0` 开始。按 `nextOffset` 或终端下一页提示原样续查，保持路径、过滤及页大小不变。
+目录每页至多 500 项，搜索至多 200 个匹配行。搜索的 `truncated` 也可能只表示长行被摘录，用 `tb task read` 获取文件全文。
+Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显示行数给出续读位置，使用提示中的偏移量。
+宿主 `read` 从第 1 行计数，CLI 的 `tb task read` 不接受行范围。不能将评审分页参数应用于普通项目。
+
 `tb task open <id>` 通过私有管道把任务 ID、会话证明与预期版本交给 Pi 扩展。读取证明后即释放文件锁，避免阻塞续期。
 启动时重新核对项目和版本，`--check` 只验握手。即使底层另有编辑或执行权限，评审只提供 `ls/read/grep`，
 不回退到普通项目或本机工具。核验失败时先查任务状态，禁止切换到其他版本继续提交报告。
@@ -217,7 +223,7 @@ Pi 复用原生工具输入，实际操作走远端项目。不能只把工作�
 CLI 打包需保留独立扩展入口。握手成功不证明宿主进程具有操作系统级隔离。
 `packages/cli/scripts/verify-project.ts` 通过 HTTPS/WSS 分开验证专用密钥登录与无登录设备的空挂载配对，核对接收方别名、项目短名和完整路径。
 评审任务验证无目录授权时不能领取、Pi `--check`、列表与读搜、其他文件改变时拒绝读取与交付、恢复原文后交付及终态禁止读取。
-该脚本另用 MCP SDK 启动 `tb task mcp` 子进程，核对工具清单和远端文件正文，无需模型。
+该脚本另用 MCP SDK 启动 `tb task mcp` 子进程，核对工具清单和远端文件正文。CLI 和 stdio 两端都用每页一项的列表和搜索验证续读不会重项或漏项，无需模型。
 普通项目另用真实离线 Pi RPC 取 Git 摘要，按手动引用交付报告，核对命令限制和运行中撤销。最后禁用设备密钥，验证空闲连接也会终止。
 保留 `strictParsing` 对新增叶子命令的未知参数拒绝检查。
 

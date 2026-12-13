@@ -22,6 +22,7 @@ code:
     - packages/app/test/mcp.integration.test.ts
     - packages/app/test/collaboration.test.ts
     - packages/cli/src/project/reviewMcp.ts
+    - packages/cli/src/project/reviewOutput.ts
     - packages/cli/test/reviewMcp.test.ts
     - packages/app/test/mcpArguments.test.ts
     - packages/app/test/contracts/processSessionCoverage.test.ts
@@ -70,6 +71,8 @@ MCP 是外部协议兼容面。项目内部历史状态可删，但现代/旧版
 本机 `tb task mcp <id>` 用 `@modelcontextprotocol/server` 的 stdio 实现[单任务只读评审](../cli/argument-contract.mdx#codex-评审与本机-mcp)。
 宿主从当前登录与私有会话文件确定已领取的项目，只发布 `ls`、`read` 和 `grep`。模型参数不能指定任务、凭据或版本。
 每次调用经网关核验，响应必须匹配既定摘要。工具输出有界纯文本，错误只返回固定类别，stdout 专供协议帧。
+`ls/grep` 的 offset 从 0 开始，`read` 的行号从 1 开始。若宿主先达到输出上限，续读提示按已显示的条目数推进，
+直接使用设备返回的整页偏移量会跳过未显示的结果。长行摘录本身不代表仍有下一页。
 
 `tb_discover` 返回资源所属路径或接收方 ID。同名或结果不完整时不可自动选择，选择器不能证明命令存在。
 核实工具命令时，将资源的 `path` 和单段 `selector` 分别传给 `tb_help` 的 `path` 与 `tool`。
