@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 tb project open 的 Pi 远程工具、project doctor 的 Tailscale 诊断、退出码与结果未知、分页、配置、凭证和三入口对等。
+description: tb CLI 参数与返回契约，含 tb agent watch 的 Codex 与 Pi 提醒、tb project open 的 Pi 远程工具、project doctor 的 Tailscale 诊断、退出码与结果未知、分页、配置、凭证和三入口对等。
 kind: guide
 relations:
   requires:
@@ -36,6 +36,12 @@ code:
     - packages/cli/src/commands/help.ts
     - packages/cli/src/commands/discover.ts
     - packages/cli/src/commands/collaboration.ts
+    - packages/cli/src/commands/watch.ts
+    - packages/cli/src/agent/codex.ts
+    - packages/cli/src/agent/pi.ts
+    - packages/cli/src/agent/piHost.ts
+    - packages/cli/test/agentCodex.test.ts
+    - packages/cli/test/agentPi.test.ts
     - packages/cli/src/agentSession.ts
     - packages/cli/test/collaboration.test.ts
     - packages/cli/scripts/verify-collaboration.ts
@@ -148,12 +154,26 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 
 `tb agent register` 登记长期接收方，`tb agent open` 为单个窗口创建私有会话。`--session-file` 优先于
 `TB_AGENT_SESSION_FILE`。每个窗口单独使用新文件，限制目录和文件权限，绑定网关和登录密钥摘要。
-从读取到请求完成全程持锁，`heartbeat` 成功后原子更新，`close` 确认成功后删除。即使使用 JSON 输出也不显示会话 token。
+领取、报告和会话变更从读取到请求完成全程持锁，`heartbeat` 成功后原子更新，`close` 确认成功后删除。即使使用 JSON 输出也不显示会话 token。
 
 `tb delegate` 可指定登记名 URI 或某个会话 URI。`--reference` 与 `--revision` 成对提供。说明或报告可从相应文件参数读取，
 `-` 表示 stdin。创建回执未知时保留 `requestId`，用 `tb task ls --box sent --json` 核对后按原输入和 `--request-id` 恢复。
 接收方先 `tb task claim`，再用原窗口 `complete` 或 `decline`。状态与越权边界见[任务委托](../protocol/agent-collaboration.mdx)。
 `verify:collaboration` 用 HTTPS 和两个接收窗口验证丢失回执恢复、竞争领取、交付和失联。
+
+### 收件箱与宿主提醒
+
+`tb agent watch <name>` 读取[待领取快照](../protocol/agent-collaboration.mdx#收件箱订阅)，不会开会话、续期或接单。
+指定会话文件时只在读取证明期间持锁，避免长轮询阻塞领取和续期。`--once` 返回当前批次后退出。
+连续模式首次列出现有待办，此后仅提示新出现的 ID。只对临时读取错误有限重试，重启后可能重复提示。
+`--json` 每批一行 `task.pending`，含 `ids` 和 `more`。连续订阅的错误走 stderr，溢出时用 `tb task ls` 翻页。
+
+两个宿主每批只提示一个任务 ID，均不转发任务正文、网关密钥或窗口证明。投递结果未知时先核实宿主，不自动重发。
+
+- 显式指定 `--codex <线程 UUID>` 才调用本机 `codex queue --thread`，不主动恢复线程。活跃线程可能把提醒当作用户回合并产生费用。
+- `--pi` 启动本机交互式 Pi，使用独立产物 `dist/agent-pi.js`。父进程先验证权限，扩展就绪后重新读取待办，
+  经 IPC 发送 ID。界面立即提示，消息随下次主动对话进入上下文，`triggerTurn: false`，不打断当前回合。
+  订阅失效时提示并保留已启动的 Pi 窗口，退出后再报告失败。该窗口使用本机工具，远端项目仍用 `tb project open`。
 
 ## 远程项目与 Pi
 
