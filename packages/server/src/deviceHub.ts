@@ -53,6 +53,7 @@ export const DEVICE_WS_PATH = '/system/device/ws'
 const DEFAULT_HEARTBEAT_MS = 30_000
 
 interface DeviceMeta {
+  advertisedPaths?: string[]
   connectedAt?: string
   deviceId: string
   disconnectedAt?: string
@@ -410,7 +411,14 @@ export class DeviceHub {
     if (!searchIndexed) {
       console.warn(deviceSearchCapacityWarning(conn.deviceId, mountPath))
     }
-    const meta: DeviceMeta = { deviceId: conn.deviceId, mountPath, keyId, connectedAt: now }
+    // A previous hello's registry rows can outlive its connection. Publish the
+    // current relative paths for readers on other replicas, never FS roots or arguments.
+    const advertisedPaths = [
+      ...(hello.expose.fs ? ['fs'] : []),
+      ...(hello.expose.shell ? ['shell'] : []),
+      ...(hello.expose.nodes ?? []).map(node => canonicalizePath(node.path)),
+    ]
+    const meta: DeviceMeta = { deviceId: conn.deviceId, mountPath, keyId, connectedAt: now, advertisedPaths }
     await this.store.put(KEY_DEVICE_META + conn.deviceId, meta)
     conn.advertises = advertisedRoutes(hello.expose)
     conn.paired = paired

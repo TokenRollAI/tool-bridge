@@ -7,6 +7,7 @@
 import {
   check,
   type HelpModel,
+  matchGlob,
   negotiate,
   NodeRegistryStore,
   TBError,
@@ -46,13 +47,24 @@ export async function handleHelp(c: AppContext, env: RouteEnv): Promise<Response
       node: { path: '', kind: 'directory', description: 'tool-bridge root' },
       cmds: [],
       children: children.map(n => ({ path: n.path, kind: n.kind, description: n.description })),
-      hint: 'GET /<child-path>/~help describes a child node; GET /~tree?depth=N shows the subtree. Every path also serves ~feedback: GET /<path>/~feedback lists pitfalls other agents hit — check it before using a tool; POST /<path>/~feedback {"title","detail"} to share your own',
+      hint: 'GET /<child-path>/~help describes a child node; GET /~tree?depth=N shows the subtree. POST /~discover finds visible resources by name or typed URI. Every path also serves ~feedback: GET /<path>/~feedback lists pitfalls other agents hit — check it before using a tool; POST /<path>/~feedback {"title","detail"} to share your own',
     }
     return renderHelp(await enrichHelp(model, '', store), rep)
   }
 
-  // 不可见(read 判不过)→ 404 不泄露存在性(v1 教训:deny==not_found)。
-  if (!check(ctx, path, 'read').allow) throw TBError.notFound('not found')
+  // Virtual command schemas already belong to the authorized node. A receiver
+  // with only that exact grant can inspect them without also granting its descendants.
+  // Never fall back for a real child, an explicit deny, a remote mount or leaf annotations.
+  if (!check(ctx, path, 'read').allow) {
+    const denied = ctx.scopes.some(s => s.effect === 'deny' && s.actions.includes('read') && matchGlob(s.pattern, path))
+    if (denied || await remotePathProjectorIfMatch(registry, path)) throw TBError.notFound()
+    const model = await toolHelpModelFor(c, ctx, registry, path, deps, searchSync)
+      ?? await commandHelpModelFor(registry, ctx, builtinsOf(store), deps, path, {
+        refresh: false, searchSync, visibleToolsOnly: true,
+      })
+    if (!model) throw TBError.notFound()
+    return renderHelp(model, rep)
+  }
 
   // remote 成功响应固定取 JSON，经严格 path projector 映射到本地 mount 后再按调用方
   // 协商的表现渲染。这样 node/cmd path 在每一层 federation 都保持可直接寻址。

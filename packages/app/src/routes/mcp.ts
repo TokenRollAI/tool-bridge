@@ -1,5 +1,6 @@
 import {
   deviceOperationStateSchema,
+  discoverInputSchema,
   toolSearchOptionsSchema,
 } from '@tool-bridge/core/protocol'
 /** Fixed MCP entry points. Business tools are discovered and invoked by HTBP path. */
@@ -48,6 +49,11 @@ function mcpBridgeFor(c: AppContext, env: RouteEnv, app: TbHono): McpToolBridge 
       inputSchema: toolSearchOptionsSchema.extend({ query: z.string().trim().min(1) }),
     }, async ({ query, ...opts }) => request('/~search', { query, opts }))
   }
+  operations.register('tb_discover', {
+    description: 'Find visible local tool, context, device, agent or skill resources by name or URI. Use project:true for shared projects. Never auto-select partial or ambiguous results. A selector does not verify a command, file or device grant. Check tb_help before calling.',
+    effect: 'read',
+    inputSchema: discoverInputSchema,
+  }, async input => request('/~discover', input))
   operations.register('tb_help', {
     description: 'Describe a visible node or complete command path, including input schema, permissions, effects and device delivery. Root help browses available nodes. Equivalent to tb help.',
     effect: 'read',

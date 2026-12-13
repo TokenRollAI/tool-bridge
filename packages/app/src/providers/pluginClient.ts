@@ -86,7 +86,7 @@ async function pluginFetch(
     return await fetch(resolvePluginEndpoint(manifest) + path, {
       ...init,
       ...('distribution' in manifest ? { redirect: 'error' as const } : {}),
-      signal: AbortSignal.timeout(PLUGIN_TIMEOUT_MS),
+      signal: init.signal ?? AbortSignal.timeout(PLUGIN_TIMEOUT_MS),
     })
   }
   const handler = bindings?.get(name)
@@ -98,7 +98,7 @@ async function pluginFetch(
   // 进程内直调与网络分支使用同一超时，避免 handler 无上界占用请求。
   return await handler(new Request(BINDING_ORIGIN + path, {
     ...init,
-    signal: AbortSignal.timeout(PLUGIN_TIMEOUT_MS),
+    signal: init.signal ?? AbortSignal.timeout(PLUGIN_TIMEOUT_MS),
   }))
 }
 
@@ -211,6 +211,9 @@ export interface PluginCallOptions {
    */
   resolveUpstreamAuth?: (opts?: { force?: boolean }) => Promise<string>
   secrets: SecretStoreImpl
+  signal?: AbortSignal
+  /** Cost-bearing assistant previews must not be retried after an ambiguous response. */
+  singleAttempt?: boolean
   /**
    * 挂载 config.authRef:上游凭证引用。给出时每次调用 resolve 并经
    * X-TB-Upstream-Auth(base64url)注入——plugin 无须自持上游凭证。
@@ -358,11 +361,14 @@ export async function callPlugin(
   if (upstream !== undefined) {
     headers[HEADER_TB_UPSTREAM_AUTH] = base64urlEncode(new TextEncoder().encode(upstream))
   }
-  const doFetch = (): Promise<Response> =>
-    pluginFetch(opts.manifest, opts.bindings, '', { method: 'POST', headers, body })
+  const doFetch = (): Promise<Response> => {
+    opts.signal?.throwIfAborted()
+    return pluginFetch(opts.manifest, opts.bindings, '', { method: 'POST', headers, body, signal: opts.signal })
+  }
   try {
     return await attempt(doFetch)
   } catch (err) {
+    if (opts.singleAttempt) throw err
     if (isTBError(err) && err.retryable) return await attempt(doFetch)
     // OAuth 托管:401 是"该刷新了"的唯一信号。核心 `shouldRefresh` 对没有 expiresAt 的
     // 令牌(上游不返回 expires_in,规范里那是 RECOMMENDED 而非 REQUIRED)不主动刷新,

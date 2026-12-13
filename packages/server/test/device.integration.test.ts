@@ -1,6 +1,6 @@
 import type { SecretKeyView } from '@tool-bridge/core'
+import { type DiscoverInput, discoverResultSchema, pairingResults } from '@tool-bridge/core/protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { pairingResults } from '@tool-bridge/core/protocol'
 import { mkdtempSync, rmSync } from 'node:fs'
 /**
  * DeviceHub 集成测试:真实 http + ws 客户端全链路(帧手写,不依赖 SDK)。
@@ -71,12 +71,12 @@ async function registryGet(baseUrl: string, path: string): Promise<Response> {
   })
 }
 
-async function postJson(baseUrl: string, path: string, body: unknown): Promise<Response> {
+async function postJson(baseUrl: string, path: string, body: unknown, sk = ADMIN_SK): Promise<Response> {
   // 数据面调用唯一形态:POST /<node>/<command>,body 即裸 arguments(无 {tool,arguments} 信封)。
   return fetch(`${baseUrl}/${path}`, {
     method: 'POST',
     headers: {
-      'authorization': `Bearer ${ADMIN_SK}`,
+      'authorization': `Bearer ${sk}`,
       'content-type': 'application/json',
       'accept': 'application/json',
     },
@@ -276,6 +276,76 @@ describe('DeviceHub 设备码配对', () => {
 })
 
 describe('DeviceHub 全链路', () => {
+  it('跨副本按项目名发现可见挂载，不触发设备命令，空声明重连后排除旧节点', async () => {
+    const dir = tmpDataDir()
+    const devices = await startServer(dir, 60, 'discover-devices')
+    cleanups.push(() => devices.server.close())
+    const gateway = await startServer(dir, 60, 'discover-http')
+    cleanups.push(() => gateway.server.close())
+    const path = 'device/mac/projects/bridge'
+    const other = 'device/laptop/projects/bridge'
+    const issued = await postJson(gateway.baseUrl, 'system/sk/write', {
+      owner: 'agent:reviewer',
+      scopes: [
+        { pattern: path, actions: ['read', 'call'] },
+        { pattern: other, actions: ['read'] },
+      ],
+    })
+    expect(issued.status).toBe(200)
+    const { secret } = await issued.json() as { secret: string }
+    const calls: string[] = []
+    const connect = async (deviceId: string, share: boolean) => {
+      const ws = await wsConnect(devices.wsBase, deviceId, ADMIN_SK)
+      ws.on('message', (data) => {
+        const frame = JSON.parse(data.toString())
+        if (frame.type !== 'call') return
+        calls.push(frame.path)
+        ws.send(JSON.stringify({ type: 'result', id: frame.id, ok: true, value: 'unexpected' }))
+      })
+      const ready = nextFrame(ws)
+      const project = {
+        path: 'projects/bridge', kind: 'tool', description: 'Shared ' + deviceId,
+        cmds: ['info', 'list', 'read', 'grep', 'edit', 'run'].map(name => ({ name })),
+      }
+      ws.send(JSON.stringify({ type: 'hello', deviceId, expose: share ? { nodes: [project] } : {} }))
+      expect(await ready).toMatchObject({ type: 'ready', mountPath: 'device/' + deviceId })
+    }
+    const discover = async (input: DiscoverInput, sk = secret) => {
+      const result = await postJson(gateway.baseUrl, '~discover', input, sk)
+      expect(result.status).toBe(200)
+      expect(result.headers.get('cache-control')).toContain('no-store')
+      return discoverResultSchema.parse(await result.json())
+    }
+
+    await connect('mac', true)
+    await connect('laptop', true)
+    const byName = { query: 'bridge', project: true, exact: true }
+    const byDevice = { query: 'device://mac/projects/bridge' }
+    const found = await discover(byName)
+    expect(found).toEqual({
+      state: 'found', partial: false,
+      items: [{
+        kind: 'context', name: 'bridge', uri: 'context://bridge', project: true,
+        path, description: 'Shared mac', deviceId: 'mac', presence: 'online',
+      }],
+    })
+    expect(await discover(byDevice)).toEqual(found)
+    const missing = { state: 'not_found', partial: false, items: [] }
+    expect(await discover({ query: 'device://mac' })).toEqual(missing)
+    expect(await discover({ query: 'device://laptop/projects/bridge' })).toEqual(missing)
+    const ambiguous = await discover({ query: 'context://bridge' }, ADMIN_SK)
+    expect(ambiguous.state).toBe('ambiguous')
+    expect(ambiguous.items.map(item => item.path).sort()).toEqual([other, path])
+    expect(await discover({ ...byName, limit: 1 }, ADMIN_SK)).toMatchObject({ state: 'partial', partial: true })
+
+    await connect('mac', false)
+    expect((await registryGet(gateway.baseUrl, path)).status).toBe(200)
+    expect(await discover(byName)).toEqual(missing)
+    expect(await discover(byDevice)).toEqual(missing)
+    expect(await discover({ ...byName, path })).toEqual(missing)
+    expect(calls).toEqual([])
+  })
+
   it.each(['mount', 'key', 'exposure'])('同一设备 ID 改变 %s 后，旧节点不能向新连接投递或 fallback', async (change) => {
     const { server, baseUrl, wsBase } = await startServer(tmpDataDir())
     cleanups.push(() => server.close())
