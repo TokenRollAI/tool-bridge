@@ -14,8 +14,9 @@
 
 import type { ISql, Sql } from 'postgres'
 import {
-  canIssueDeviceKey, KEY_DEVICE_META, KEY_DEVICE_OWNER, KEY_NODE, KEY_PAIRINGS, KEY_SK_HASH, KEY_SK_ID,
-  type PairingCommit, prefixUpperBound, type SecretKey, type StateStore, TBError, type TreeNode,
+  AGENT_PREFIX, agentPrincipalActive, type AgentProfileCommit, type AgentTaskCommit, canIssueDeviceKey, KEY_DEVICE_META, KEY_DEVICE_OWNER,
+  KEY_NODE, KEY_PAIRINGS, KEY_SK_HASH, KEY_SK_ID, type PairingCommit, prefixUpperBound, type SecretKey,
+  type StateStore, TASK_PREFIX, taskIndexKeys, taskPrincipalsActive, TBError, type TreeNode,
 } from '@tool-bridge/core'
 
 const DEFAULT_LIST_LIMIT = 1000
@@ -114,6 +115,70 @@ export class PgStateStore implements StateStore {
         await this.syncContextReference(tx, key, next.config)
       }
       return next
+    })
+  }
+
+  async commitAgentProfile(change: AgentProfileCommit): Promise<boolean | 'denied'> {
+    const { before, next } = change
+    const key = AGENT_PREFIX + next.name
+    return this.sql.begin(async (tx) => {
+      const [owner] = await tx<{ value: SecretKey }[]>`
+        SELECT sk.value FROM tb_kv idx
+        JOIN tb_kv sk ON sk.key = ${KEY_SK_HASH} || (idx.value #>> '{}')
+        WHERE idx.key = ${KEY_SK_ID + next.keyId} FOR SHARE OF sk
+      `
+      if (next.revision > 1) {
+        const row = await tx`SELECT key FROM tb_kv WHERE key = ${key}
+          AND value->>'revision' = ${String(next.revision - 1)} FOR UPDATE`
+        if (!row.count) return false
+      }
+      const [clock] = await tx<{ now: Date }[]>`SELECT clock_timestamp() AS now`
+      if (!clock || (before && clock.now.getTime() >= Date.parse(before))) return false
+      if (!agentPrincipalActive(change, owner?.value, clock.now.toISOString())) return 'denied' as const
+      if (next.revision === 1) {
+        const result = await tx`INSERT INTO tb_kv(key,value) VALUES (${key}, ${tx.json(next as never)}) ON CONFLICT DO NOTHING`
+        return result.count === 1
+      }
+      await tx`UPDATE tb_kv SET value=${tx.json(next as never)} WHERE key=${key}`
+      return true
+    })
+  }
+
+  async commitAgentTask(change: AgentTaskCommit): Promise<boolean | 'denied'> {
+    const { agentName, agentRevision, before, next } = change
+    const { task, recipientKeyId, revision } = next
+    return this.sql.begin(async (tx) => {
+      const keys = await tx<{ value: SecretKey }[]>`
+        SELECT sk.value FROM tb_kv idx
+        JOIN tb_kv sk ON sk.key = ${KEY_SK_HASH} || (idx.value #>> '{}')
+        WHERE idx.key IN (${KEY_SK_ID + task.senderId}, ${KEY_SK_ID + recipientKeyId})
+        ORDER BY sk.key FOR SHARE OF sk
+      `
+      const agent = await tx`SELECT key FROM tb_kv WHERE key = ${AGENT_PREFIX + agentName}
+        AND value->>'revision' = ${String(agentRevision)} FOR SHARE`
+      if (!agent.count) return false
+      const key = TASK_PREFIX + task.id
+      // Wait before testing the lease. On concurrent transitions the loser must
+      // inspect the committed row, never write using an obsolete decision.
+      if (revision > 1) {
+        const row = await tx`SELECT key FROM tb_kv WHERE key = ${key}
+          AND value->>'revision' = ${String(revision - 1)} FOR UPDATE`
+        if (!row.count) return false
+      }
+      const [clock] = await tx<{ now: Date }[]>`SELECT clock_timestamp() AS now`
+      if (!clock || clock.now.getTime() >= Date.parse(before)) return false
+      if (!taskPrincipalsActive(change, keys.map(row => row.value), clock.now.toISOString())) return 'denied' as const
+      if (revision === 1) {
+        const [request, sent, inbox] = taskIndexKeys(next)
+        const id = tx.json(task.id)
+        const result = await tx`INSERT INTO tb_kv(key,value) VALUES (${request}, ${id}) ON CONFLICT DO NOTHING`
+        if (!result.count) return false
+        await tx`INSERT INTO tb_kv(key,value) VALUES
+          (${key}, ${tx.json(next as never)}), (${sent}, ${id}), (${inbox}, ${id})`
+      } else {
+        await tx`UPDATE tb_kv SET value = ${tx.json(next as never)} WHERE key = ${key}`
+      }
+      return true
     })
   }
 

@@ -3,6 +3,7 @@
  * 网关、SDK、CLI 都装配它;是公共内核。
  */
 
+export * from './agentState'
 export * from './annotation/store'
 export * from './auth/authorizer'
 export * from './auth/registerPath'
