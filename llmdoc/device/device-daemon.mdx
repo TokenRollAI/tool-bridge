@@ -1,23 +1,46 @@
 ---
-description: >-
-  tb daemon 的 Linux systemd user service 生命周期:安装更新、ready 后 Mailbox
-  drain、installation-local journal、失败回滚与验证边界。
+description: 设备端项目授权 tb share、--projects 的目录绑定与撤销，以及 Linux tb daemon 的 systemd 用户服务、ready 后 Mailbox drain、installation-local journal 和失败回滚。
 kind: guide
 relations:
   related:
     - device/websocket-sessions.mdx
     - device/durable-mailbox.mdx
+    - cli/argument-contract.mdx
 code:
   paths:
     - packages/cli/src/daemon.ts
     - packages/cli/src/commands/daemon.ts
     - packages/cli/src/commands/connect.ts
+    - packages/cli/src/commands/share.ts
+    - packages/cli/src/project/address.ts
+    - packages/cli/src/project/contract.ts
+    - packages/cli/src/project/grants.ts
+    - packages/cli/src/project/runtime.ts
+    - packages/cli/src/project/files.ts
+    - packages/cli/src/project/fileSearch.ts
+    - packages/cli/test/projectGrants.test.ts
+    - packages/cli/test/projectFiles.test.ts
+    - packages/cli/test/projectRuntime.test.ts
     - packages/cli/src/deviceRuntime.ts
     - packages/cli/src/deviceMailboxJournal.ts
     - packages/cli/test/daemon.test.ts
     - packages/cli/test/deviceRuntimeMailbox.test.ts
 ---
-# Linux 设备 daemon
+# 设备项目共享与 Linux daemon
+
+## 设备端项目授权
+
+`tb share` 将授权保存在设备本机，按网关 origin、设备 ID、项目名和接收方的 SK ID 隔离，同一 owner 的其他密钥也不能接管。默认长期只读，限时用 `--ttl`。首次或扩大权限时确认，范围不变复用绑定，授权改变使旧 binding 失效。
+
+前台 `tb connect --projects` 与 Linux 常驻 `tb daemon install --projects` 只服务已授权项目，不能与普通 FS、Shell、自定义挂载路径或命令 profile 混用。每次握手重新读取有效授权，在 `device/<device-id>/projects/<name>` 下注册实时工具。调用侧见 [Pi 项目会话](../cli/argument-contract.mdx#远程项目与-pi)。
+
+网关检查节点权限，设备从可信调用 context 取 keyId，逐次复核本地授权、有效期和实际根目录身份。除 `info` 外须携带当前 binding。撤销无需等断线就能阻止后续调用。发现结果不能证明授权仍有效，同名重建不能让旧会话改投。
+
+列目录、读取、正文搜索与编辑共用排除规则，ripgrep 只接收筛选后的文本。编辑须精确匹配已有文件的唯一片段，同一进程内串行核对内容版本并写入。冲突时重读，超时后核对实际内容。命令只接受另行批准的固定程序和参数，工作目录由设备指定。文件过滤不隔离进程，Git 输出可能含其他路径，测试能以设备用户身份执行项目代码。
+
+用 Bun 独立二进制提供 `node --test` 时，设备的 PATH 必须包含 Node。此时 `process.execPath` 指向 CLI 自身，不能用于启动测试。
+
+## Linux 常驻服务
 
 `tb daemon` 是 Linux 本机设备连接的生命周期入口,适用于需要在 SSH 退出、网络闪断或机器重启后继续在线的设备。当前只支持 systemd user service。会话与在线状态的服务端语义见 [websocket-sessions](websocket-sessions.mdx)。
 

@@ -1,5 +1,5 @@
 ---
-description: Node 设备 WebSocket 会话与 Redis 路由：device authority recheck、连接代际、presence 三态、Device 环境摘要与 neutral SDK supervisor。
+description: Node 设备 WebSocket 会话与 Redis 路由，含注册身份冲突、expectedRegistration、device authority recheck、连接代际、presence 三态、Device 环境摘要与 neutral SDK supervisor。
 kind: guide
 relations:
   related:
@@ -24,8 +24,13 @@ code:
     - packages/core/src/device/session.ts
     - packages/core/src/device/shellAllow.ts
     - packages/app/src/deviceHello.ts
+    - packages/app/src/deps.ts
+    - packages/app/src/deviceNodes.ts
+    - packages/app/src/routes/invoke.ts
     - packages/app/src/deviceLifecycle.ts
     - packages/server/src/deviceHub.ts
+    - packages/server/test/device.integration.test.ts
+    - packages/server/test/deviceRouter.integration.test.ts
     - packages/core/src/tree/registry.ts
     - packages/server/src/pgStateStore.ts
     - packages/server/src/deviceRouter.ts
@@ -52,6 +57,12 @@ Node 的 `DeviceHub` 持有活 WebSocket、连接 generation 与本进程 call �
 - `lastSeenAt` 与 TTL 只在发现投影中把过期 online 降级为 stale，读路径绝不回写下线。Node 的 WS pong 以原子行更新单调推进 `lastSeenAt`，保留在线位、配置与 `updatedAt`。晚于删除的心跳不会重建节点，心跳也不会使搜索审计快照失效。
 - close/error、替换连接、孤儿清扫与回收都须有 generation guard，旧连接不得覆盖新连接。启动 sweep 发现没有活 socket 的崩溃态时同步下线 registry。
 - `deviceLifecycle.ts` 统一调用前 keyId/registerPaths/保留根重验、断线下线和回收。先删除权威子树，再收敛派生索引。标准 Node 在写事务内推进搜索输入 revision，缺少该能力的宿主使用 dirty marker。`deviceHello.ts` 在落库前拒绝规范化路径冲突。
+- 实时投递不能只按 deviceId 寻址。同一设备改挂路径或更换注册密钥后，树上的旧节点仍可能可见。
+  app 从命中节点提取注册者 keyId 与 mountPath，作为 `expectedRegistration` 传给宿主。
+  Redis 转发须保留该约束，持有连接的 DeviceHub 在鉴权后复核连接代际及注册身份。
+  每条活连接按最新 hello 核对相对节点路径。工具声明了 `cmds` 时还要检查命令名，空表拒绝全部，省略表保留旧设备的按路径调用。
+  即使旧索引仍能搜到，发现注册身份冲突或活连接已撤回目标时也必须返回 `conflict`，不得投递或通过 fallback 转入 Mailbox。
+  此约束仅用于宿主路由，不下发给设备。与随帧传递的调用者 `context.caller.keyId` 分属两种身份。
 
 设备回收以断线时间与 PG 已发布的 `deviceReclaimSec` 决定到期。配置发布后，副本重新安排已有定时器。定时器真正删除前仍查已发布值，延长后的保留窗会重新排期。只有仍有断线记录且没有活连接才继续，多副本路由查询失败时跳过当次删除。配置的发布与本地应用见 [受管理配置](../hosts-deploy/managed-configuration.mdx#pg-配置-revision-与真正生效)。
 
