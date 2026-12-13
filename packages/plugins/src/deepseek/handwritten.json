@@ -1,0 +1,4 @@
+{
+  "actions": ["create_chat_completion"],
+  "reason": "DeepSeek OpenAI 兼容接口增加 deepseek-flash 和 deepseek-v4-pro，保留原模型名称。专用回归测试会移除新增的两个枚举值后核对迁移指纹，继续检查其余输入和全部输出。"
+}

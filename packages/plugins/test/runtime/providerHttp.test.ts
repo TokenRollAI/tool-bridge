@@ -58,6 +58,58 @@ describe('provider HTTP transport boundary', () => {
     expect(globalFetch).not.toHaveBeenCalled()
   })
 
+  it('rejects an already cancelled request without fetching or reporting its private reason', async () => {
+    const controller = new AbortController()
+    controller.abort(new Error('private reason'))
+    const fetchImpl = vi.fn<typeof fetch>()
+    const client = createProviderHttpClient({
+      baseUrl: 'https://api.example.com', service: 'test provider', transport: fetchImpl,
+    })
+    await expect(client.request({ path: '/cancel', signal: controller.signal })).rejects.toMatchObject({
+      code: 'unavailable', message: 'test provider request cancelled', retryable: false,
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('combines caller cancellation and provider timeouts across response body consumption', async () => {
+    for (const source of ['caller', 'timeout']) {
+      const caller = new AbortController()
+      const deadline = new AbortController()
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal)
+      let outbound: AbortSignal | undefined
+      let started!: () => void
+      const reading = new Promise<void>((resolve) => {
+        started = resolve
+      })
+      const transport = vi.fn(async (input: Request) => {
+        outbound = input.signal
+        const response = Response.json({})
+        vi.spyOn(response, 'text').mockImplementation(() => {
+          started()
+          return new Promise<string>(() => {})
+        })
+        return response
+      })
+      const client = createProviderHttpClient({
+        baseUrl: 'https://api.example.com', service: 'test provider', transport: transport as unknown as typeof fetch,
+      })
+      const mapTransportError = vi.fn(({ kind }: { kind: string }) => upstreamError(504, kind))
+      const pending = client.request({ path: '/slow', signal: caller.signal, timeoutMs: 5000, mapTransportError })
+      await reading
+      expect(outbound?.aborted).toBe(false)
+      const byCaller = source === 'caller'
+      const trigger = byCaller ? caller : deadline
+      trigger.abort(new Error('private reason'))
+      await expect(pending).rejects.toMatchObject({
+        code: 'unavailable', retryable: !byCaller, message: byCaller ? 'test provider request cancelled' : 'timeout',
+      })
+      expect(outbound?.aborted).toBe(true)
+      expect(mapTransportError).toHaveBeenCalledTimes(byCaller ? 0 : 1)
+      expect(transport).toHaveBeenCalledTimes(1)
+      timeout.mockRestore()
+    }
+  })
+
   it('timeoutMs 通过 AbortSignal.timeout 中止 transport，并稳定映射为 timeout 而非裸 DOMException', async () => {
     const fetchImpl = vi.fn((input: Request) => new Promise<Response>((_resolve, reject) => {
       input.signal.addEventListener('abort', () => reject(input.signal.reason), { once: true })

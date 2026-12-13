@@ -24,6 +24,8 @@ export interface ProviderContext {
    * `requireCredential()` 是取它的正规入口。
    */
   readonly credentials: Record<string, string> | undefined
+  /** Opt in by passing this to the outbound request. */
+  readonly signal?: AbortSignal
   /** 平台解出的上游凭证明文;`requireApiKey()` 是取它的正规入口。 */
   readonly upstreamAuth: string | undefined
 }
@@ -140,12 +142,15 @@ export function createProviderPlugin(input: ProviderPluginInput): Plugin<Provide
   if (input.credentialFields !== undefined) tools.credentials(input.credentialFields)
   if (input.mountConfigFields !== undefined) tools.mountConfig(input.mountConfigFields)
   for (const name of names) {
-    tools.register(name, input.actions[name]!, (args, ctx: PluginCallContext<ProviderEnv>) =>
-      input.handlers[name]!(args as never, {
+    tools.register(name, input.actions[name]!, (args, ctx: PluginCallContext<ProviderEnv>) => {
+      const provider: ProviderContext = {
         upstreamAuth: ctx.upstreamAuth,
         credentials: ctx.credentials,
         config: ctx.mountConfig,
-      }))
+      }
+      Object.defineProperty(provider, 'signal', { value: ctx.signal })
+      return input.handlers[name]!(args as never, provider)
+    })
   }
   if (input.credentialProbe !== undefined) {
     // 探针必须是只读的:平台会在**挂载**时调它,而挂载不该产生业务副作用。

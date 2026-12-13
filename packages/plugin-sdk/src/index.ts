@@ -100,6 +100,8 @@ export interface PluginCallContext<Env = unknown> {
    */
   readonly mountConfig: Record<string, unknown> | undefined
   readonly mountPath: string | undefined
+  /** Local lifetime of this invocation, supplied by the host's Request. Never part of the envelope. */
+  readonly signal?: AbortSignal
   /**
    * 平台代解析的上游凭证明文(挂载配置了 authRef 时才有)。
    * plugin 自身不持有凭证:轮换只需在平台 `tb secret set`,无须重新部署。
@@ -584,6 +586,8 @@ export function createPlugin<Env = unknown>(opts: CreatePluginOptions<Env> = {})
         : undefined,
     }
 
+    // Keep cancellation out of spreads, serialization and the caller-supplied wire context.
+    Object.defineProperty(ctx, 'signal', { value: request.signal })
     const requestId = request.headers.get(HEADER_TB_REQUEST_ID)
     const run = async (): Promise<unknown> => {
       if (state.kind === 'events') {
