@@ -365,6 +365,19 @@ tb assistant name list_calendars get_free_busy
 
 注册 HTTP 工具时可以先预览名字。默认使用本地规则，只有管理员选择 DeepSeek 挂载并明确同意，网关才会将操作名发给模型。详见[资源地址和命名预览](packages/cli/README.md#从名字找到资源)。
 
+### 把评审交给另一个 Agent
+
+在 Dashboard「协作」登记接收方，或在接收方终端运行 `tb agent register reviewer`。发起人可以先发送委托，等评审者上线。
+
+```sh
+tb agent ls --name reviewer
+tb delegate agent://reviewer '请核对价格计算改动并说明测试覆盖' \
+  --reference context://bridge --revision a1b2c3
+tb task ls --box sent
+```
+
+接收方打开会话后主动领取。委托不会启动模型、复制项目或扩大权限。提交的版本供双方核对，目录仍可变化。详见[两端使用步骤](packages/cli/README.md#委托一次评审)和[当前支持范围](docs/agent-collaboration/tasks.md#当前可用的协作流程)。
+
 ### 把本地机器接入树
 
 在新设备上运行 `tb connect https://bridge.example --device-id mac --pair`。在已登录的 Dashboard 进入「设备 → 连接设备」，输入短码并核对设备和期限。管理员也可运行 `tb device approve <短码>`。默认长期，临时配对可加 `--ttl 7200`。首次上线只注册设备目录，不开放文件或 Shell。
