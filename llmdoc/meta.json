@@ -19,16 +19,19 @@
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
     },
     "cli/argument-contract.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "ad057427ac9516179697251feeb479312d51148a",
+      "verifiedAt": "2026-12-13T07:28:03.718Z"
     },
     "dashboard/canvas-architecture.mdx": {
       "validatedRevision": "46a88758b6db10e680ed96e483d55325c744eaa6"
     },
     "device/device-daemon.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "ad057427ac9516179697251feeb479312d51148a",
+      "verifiedAt": "2026-12-13T07:28:03.718Z"
     },
     "device/websocket-sessions.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "ad057427ac9516179697251feeb479312d51148a",
+      "verifiedAt": "2026-12-13T07:28:03.718Z"
     },
     "hosts-deploy/node-docker-and-helm.mdx": {
       "validatedRevision": "bacdae22d619b6ccfe89d2f2d3d86a746e0eb3b6"
