@@ -44,7 +44,7 @@ async function open(): Promise<SessionProof> {
 // or assumption about how fast the test machine can deliver a publication.
 async function startWait(session?: SessionProof, signal?: AbortSignal) {
   const { cursor } = await snapshot({ name, session })
-  const scan = vi.spyOn(tb.state, 'list')
+  const scan = vi.spyOn(tb.state, 'listPendingTaskIds')
   try {
     const response = post('tasks/watch', { name, session, after: cursor, waitMs: 5000 }, receiver, signal)
     await vi.waitFor(() => expect(scan).toHaveBeenCalled(), { interval: 2 })
@@ -71,6 +71,25 @@ afterEach(() => {
 })
 
 describe('pending inbox notifications', () => {
+  it('reads only pending IDs on the fast path and preserves cursors for legacy hosts', async () => {
+    const session = await open()
+    const target = 'session://' + name + '/' + session.sessionId
+    const cancelled = await send()
+    expect((await post('tasks/cancel', { id: cancelled.id }, TEST_ADMIN_SK)).ok).toBe(true)
+    const direct = await send(target)
+    const role = await send()
+    const list = vi.spyOn(tb.state, 'list')
+    const getMany = vi.spyOn(tb.state, 'getMany')
+    const page = await snapshot({ name, session })
+    expect([...page.ids].sort()).toEqual([direct.id, role.id].sort())
+    expect(await snapshot({ name, session, after: page.cursor, waitMs: 1 })).toEqual(page)
+    expect(list).not.toHaveBeenCalled()
+    expect(getMany.mock.calls.flatMap(([keys]) => keys).some(key => key.startsWith(TASK_PREFIX))).toBe(false)
+
+    tb.state.listPendingTaskIds = undefined
+    expect(await snapshot({ name, session })).toEqual(page)
+  })
+
   it('returns only IDs on first read and reconnect without consuming work or registering sessions', async () => {
     const initial = await snapshot()
     const task = await send()

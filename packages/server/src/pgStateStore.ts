@@ -15,7 +15,7 @@
 import type { ISql, Sql } from 'postgres'
 import {
   AGENT_PREFIX, agentPrincipalActive, type AgentProfileCommit, type AgentTaskCommit, canIssueDeviceKey, inboxSignal, KEY_DEVICE_META, KEY_DEVICE_OWNER,
-  KEY_NODE, KEY_PAIRINGS, KEY_SK_HASH, KEY_SK_ID, type PairingCommit, prefixUpperBound, type SecretKey,
+  KEY_NODE, KEY_PAIRINGS, KEY_SK_HASH, KEY_SK_ID, type PairingCommit, type PendingTaskQuery, prefixUpperBound, type SecretKey,
   type StateStore, TASK_PREFIX, taskIndexKeys, taskPrincipalsActive, TBError, type TreeNode,
 } from '@tool-bridge/core'
 import { notifySubscribers } from './pgEventRepository'
@@ -49,6 +49,14 @@ export class PgStateStore implements StateStore {
         value jsonb NOT NULL
       )
     `
+    // Index the authoritative row directly. Existing pending tasks and writes
+    // from older replicas participate without a backfill or dual-write window.
+    await this.sql`
+      CREATE INDEX IF NOT EXISTS tb_pending_tasks ON tb_kv (
+        (value->>'recipientKeyId'), (value#>>'{task,recipientId}'), (value#>>'{task,to}'),
+        (value#>>'{task,expiresAt}') COLLATE "C" DESC, key
+      ) WHERE starts_with(key, 'agent:task:') AND value#>>'{task,state}' = 'pending'
+    `
   }
 
   async ensureContextReferencesSchema(): Promise<void> {
@@ -70,6 +78,27 @@ export class PgStateStore implements StateStore {
 
   async getMany(keys: readonly string[]): Promise<Map<string, unknown>> {
     return readPgValues(this.sql, keys)
+  }
+
+  async listPendingTaskIds(query: PendingTaskQuery): Promise<string[]> {
+    // One snapshot, one bounded index scan per exact URI. Canonical UTC expiry
+    // sorts as creation time because every task has the same 24-hour lifetime.
+    const rows = await this.sql<{ key: string }[]>`
+      SELECT candidate.key FROM unnest(${this.sql.array(query.targets)}::text[]) AS target(uri)
+      CROSS JOIN LATERAL (
+        SELECT key, (value#>>'{task,expiresAt}') COLLATE "C" AS expiry
+        FROM tb_kv
+        WHERE starts_with(key, 'agent:task:') AND value#>>'{task,state}' = 'pending'
+          AND value->>'recipientKeyId' = ${query.recipientKeyId}
+          AND value#>>'{task,recipientId}' = ${query.recipientId}
+          AND value#>>'{task,to}' = target.uri
+          AND (value#>>'{task,expiresAt}') COLLATE "C" > ${query.now}
+          AND key = 'agent:task:' || (value#>>'{task,id}')
+        ORDER BY expiry DESC, key LIMIT ${query.limit}
+      ) AS candidate
+      ORDER BY candidate.expiry DESC, candidate.key LIMIT ${query.limit}
+    `
+    return rows.map(row => row.key.slice(TASK_PREFIX.length))
   }
 
   private async upsert(sql: ISql, key: string, value: unknown): Promise<void> {

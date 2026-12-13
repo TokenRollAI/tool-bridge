@@ -6,7 +6,7 @@
  * 不因此变红)。每个 describe 用独立 schema 隔离,结束后 drop。
  */
 
-import { MemoryStateStore, type StateStore } from '@tool-bridge/core'
+import { MemoryStateStore, type StateStore, TASK_PREFIX } from '@tool-bridge/core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import postgres, { type Sql } from 'postgres'
 import { PgStateStore } from '../src/pgStateStore'
@@ -82,6 +82,38 @@ async function seed(store: StateStore): Promise<void> {
 }
 
 suite('PgStateStore 契约(vs MemoryStateStore)', () => {
+  it('merges live role and session IDs in inbox order and tracks transitions and restores', async () => {
+    const role = 'agent://reviewer'
+    const direct = 'session://reviewer/window'
+    const query = {
+      now: '2026-07-01T00:00:00.000Z', recipientId: 'agent', recipientKeyId: 'receiver',
+      targets: [role, direct], limit: 3,
+    }
+    const expiry = '2026-07-01T00:00:01.000Z'
+    const next = '2026-07-01T00:00:02.000Z'
+    const pending = (id: string, to = role, expiresAt = expiry) => ({
+      recipientKeyId: query.recipientKeyId, revision: 1,
+      task: { id, recipientId: query.recipientId, to, expiresAt, state: 'pending' },
+    })
+    await contract('pending', async (store) => {
+      const page = () => store.listPendingTaskIds!(query)
+      await store.put(TASK_PREFIX + 'a', pending('a', direct))
+      await store.put(TASK_PREFIX + 'b', pending('b'))
+      await store.putIfAbsent!(TASK_PREFIX + 'c', pending('c', direct))
+      await store.put(TASK_PREFIX + 'd', pending('d', role, next))
+      await store.put(TASK_PREFIX + 'e', pending('e', role, query.now))
+      await store.put(TASK_PREFIX + 'f', pending('f', 'session://reviewer/other', next))
+      await store.put(TASK_PREFIX + 'g', { ...pending('g'), recipientKeyId: 'other' })
+      await store.put(TASK_PREFIX + 'h', { ...pending('h'), task: { ...pending('h').task, recipientId: 'other' } })
+      expect(await page()).toEqual(['d', 'a', 'b'])
+      expect(await store.listPendingTaskIds!({ ...query, targets: [role] })).toEqual(['d', 'b'])
+      await store.compareAndSwap!(TASK_PREFIX + 'd', 1, { ...pending('d'), revision: 2, task: { ...pending('d').task, state: 'claimed' } })
+      await store.delete(TASK_PREFIX + 'a')
+      await store.put(TASK_PREFIX + 'b', pending('b', 'agent://other'))
+      expect(await page()).toEqual(['c'])
+    })
+  })
+
   it('get/put/delete 往返;get 未命中 → null', async () => {
     await contract('roundtrip', async (store) => {
       await store.put('k1', { a: 1, nested: { b: 'x' } })
