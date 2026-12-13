@@ -44,6 +44,7 @@ export interface DeviceConnectionOptions {
   onMailboxError?: (error: Error) => void
   onReady?: (mountPath: string) => void
   onStateChange?: (state: DeviceConnectionState) => void
+  pairingExpiresAt?: string
   projects?: boolean
   shellSessionPath?: string
   sk: string
@@ -321,7 +322,7 @@ export function startDeviceConnection(opts: DeviceConnectionOptions): DeviceConn
       if (!opts.projects) return expose
       // Re-read the saved roots at every handshake; never keep a stale project handler across reconnects.
       projects = undefined
-      projects = createProjectRuntime(opts.baseUrl, opts.deviceId)
+      projects = createProjectRuntime(opts.baseUrl, opts.deviceId, opts.sk)
       return { ...expose, nodes: projects.nodes }
     },
     mountPath: opts.mountPath,
@@ -387,13 +388,19 @@ export function startDeviceConnection(opts: DeviceConnectionOptions): DeviceConn
 }
 
 export async function runDeviceConnection(opts: DeviceConnectionOptions): Promise<void> {
+  const remaining = opts.pairingExpiresAt ? Date.parse(opts.pairingExpiresAt) - Date.now() : undefined
+  if (remaining !== undefined && !(remaining > 0 && remaining <= 2_147_483_647)) {
+    throw new CliError('Device pairing expired. Run tb connect --pair to request a new one.', 'permission_denied')
+  }
   const handle = startDeviceConnection(opts)
   const stop = () => handle.close()
+  const expiry = remaining === undefined ? undefined : setTimeout(stop, remaining)
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
   try {
     await handle.closed
   } finally {
+    clearTimeout(expiry)
     handle.close()
     process.off('SIGINT', stop)
     process.off('SIGTERM', stop)

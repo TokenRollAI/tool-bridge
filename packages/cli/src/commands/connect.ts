@@ -4,14 +4,18 @@ import {
   parseStructuredCommandProfile,
   type StructuredCommandProfile,
 } from '@tool-bridge/core/node'
+import { pairingOrigin } from '@tool-bridge/sdk/client'
 import { Command, type OptionValues } from 'commander'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { deviceGateway, devicePairing, implicitKeyGateway, pairingExpired } from '../pairingCredentials'
 import { assertDeviceSessionPaths, deviceSessionBindings, sessionExposeNodes } from '../deviceSessions'
-import { collect, resolveTarget, withGlobalOpts } from '../args'
+import { projectNameSchema, projectOrigin } from '../project/address'
+import { collect, parsePositiveInt, withGlobalOpts } from '../args'
+import { pairDevice, type PairingRequest } from '../devicePairing'
 import { asArray, printJson, printLine } from '../output'
+import { currentProfile, readConfig } from '../config'
 import { runDeviceConnection } from '../deviceRuntime'
-import { projectOrigin } from '../project/address'
 import { resolveDeviceId } from '../deviceId'
 import { CliError } from '../http'
 
@@ -23,6 +27,7 @@ export interface ConnectArgs {
   fs?: string | string[]
   fsReadonly?: boolean
   json?: boolean
+  pair?: boolean
   path?: string
   projects?: boolean
   /** `--no-shell` → false;缺省(undefined)= 暴露 shell。 */
@@ -30,6 +35,7 @@ export interface ConnectArgs {
   shellSessionPath?: string
   sk?: string
   timeout?: string
+  ttl?: string
   url?: string
 }
 
@@ -39,6 +45,7 @@ export interface PreparedConnect {
   deviceId: string
   expose: DeviceExpose
   mountPath?: string
+  pairingExpiresAt?: string
   projects?: boolean
   shellSessionPath?: string
   sk: string
@@ -130,7 +137,7 @@ export function buildExpose(
 }
 
 /** 前台 connect 与 daemon install 共用的参数/目标解析，避免安全语义漂移。 */
-export function prepareConnect(args: ConnectArgs): PreparedConnect {
+function resolveConnection(args: ConnectArgs): PreparedConnect | PairingRequest {
   if (args.timeout !== undefined) {
     throw new CliError('--timeout does not apply to the long-running connect command')
   }
@@ -143,27 +150,59 @@ export function prepareConnect(args: ConnectArgs): PreparedConnect {
   if (args.fsReadonly && asArray(args.fs).length === 0) {
     throw new CliError('--fs-readonly requires at least one --fs')
   }
-  const target = resolveTarget({
-    baseUrl: args.url ? String(args.url) : args.baseUrl,
-    sk: args.sk,
-  })
-  if (!target.baseUrl) {
-    throw new CliError('missing base URL: pass URL, --base-url, set TB_BASE_URL, or run tb login')
+  const ttlSeconds = parsePositiveInt(args.ttl, '--ttl')
+  if (ttlSeconds !== undefined && (ttlSeconds < 60 || ttlSeconds > 86_400)) {
+    throw new CliError('--ttl must be 60–86400 seconds', 'invalid_argument')
   }
-  if (!target.sk) throw new CliError('missing SK: pass --sk, set TB_SK, or run tb login')
-  const deviceId = resolveDeviceId(args.deviceId ? String(args.deviceId) : undefined)
-  if (args.projects) {
-    if (args.path || args.shellSessionPath || args.fsReadonly
-      || asArray(args.allow).length || asArray(args.fs).length || asArray(args.commandProfile).length) {
-      throw new CliError('--projects cannot be mixed with --path, --allow, --fs or command profiles')
+  const requestPair = args.pair || ttlSeconds !== undefined
+  if (requestPair && args.sk !== undefined) throw new CliError('--sk cannot be combined with --pair or --ttl')
+  const deviceId = resolveDeviceId(args.deviceId)
+  const baseUrl = deviceGateway(deviceId, args.url ?? args.baseUrl)
+  const legacyExposure = args.path !== undefined || args.shellSessionPath !== undefined || args.fsReadonly
+    || asArray(args.allow).length || asArray(args.fs).length || asArray(args.commandProfile).length
+  if (args.projects && legacyExposure) {
+    throw new CliError('--projects cannot be mixed with --path, --allow, --fs or command profiles')
+  }
+  // Explicit automation remains supported. An implicit key is scoped to its configured gateway.
+  const profile = currentProfile(readConfig())
+  const matches = (source: string) => URL.parse(source)?.href === URL.parse(baseUrl)?.href
+  const keyGateway = implicitKeyGateway(profile?.baseUrl)
+  const profileKey = (args.projects || legacyExposure) && profile && matches(profile.baseUrl) ? profile.sk : undefined
+  const address = pairingOrigin(baseUrl)
+  const saved = address ? devicePairing(address, deviceId) : undefined
+  const useSaved = saved && (!args.sk || args.sk === saved.secret)
+  if (saved && args.projects && args.sk !== undefined && args.sk !== saved.secret) {
+    throw new CliError('--projects requires the saved pairing. Omit --sk or select another --device-id.', 'permission_denied')
+  }
+  if (!requestPair && !useSaved && !args.sk && process.env.TB_SK && keyGateway && !matches(keyGateway)) {
+    throw new CliError('TB_SK belongs to a different gateway. Use --pair or provide a matching gateway and key.', 'permission_denied')
+  }
+  const sk = args.sk ?? process.env.TB_SK ?? profileKey
+  if (requestPair || useSaved || !sk) {
+    if (legacyExposure) throw new CliError('Device pairing permits only --projects or an empty connection. Supply a dedicated --sk for legacy exposures.')
+    const origin = projectOrigin(baseUrl)
+    if (!requestPair && useSaved) {
+      if (pairingExpired(saved)) throw new CliError('Device pairing expired. Run tb connect --pair to request a new one.', 'permission_denied')
+      return {
+        baseUrl: origin, deviceId, sk: saved.secret, expose: {},
+        ...(saved.expiresAt ? { pairingExpiresAt: saved.expiresAt } : {}),
+        ...(args.projects ? { projects: true } : {}),
+      }
     }
-    return { projects: true, deviceId, baseUrl: projectOrigin(target.baseUrl), sk: target.sk, expose: {} }
+    if (args.projects) {
+      throw new CliError('Pair without --projects first. Then run tb share on this device and reconnect with --projects.', 'invalid_argument')
+    }
+    if (!projectNameSchema.safeParse(deviceId).success) throw new CliError('Choose a --device-id of 1–63 letters, digits, dots, dashes or underscores starting with a letter or digit.')
+    return { baseUrl: origin, deviceId, ttlSeconds, previous: saved }
+  }
+  if (args.projects) {
+    return { projects: true, deviceId, baseUrl: projectOrigin(baseUrl), sk, expose: {} }
   }
   const commandProfiles = readCommandProfiles(asArray(args.commandProfile))
   const expose = buildExpose(args, commandProfiles)
   return {
-    baseUrl: target.baseUrl,
-    sk: target.sk,
+    baseUrl,
+    sk,
     ...(args.shellSessionPath === undefined ? {} : { shellSessionPath: args.shellSessionPath }),
     deviceId,
     expose,
@@ -172,9 +211,29 @@ export function prepareConnect(args: ConnectArgs): PreparedConnect {
   }
 }
 
+/** A daemon installs only after approval. Never poll for credentials in systemd. */
+export function prepareConnect(args: ConnectArgs): PreparedConnect {
+  const resolved = resolveConnection(args)
+  if (!('sk' in resolved)) throw new CliError('Pair this device with tb connect first or provide a dedicated device key.')
+  return resolved
+}
+
 export async function runConnect(args: ConnectArgs): Promise<void> {
-  const prepared = prepareConnect(args)
   const asJson = Boolean(args.json)
+  const resolved = resolveConnection(args)
+  let prepared: PreparedConnect
+  if ('sk' in resolved) {
+    prepared = resolved
+  } else {
+    const { secret, expiresAt } = await pairDevice(resolved, asJson)
+    prepared = {
+      baseUrl: resolved.baseUrl,
+      deviceId: resolved.deviceId,
+      sk: secret,
+      expose: {},
+      ...(expiresAt ? { pairingExpiresAt: expiresAt } : {}),
+    }
+  }
   await runDeviceConnection({
     ...prepared,
     onReady: (mountPath) => {
@@ -196,9 +255,11 @@ export async function runConnect(args: ConnectArgs): Promise<void> {
 export function connectCommand() {
   return withDeviceConnectionGlobalOpts(new Command('connect'))
     .description(
-      'Connect this machine as a device (long-running; exposes shell, fs, and/or structured commands)',
+      'Connect a device. Without credentials request pairing, with no files or shell shared.',
     )
     .argument('[url]', 'Gateway base URL (mutually exclusive with --base-url)')
+    .option('--pair', 'Request pairing even when logged in. Ignore environment and profile keys.')
+    .option('--ttl <seconds>', 'Request a temporary pairing for 60–86400 seconds (default: until revoked)')
     .option('--projects', 'Serve approved projects only (tb share). No general shell or fs.')
     .option('--device-id <id>', 'Override stable local device id')
     .option('--path <path>', 'Mount path (default: device/<device-id>)')
@@ -222,6 +283,8 @@ export function connectCommand() {
       'after',
       `
 Examples:
+  tb connect https://bridge.example --pair      # approve on another device
+  tb connect https://bridge.example --ttl 7200  # two-hour pairing
   tb connect --projects                         # grants from tb share
   tb connect --allow git --allow npm            # shell restricted to git/npm
   tb connect --no-shell --fs ~/projects --fs-readonly

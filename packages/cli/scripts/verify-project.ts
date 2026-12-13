@@ -39,7 +39,7 @@ try {
   await exec('git', ['add', '--', file], { cwd: repo, env })
 
   const tb = await createTestApp()
-  const hub = new DeviceHub({ store: tb.state, reclaimSec: 10 })
+  const hub = new DeviceHub({ store: tb.state, reclaimSec: 10, heartbeatMs: 500 })
   tb.deps.device = hub
   const server = createServer({ cert: await readFile(cert), key: await readFile(key), minVersion: 'TLSv1.3' },
     getRequestListener(tb.app.fetch))
@@ -53,33 +53,71 @@ try {
   let device: ReturnType<typeof spawn> | undefined
   try {
     const config = (sk: string) => ({ ...env, TB_BASE_URL: baseUrl, TB_SK: sk })
-    const execute = async (args: string[], sk: string) => {
+    const deviceHome = await mkdtemp(join(dir, 'device-'))
+    const unpaired = { ...env, HOME: deviceHome, XDG_CONFIG_HOME: join(deviceHome, 'config') }
+    const execute = async (args: string[], environment: NodeJS.ProcessEnv) => {
       const { stdout } = await exec(process.execPath, [cli, ...args, '--json'], {
-        cwd: dir, env: config(sk), timeout: 40_000,
+        cwd: dir, env: environment, timeout: 40_000,
       })
       return JSON.parse(stdout)
     }
-    // Exercise the two least-privilege keys from the user guide, including the actual CLI parser.
-    const issue = (...args: string[]) => execute(['sk', 'create', ...args], TEST_ADMIN_SK)
+    const admin = (args: string[]) => execute(args, config(TEST_ADMIN_SK))
+    const issue = (...args: string[]) => admin(['sk', 'create', ...args])
     const reviewer = () => issue('--owner', 'agent:reviewer', '--scope', commandPath + ':read,call')
     const actor = await reviewer()
     const observer = await reviewer()
-    const machine = await issue('--owner', 'device:mac', '--scope', 'device/mac/**:register', '--register-path', 'device/mac')
-    const run = (args: string[], sk = actor.secret) => execute(args, sk)
-    await run(['login', '--profile', 'device'], machine.secret)
-    const recipient = ['--device-id', 'mac', '--to', actor.key.id]
-    await run(['share', repo, '--name', 'bridge', ...recipient, '--edit', '--git-diff', '--node-test', '--yes'], machine.secret)
-    device = spawn(process.execPath, [cli, 'connect', '--device-id', 'mac', '--projects'],
-      { cwd: dir, env: config(machine.secret), stdio: ['ignore', 'pipe', 'inherit'] })
-    const events = createInterface({ input: device.stdout!, signal: AbortSignal.timeout(12_000) })
-    let ready = false
-    for await (const line of events) {
-      if (line === 'connected mac -> device/mac') {
-        ready = true
-        break
-      }
+    const run = (args: string[], sk = actor.secret) => execute(args, config(sk))
+    const start = (id: string, args: string[], environment: NodeJS.ProcessEnv) => {
+      const child = spawn(process.execPath, [cli, 'connect', ...args, '--device-id', id],
+        { cwd: dir, env: environment, stdio: ['ignore', 'pipe', 'pipe'] })
+      device = child
+      return child
     }
-    assert(ready, 'Device did not register')
+    const waitFor = async (stream: NodeJS.ReadableStream, pattern: RegExp) => {
+      const lines = createInterface({ input: stream, signal: AbortSignal.timeout(15_000) })
+      for await (const line of lines) {
+        const match = pattern.exec(line)
+        if (match) return match[1]
+      }
+      throw new Error('Device did not report ' + pattern.source)
+    }
+    const stop = async () => {
+      assert(device)
+      const ended = once(device, 'exit', { signal: AbortSignal.timeout(5000) })
+      device.kill('SIGINT')
+      await ended
+      device = undefined
+    }
+
+    // Keep legacy SK registration covered independently of the new default.
+    const manual = await issue('--owner', 'device:manual', '--scope', 'device/manual/**:register', '--register-path', 'device/manual')
+    await run(['login', '--profile', 'device'], manual.secret)
+    await waitFor(start('manual', ['--allow', 'echo'], config(manual.secret)).stdout, /^connected manual -> device\/manual$/)
+    await stop()
+
+    // A fresh machine has neither a profile nor any TB_* variables. The public code alone goes to the administrator.
+    const initial = start('mac', [baseUrl], unpaired)
+    const code = await waitFor(initial.stderr, /tb device approve ([A-Z2-9]{4}-[A-Z2-9]{4})$/)
+    assert(code)
+    const review = await admin(['device', 'inspect', code])
+    assert.equal(review.deviceId, 'mac')
+    assert.equal(review.status, 'pending')
+    assert(!('deviceCode' in review || 'secret' in review || 'ttlSeconds' in review))
+    const approved = await admin(['device', 'approve', code, '--yes'])
+    assert.equal(approved.requestId, review.requestId)
+    assert.equal(approved.status, 'approved')
+    await waitFor(initial.stdout, /^connected mac -> device\/mac$/)
+    const tree = await admin(['tree', 'device/mac'])
+    assert.equal(tree.kind, 'directory')
+    assert.deepEqual(tree.children ?? [], [])
+    assert.equal((await admin(['device', 'inspect', code])).status, 'consumed')
+    await stop()
+
+    // Reuse only the saved device registration, without a separate login or a second approval.
+    const recipient = ['--device-id', 'mac', '--to', actor.key.id]
+    await execute(['share', repo, '--name', 'bridge', ...recipient, '--edit', '--git-diff', '--node-test', '--yes'], unpaired)
+    const projectDevice = start('mac', ['--projects'], unpaired)
+    await waitFor(projectDevice.stdout, /^connected mac -> device\/mac$/)
     await run(['login', '--profile', 'reviewer'])
     const info = await run(['project', 'info', commandPath])
     const { binding } = info
@@ -127,13 +165,21 @@ try {
       assert.equal(diff.success, true)
       assert.match(diff.data.output, /1 file changed/)
       assert.equal((await bash('deny', 'pwd')).success, false)
-      await run(['share', 'revoke', 'bridge', ...recipient], machine.secret)
+      await execute(['share', 'revoke', 'bridge', ...recipient], unpaired)
       assert.equal((await bash('revoked', 'git diff --stat')).success, false)
     } finally {
       host.kill('SIGKILL')
     }
     await denied(call('read', { path: file }))
-    console.log('PASS: scoped keys, login, HTTPS, WSS, Pi handshake and RPC, read/grep/edit, Git, test, live revoke')
+    // Revocation also closes an idle connection, without a subsequent project request.
+    const keys = await admin(['sk', 'list'])
+    const pairedKey = keys.items.find((key: { owner: string }) => key.owner === 'device:mac')
+    assert(pairedKey)
+    const closed = once(projectDevice, 'exit', { signal: AbortSignal.timeout(5000) })
+    await admin(['sk', 'disable', pairedKey.id])
+    assert.equal((await closed)[0], 1)
+    device = undefined
+    console.log('PASS: manual key, pairing, empty mount, reconnect, login, HTTPS, WSS, Pi handshake and RPC, read/grep/edit, Git, test, live revoke, idle disconnect')
   } finally {
     device?.kill()
     await hub.close()
