@@ -19,8 +19,8 @@
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
     },
     "cli/argument-contract.mdx": {
-      "validatedRevision": "d372f036f7fb671e7b556c9e05cfa4e7e134768a",
-      "verifiedAt": "2026-12-13T09:41:41.162Z"
+      "validatedRevision": "fa65404081eced662ebbb8125e196e45218e917d",
+      "verifiedAt": "2026-12-13T10:01:32.450Z"
     },
     "dashboard/canvas-architecture.mdx": {
       "validatedRevision": "46a88758b6db10e680ed96e483d55325c744eaa6"
@@ -91,8 +91,8 @@
       "verifiedAt": "2026-12-13T08:44:54.698Z"
     },
     "protocol/agent-collaboration.mdx": {
-      "validatedRevision": "d372f036f7fb671e7b556c9e05cfa4e7e134768a",
-      "verifiedAt": "2026-12-13T09:41:41.162Z"
+      "validatedRevision": "fa65404081eced662ebbb8125e196e45218e917d",
+      "verifiedAt": "2026-12-13T10:01:32.450Z"
     }
   },
   "convergence": {
