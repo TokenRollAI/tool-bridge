@@ -35,6 +35,7 @@ code:
     - packages/app/test/inbox.test.ts
     - packages/app/test/mcp.integration.test.ts
     - packages/server/src/pgStateStore.ts
+    - packages/server/test/pgStateStore.test.ts
     - packages/server/src/pgEventRepository.ts
     - packages/server/test/collaboration.integration.test.ts
     - packages/sdk/src/client/client.ts
@@ -112,19 +113,18 @@ SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 H
 
 ## 收件箱订阅
 
-`POST /~tasks/watch`（OpenAPI `watchTasks`、SDK `client.tasks.watch`）每次只读一次待领取快照，或等待变化后返回。
-调用者须控制指定 Agent。默认仅含发给该档案的普通委托，另附有效会话证明才加上发给该窗口的定向任务。
+`POST /~tasks/watch`（OpenAPI `watchTasks`、SDK `client.tasks.watch`）读取当前待领取快照或等待变化。调用者须控制指定 Agent。默认只看该档案的普通委托，附有效会话证明才加入该窗口的定向任务。
 订阅不改变在线状态、租期或任务归属。收到提醒后须重新核实任务和权限，再显式领取。
 
 - 首次不传 `after`，立即返回最近至多 100 个待领取任务的 `ids`、快照 `cursor` 和溢出标记 `more`，不含正文。
   后续传上次游标和 `waitMs`，最多等待 30 秒。超时也返回当前快照，游标可以不变。`more` 为真时从任务列表翻页。
-- 游标是档案、可选会话、ID 列表和溢出标记的摘要，仅用于比较快照。断线后重新读取当前待办。
-  期间已被领取或取消的任务可能从未显示。需要追读每条历史消息时用[持久事件主题](../events/durable-topics.mdx)。
+- 游标是档案、可选会话、ID 列表和溢出标记的摘要。断线后重读快照，期间已领取或取消的任务可能从未显示。追读历史用[持久事件主题](../events/durable-topics.mdx)。
 - 网关复用事件仓库的等待配额与 PostgreSQL `LISTEN/NOTIFY`。事务内仅通知保留路径 `~tasks/<agentId>` 的摘要，
   不写主题事件。无事件仓库时由同一 StateStore 的进程内监听器唤醒。先监听再读，通知或定期复查均从任务索引重建快照。
+- `listPendingTaskIds` 按接收密钥、档案 ID 和确切目标 URI 查未过期待办，只取 ID，多取一项判断溢出。内存和 PostgreSQL 已支持。旧自定义 StateStore 仍按收件箱分页读取并过滤。
+  [PostgreSQL 待办索引](../hosts-deploy/state-store-decision.mdx#存储责任)依赖固定的 24 小时寿命，按到期时间倒序、同一时刻按任务 ID 升序。若允许自定义寿命，需同步调整排序与历史扫描的提前终止条件。
 - 等待前以及每次扫描后重新核验密钥、owner、登记权限、档案 ID 与可选会话证明，超时也须核验。
-  失权或会话失效立即停止返回数据，不能悄悄改为无会话订阅。退出、取消或服务关停须清理监听和等待配额。
-  跨副本测试须观察实际通知回调，避免把超时重读当作通知成功。
+  失权或会话失效立即停止，禁止退回无会话订阅。退出、取消或关停须清理监听和等待配额。跨副本测试须观察实际通知回调，避免把超时重读当作通知成功。
 
 ## 会话证明的宿主边界
 

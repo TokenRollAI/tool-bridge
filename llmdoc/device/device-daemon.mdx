@@ -34,8 +34,9 @@ code:
 ## 设备端项目授权
 
 - `tb share` 按网关、设备、项目和接收方 SK ID 隔离本机授权。别名只在授权时解析，同一 owner 的其他密钥不能接管。默认长期只读，`--ttl` 独立于[设备配对](pairing.mdx)。首次、变更配对身份或扩大权限时确认，范围不变复用绑定。授权变化或配对 keyId 过期、换发时旧绑定失效。
-- 前台 `tb connect --projects` 与 Linux 常驻 `tb daemon install --projects` 只服务已授权项目，不能与普通 FS、Shell、自定义挂载路径或命令 profile 混用。每次握手重读授权，在 `device/<device-id>/projects/<name>` 下注册实时工具。调用侧见 [Pi 项目会话](../cli/argument-contract.mdx#远程项目与-pi)。
-- 网关检查节点权限，设备从可信 context 取 keyId，逐次复核授权、期限和实际根目录身份。除 `info` 外须携带当前 binding，防止撤销或同名重建后旧会话改投。列目录、读取、搜索与编辑共用排除规则，识别到的会话证明文件不提供正文。ripgrep 只接收筛选后的文本。
+- 前台 `tb connect --projects` 与 Linux 常驻 `tb daemon install --projects` 只服务已授权项目，不能与普通 FS、Shell、自定义挂载路径或命令 profile 混用。每次握手重读授权，在 `device/<device-id>/projects/<name>` 下注册实时工具。接收方可在[已有窗口](../cli/workspace.mdx)只读，另行授权的编辑与执行见 [Pi 项目会话](../cli/argument-contract.mdx#远程项目与-pi)。
+- 设备从可信 context 取 keyId，逐次复核授权、期限和实际根目录身份。除 `info` 外须携带当前 binding，防止撤销或同名重建后旧会话改投。网关对实时项目读取另行复核调用者和设备注册权限，不能以本机授权替代。
+- 列目录、读取、搜索与编辑共用排除规则。实时列举、读取、搜索返回前复核各层目录身份和忽略规则，发生变化即丢弃结果。按记录结构过滤复制进来的 Tool Bridge 登录、设备配对、会话证明与工作区文件，即使改名也不提供正文。其他敏感文件仍需显式排除。ripgrep 只接收筛选后的 UTF-8 文本，首批同时限制文件数和字节数以便提前停止。
 - 编辑须精确匹配已有文件的唯一片段，同进程内串行核对内容版本并写入。冲突时重读，超时后核对实际内容。普通命令只接受另行批准的固定程序和参数，工作目录由设备指定。
 - [核验项目评审](../protocol/agent-collaboration.mdx#核验项目评审)的 `revision` 使用 SHA-256，输入包括网关、设备与配对身份、项目名、实际根路径和文件系统身份，以及排序后的可见目录、文件路径与 UTF-8 正文摘要。排除接收方 binding，同一项目可跨授权比较。摘要不代表 Git 提交或完整磁盘快照。
 - 创建、领取、显式检查和交付都从磁盘全量计算摘要。带版本的 `list/read/grep` 仅在 binding 与 revision 同时匹配时复用进程内文件元数据及摘要，不缓存正文或授权。需要返回或搜索的正文当次重读，核验和输出使用相同字节。

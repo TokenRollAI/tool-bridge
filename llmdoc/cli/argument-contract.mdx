@@ -176,7 +176,7 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 `ls-files` 与 `grep` 默认从 `--offset 0` 开始。按 `nextOffset` 或终端下一页提示原样续查，保持路径、过滤及页大小不变。
 目录每页至多 500 项，搜索至多 200 个匹配行。搜索的 `truncated` 也可能只表示长行被摘录，用 `tb task read` 获取文件全文。
 Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显示行数给出续读位置，使用提示中的偏移量。
-宿主 `read` 从第 1 行计数，CLI 的 `tb task read` 不接受行范围。不能将评审分页参数应用于普通项目。
+宿主 `read` 从第 1 行计数，CLI 的 `tb task read` 不接受行范围。工作区实时分页独立于评审，不能用它续读任务版本。
 
 `tb task open <id>` 通过私有管道把任务 ID、会话证明与预期版本交给 Pi 扩展。读取证明后即释放文件锁，避免阻塞续期。
 启动时重新核对项目和版本，`--check` 只验握手。即使底层另有编辑或执行权限，评审只提供 `ls/read/grep`，
@@ -211,6 +211,7 @@ Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显�
 
 `tb workspace bind` 把共享项目或资源 URI 关联到本机目录。现有 Codex 或 Pi 通过[工作区只读工具](workspace.mdx)使用它们。
 CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目相对路径，`unbind` 仅移除当前目录自己的关联。
+清除子目录关联后可能继承父目录，先核对生效根和项目。实时[目录分页与按行续读](workspace.mdx#已绑定项目的实时读取)分别核对目录及文件版本。
 `tb workspace mcp` 只接受非交互式标准输入，不传认证或输出选项。它与 `tb task mcp` 的启动错误均走 stderr，stdout 留给协议。
 另开具备已授权编辑或执行能力的 Pi 用 `tb project open`。核验评审始终使用原领取会话及版本。
 

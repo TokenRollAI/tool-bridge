@@ -61,6 +61,7 @@ code:
     - packages/app/src/routes/describe.ts
     - packages/app/src/routes/register.ts
     - packages/app/src/routes/invoke.ts
+    - packages/app/src/routes/workspace.ts
     - packages/app/src/routes/help.ts
     - packages/app/src/routes/tree.ts
     - packages/app/src/routes/search.ts
@@ -96,6 +97,7 @@ builtin、Context 与 Skillhub 的命令使用 `HtbpCommandRegistry` 注册一�
 - `GET|POST|DELETE /<path>/~feedback[/<id>]`:具体路径的使用反馈、投票与管理;不是集中 builtin。
 - `POST /<command>`:唯一 invoke 入口；设备命令可在 arguments 顶层携带保留 `~delivery` 选择 realtime、
   mailbox 或 certainty-gated fallback，没有独立 `~enqueue` 路由。
+- `POST /~workspace/device/<设备>/projects/<项目>/<命令>` 是[已绑定项目的实时读取](../cli/workspace.mdx#已绑定项目的实时读取)专用入口，只处理 `info/list/read/grep`。通用 invoke 对已登记项目的这些操作和 `revision` 同样要求实时只读，复核调用者和设备授权，禁止上传授权和 Mailbox 转投。
 - `POST /~device/operations/get|list|cancel`:调用方的 operation 管理面;`POST /~device/mailbox/claim|renew|complete` 是设备 Bearer 数据面。
 - `PUT /~store/uploads/<uploadId>` 与 `GET /~store/refs|shares/<token>` 是 Store 的 bearer 数据面,不是 Registry 节点;精确授权见[Store](#store)。
 - `ALL /~mcp`:提供固定发现、帮助、按路径调用与 device operation 入口，不全量投影业务工具；目标仍按当前身份授权，详见 [MCP 入口](../app-runtime/mcp-interop.mdx)。`GET /healthz`:公开健康信息,不证明认证数据面可用。
