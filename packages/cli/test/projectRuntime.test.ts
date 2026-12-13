@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -109,6 +109,61 @@ describe('project isolation', () => {
       else revokeProjectGrant(baseUrl, deviceId, 'bridge', keyId)
       await expect(pending).rejects.toMatchObject({ code: 'permission_denied' })
       expect(readFileSync(join(root, 'file.txt'), 'utf8')).toBe('hello')
+    }
+  })
+
+  it('identifies the same tree across grants but requires each recipient’s own binding', async () => {
+    const writer = await approve(keyId, true)
+    const reader = await approve(randomUUID())
+    const runtime = createProjectRuntime(baseUrl, deviceId)
+    const invoke = (cmd: string, body: object = {}) => runtime.invoke(mount, cmd, invocation({ binding: writer.binding, ...body }))
+    const summary = await invoke('revision') as { revision: string }
+    expect(summary).toEqual({ files: 1, bytes: 5, revision: expect.stringMatching(/^tb-project-v1:[0-9a-f]{64}$/) })
+    const { revision } = summary
+    await expect(invoke('revision', { binding: reader.binding })).rejects.toMatchObject({ code: 'conflict' })
+    await expect(runtime.invoke(mount, 'revision', invocation({ binding: reader.binding }, reader.keyId))).resolves.toEqual(summary)
+    await expect(invoke('list', { revision })).resolves.toEqual({
+      revision, entries: [{ name: 'file.txt', kind: 'file' }], truncated: false,
+    })
+    const path = 'file.txt'
+    const read = await runtime.invoke(mount, 'read', invocation({ binding: reader.binding, path, revision }, reader.keyId))
+    expect(read).toEqual({ revision, content: 'hello', version: expect.any(String) })
+    await expect(invoke('list', { revision: revision.toUpperCase() })).rejects.toMatchObject({ code: 'invalid_argument' })
+    const edit = { path, revision, version: (read as { version: string }).version, edits: [{ oldText: 'hello', newText: 'other' }] }
+    await expect(invoke('edit', edit)).rejects.toMatchObject({ code: 'invalid_argument' })
+    await expect(invoke('run', { revision, command: 'node --test' })).rejects.toMatchObject({ code: 'invalid_argument' })
+    writeFileSync(join(root, 'other'), 'hello')
+    await expect(invoke('read', { revision, path })).rejects.toMatchObject({ code: 'conflict' })
+    rmSync(join(root, 'other'))
+    writeFileSync(join(root, path), 'world')
+    await expect(invoke('list', { revision })).rejects.toMatchObject({ code: 'conflict' })
+    await expect(invoke('grep', { revision, pattern: 'world' })).rejects.toMatchObject({ code: 'conflict' })
+    await expect(invoke('read', { path })).resolves.toEqual({ content: 'world', version: expect.any(String) })
+  })
+
+  it('does not reuse a revision after a root replacement, even for identical bytes', async () => {
+    const current = async () => {
+      const { binding } = await approve()
+      return createProjectRuntime(baseUrl, deviceId).invoke(mount, 'revision', invocation({ binding }))
+    }
+    const before = await current()
+    revokeProjectGrant(baseUrl, deviceId, 'bridge', keyId)
+    renameSync(root, join(home, 'previous'))
+    mkdirSync(root)
+    writeFileSync(join(root, 'file.txt'), 'hello')
+    expect(await current()).not.toEqual(before)
+  })
+
+  it('stops a pending project review on abort or revocation', async () => {
+    for (const action of ['abort', 'revoke']) {
+      const { binding } = await approve()
+      const runtime = createProjectRuntime(baseUrl, deviceId)
+      const controller = new AbortController()
+      const request = { ...invocation({ binding }), signal: controller.signal }
+      const pending = runtime.invoke(mount, 'revision', request)
+      if (action === 'abort') controller.abort()
+      else revokeProjectGrant(baseUrl, deviceId, 'bridge', keyId)
+      await expect(pending).rejects.toMatchObject({ code: 'permission_denied' })
     }
   })
 
