@@ -157,12 +157,12 @@ describe('Agent collaboration workspace', () => {
     expect(body.querySelector('mark')?.textContent).toContain('const keyword')
     const base = { id: claimed.id, session: proof }
     expect(calls('/~tasks/review')).toEqual([
-      { ...base, action: 'list' },
-      { ...base, action: 'list', path: 'src' },
+      { ...base, action: 'list', offset: 0, limit: 80 },
+      { ...base, action: 'list', path: 'src', offset: 0, limit: 80 },
       { ...base, action: 'read', path: 'src/index.ts' },
-      { ...base, action: 'list', path: 'src' },
-      { ...base, action: 'list' },
-      { ...base, action: 'grep', pattern: 'keyword', literal: true, ignoreCase: true, limit: 40 },
+      { ...base, action: 'list', path: 'src', offset: 0, limit: 80 },
+      { ...base, action: 'list', offset: 0, limit: 80 },
+      { ...base, action: 'grep', pattern: 'keyword', literal: true, ignoreCase: true, limit: 40, offset: 0 },
       { ...base, action: 'read', path: 'src/index.ts' },
     ])
     const cached = JSON.stringify(cache.getQueriesData({}))
@@ -173,6 +173,139 @@ describe('Agent collaboration workspace', () => {
     await screen.findByText('查看项目文件')
     expect(document.body.textContent).not.toContain('private preview')
     expect(calls('/~tasks/review')).toHaveLength(7)
+  })
+
+  it('follows server offsets and requests the original directory and search pages again after reading a match', async () => {
+    task = claimed
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await screen.findByText(bound.revision)
+    fetcher.mockResolvedValueOnce(Response.json({
+      action: 'list', revision: bound.revision, entries: [{ kind: 'file', name: 'README.md' }], truncated: true, nextOffset: 1,
+    }))
+    await click('查看项目文件')
+    await click('下一页')
+    await click('打开目录 src')
+    await screen.findByText('index.ts')
+    fill('项目关键词', 'keyword')
+    fetcher.mockResolvedValueOnce(Response.json({
+      action: 'grep', revision: bound.revision, matches: [{ path: 'src/other.ts', line: 1, text: 'keyword' }], truncated: true, nextOffset: 1,
+    }))
+    await click('搜索')
+    await click('下一页')
+    await screen.findByText('第 2 页')
+    expect((screen.getByRole('button', { name: '下一页' }) as HTMLButtonElement).disabled).toBe(true)
+    const pageTwo = calls('/~tasks/review').at(-1)
+    expect(pageTwo).toMatchObject({ action: 'grep', path: 'src', pattern: 'keyword', offset: 1, limit: 40, literal: true })
+    await click('读取文件 src/index.ts 第 2 行')
+    await screen.findByLabelText('文件正文')
+    fill('项目关键词', 'draft')
+    fetcher.mockResolvedValueOnce(Response.json({
+      action: 'grep', revision: bound.revision, matches: [{ path: 'src/index.ts', line: 2, text: 'keyword verified again' }], truncated: false,
+    }))
+    await click('返回搜索结果')
+    await screen.findByText('keyword verified again')
+    expect(calls('/~tasks/review').at(-1)).toEqual(pageTwo)
+    expect(screen.queryByLabelText('文件正文')).toBeNull()
+    expect((screen.getByLabelText('项目关键词') as HTMLInputElement).value).toBe('keyword')
+    expect(screen.getByText('第 2 页')).toBeDefined()
+    await click('上一页')
+    await screen.findByText('const keyword')
+    expect(calls('/~tasks/review').at(-1)).toEqual({ ...pageTwo, offset: 0 })
+    await click('上一级')
+    await screen.findByText('index.ts')
+    await click('根目录')
+    await screen.findByText('notes.txt')
+    expect(calls('/~tasks/review').at(-1)).toEqual({ id: task.id, session: proof, action: 'list', offset: 1, limit: 80 })
+  })
+
+  it('navigates directly by safe relative paths and renders at most one hundred lines of a huge file', async () => {
+    task = claimed
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await click('查看项目文件')
+    await screen.findByText('notes.txt')
+    await click('路径直达')
+    for (const path of ['/outside', '../outside', 'src/../outside', 'file://private', 'app.ts:0']) {
+      fill('项目相对路径', path)
+      expect((screen.getByRole('button', { name: '前往' }) as HTMLButtonElement).disabled).toBe(true)
+    }
+    expect(calls('/~tasks/review')).toHaveLength(1)
+    fill('项目相对路径', 'src/deep/')
+    await click('前往')
+    await screen.findByText('index.ts')
+    expect(calls('/~tasks/review').at(-1)).toMatchObject({ action: 'list', path: 'src/deep', limit: 80, offset: 0 })
+    await click('路径直达')
+    fill('项目相对路径', 'src/deep/large.ts:250001')
+    fetcher.mockResolvedValueOnce(Response.json({ ...fileResult, content: '\n'.repeat(250000) + 'last source line\n' }))
+    await click('前往')
+    const body = await screen.findByLabelText('文件正文')
+    expect(body.querySelector('mark')?.textContent).toContain('last source line')
+    expect(body.querySelectorAll('[data-line]')).toHaveLength(1)
+    expect(body.querySelector('[data-line="250001"]')).not.toBeNull()
+    expect(calls('/~tasks/review').at(-1)).toEqual({ id: task.id, session: proof, action: 'read', path: 'src/deep/large.ts' })
+    await click('上一段')
+    expect(screen.getByLabelText('文件正文').querySelectorAll('[data-line]')).toHaveLength(100)
+    expect(screen.queryByText('last source line')).toBeNull()
+    await click('下一段')
+    expect(screen.getByLabelText('文件正文').querySelector('mark')).toBeDefined()
+    await click('收起文件')
+    expect(screen.queryByLabelText('文件正文')).toBeNull()
+    expect(calls('/~tasks/review')).toHaveLength(3)
+  })
+
+  it('fails closed if pagination is unsupported and preserves report drafts on a stale search page', async () => {
+    task = claimed
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await screen.findByLabelText('报告或拒绝原因')
+    fill('报告或拒绝原因', 'keep my draft')
+    fetcher.mockResolvedValueOnce(Response.json({ code: 'invalid_argument', message: token, retryable: false }, { status: 400 }))
+    await click('查看项目文件')
+    await screen.findByText(/支持分页评审/)
+    expect(document.body.textContent).not.toContain(token)
+    expect(calls('/~tasks/review')).toHaveLength(1)
+    await click('收起文件')
+    await click('查看项目文件')
+    await screen.findByText('notes.txt')
+    fill('项目关键词', 'keyword')
+    await click('搜索')
+    await click('读取文件 src/index.ts 第 2 行')
+    await screen.findByLabelText('文件正文')
+    fetcher.mockResolvedValueOnce(conflict())
+    await click('返回搜索结果')
+    await screen.findByText(/请刷新状态并核对委托版本/)
+    expect(screen.queryByLabelText('文件正文')).toBeNull()
+    expect(screen.queryByLabelText('项目搜索结果')).toBeNull()
+    await click('刷新状态')
+    await screen.findByText('查看项目文件')
+    expect(screen.queryByLabelText('项目关键词')).toBeNull()
+    expect((screen.getByLabelText('报告或拒绝原因') as HTMLTextAreaElement).value).toBe('keep my draft')
+  })
+
+  it('shows public terminal commands before a project claim without exposing a window or suggesting transfer', async () => {
+    task = { ...pending, project: bound, reference: undefined, version: undefined }
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await screen.findByText(/在浏览器领取后/)
+    await click('用 Codex 或 Pi 领取')
+    for (const cmd of ['tb task claim ' + task.id, 'tb task open ' + task.id + ' --codex', 'tb task open ' + task.id]) {
+      const row = screen.getByText(cmd).parentElement!
+      fireEvent.click(within(row).getByRole('button'))
+      expect(copy).toHaveBeenLastCalledWith(cmd)
+    }
+    expect(calls('/~tasks/claim')).toHaveLength(0)
+    expect(calls('/~tasks/review')).toHaveLength(0)
+    expect(document.body.innerHTML).not.toContain(token)
+    task = { ...task, to: windowUri }
+    await click('刷新状态')
+    await screen.findByText(/请在指定会话中领取并交付/)
+    expect(screen.queryByText(/用 Codex 或 Pi 领取/)).toBeNull()
+    expect(screen.queryByText(/tb task claim/)).toBeNull()
   })
 
   it('clears prior content and refuses a mismatched revision, denied response or a late reply after identity change', async () => {
