@@ -1,0 +1,45 @@
+direction: down
+classes: {
+  item: {
+    style: {
+      fill: "#F4F7FA"
+      stroke: "#BDCBD6"
+      stroke-width: 1
+      font-size: 19
+      font-color: "#18354D"
+      border-radius: 9
+    }
+  }
+  center: {
+    style: {
+      fill: "#164F48"
+      stroke: "#164F48"
+      font-size: 20
+      font-color: "#FFFFFF"
+      border-radius: 9
+    }
+  }
+  edge: {
+    style.stroke: "#547182"
+    style.font-color: "#29465B"
+    style.stroke-width: 2
+    style.font-size: 16
+  }
+}
+user: "Agent 宿主 · 当前会话\n项目 bridge  /  设备 macbook" {class: item}
+file: "原生文件工具\nread · grep · edit" {class: item}
+cmd: "原生命令工具\ngit diff · node --test" {class: item}
+bind: "宿主适配器\n固定目录绑定、会话和授权版本" {class: center}
+gateway: "Tool Bridge 网关\n校验目标、权限和可用性" {class: item}
+fs: "文件操作\n读取行段 · 搜索正文 · 版本校验" {class: item}
+proc: "已开放的项目命令\n固定程序 · 参数 · 工作目录" {class: item}
+root: "设备上的同一份工作目录\ncontext://bridge" {class: center}
+user -> file: 使用相对路径 {class: edge}
+user -> cmd: 使用熟悉的命令 {class: edge}
+file -> bind: 文件选择与编辑请求 {class: edge}
+cmd -> bind: 命令与参数 {class: edge}
+bind -> gateway: 按绑定提交请求，接收结果 {class: edge}
+gateway -> fs: 交给目标设备检查路径 {class: edge}
+gateway -> proc: 按授权的命令契约分发 {class: edge}
+fs -> root: 读写获准文件 {class: edge}
+proc -> root: 在此目录启动进程 {class: edge}
