@@ -37,6 +37,15 @@ export interface AgentTaskRecord {
   task: AgentTask
 }
 
+/** Exact destinations are the agent URI and, only after proof, a single session URI. */
+export interface PendingTaskQuery {
+  limit: number
+  now: string
+  recipientId: string
+  recipientKeyId: string
+  targets: string[]
+}
+
 /** No session proof is saved on a task. Holding the profile revision stable
  * serializes close/renew with the decision made against its session leases. */
 export interface AgentTaskCommit {

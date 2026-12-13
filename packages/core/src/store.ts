@@ -21,7 +21,10 @@
  */
 
 import type { SecretKey, TreeNode } from './types'
-import { AGENT_PREFIX, agentPrincipalActive, type AgentProfileCommit, type AgentTaskCommit, TASK_PREFIX, taskIndexKeys, taskPrincipalsActive } from './agentState'
+import {
+  AGENT_PREFIX, agentPrincipalActive, type AgentProfileCommit, type AgentTaskCommit, type AgentTaskRecord,
+  type PendingTaskQuery, TASK_PREFIX, taskIndexKeys, taskPrincipalsActive,
+} from './agentState'
 import { isKeyActive } from './auth/keyValidity'
 import { checkScopes } from './auth/scope'
 import { TBError } from './errors'
@@ -74,6 +77,8 @@ export interface StateStore {
     prefix: string,
     opts?: { cursor?: string, limit?: number },
   ): Promise<{ cursor?: string, items: Array<{ key: string, value: unknown }> }>
+  /** Live pending IDs, newest first with task ID as the ascending tie-breaker. */
+  listPendingTaskIds?(query: PendingTaskQuery): Promise<string[]>
   put(key: string, value: unknown): Promise<void>
   /**
    * 可选原子原语:key 不存在则写入并返回 true;已存在则不覆盖并返回 false。
@@ -131,9 +136,44 @@ export function prefixUpperBound(prefix: string): string | undefined {
   return undefined
 }
 
+function pendingScope(recipientKeyId: string, recipientId: string, target: string) {
+  return recipientKeyId + ':' + recipientId + ':' + target
+}
+
 /** 进程内存实现:单测与 SDK 内嵌宿主用。 */
 export class MemoryStateStore implements StateStore {
   private m = new Map<string, unknown>()
+  private pending = new Map<string, Map<string, string>>()
+
+  // Keep raw restores and CAS writes consistent with commitAgentTask. A partial
+  // index holds only task IDs and their canonical UTC expiry, never task bodies.
+  private indexTask(key: string, value?: unknown) {
+    if (!key.startsWith(TASK_PREFIX)) return
+    const id = key.slice(TASK_PREFIX.length)
+    const previous = this.m.get(key) as AgentTaskRecord | undefined
+    if (previous?.task?.state === 'pending') {
+      const scope = pendingScope(previous.recipientKeyId, previous.task.recipientId, previous.task.to)
+      const entries = this.pending.get(scope)
+      entries?.delete(id)
+      if (!entries?.size) this.pending.delete(scope)
+    }
+    const next = value as AgentTaskRecord | undefined
+    if (next?.task?.state !== 'pending' || next.task.id !== id) return
+    const scope = pendingScope(next.recipientKeyId, next.task.recipientId, next.task.to)
+    const entries = this.pending.get(scope) ?? new Map<string, string>()
+    entries.set(id, next.task.expiresAt)
+    this.pending.set(scope, entries)
+  }
+
+  async listPendingTaskIds(query: PendingTaskQuery): Promise<string[]> {
+    // All tasks have a fixed 24h lifetime. Descending expiry preserves inbox order.
+    const matches = query.targets.flatMap((target) => {
+      const scope = pendingScope(query.recipientKeyId, query.recipientId, target)
+      return [...(this.pending.get(scope) ?? [])].filter(([, expires]) => expires > query.now)
+    })
+    return matches.sort(([a, x], [b, y]) => x === y ? a.localeCompare(b) : (x > y ? -1 : 1))
+      .slice(0, query.limit).map(([id]) => id)
+  }
 
   async commitAgentProfile(change: AgentProfileCommit): Promise<boolean | 'denied'> {
     const { before, next } = change
@@ -163,6 +203,7 @@ export class MemoryStateStore implements StateStore {
       if (current || indexes.some(index => this.m.has(index))) return false
       for (const index of indexes) this.m.set(index, task.id)
     } else if (current?.revision !== revision - 1) return false
+    this.indexTask(key, next)
     this.m.set(key, next)
     return true
   }
@@ -199,6 +240,7 @@ export class MemoryStateStore implements StateStore {
   ): Promise<boolean> {
     if (expectedRevision === null) {
       if (this.m.has(key) || value === null) return false
+      this.indexTask(key, value)
       this.m.set(key, value)
       return true
     }
@@ -214,6 +256,7 @@ export class MemoryStateStore implements StateStore {
     ) {
       return false
     }
+    this.indexTask(key, value)
     if (value === null) this.m.delete(key)
     else this.m.set(key, value)
     return true
@@ -232,16 +275,19 @@ export class MemoryStateStore implements StateStore {
   }
 
   async put(key: string, value: unknown): Promise<void> {
+    this.indexTask(key, value)
     this.m.set(key, value)
   }
 
   async putIfAbsent(key: string, value: unknown): Promise<boolean> {
     if (this.m.has(key)) return false
+    this.indexTask(key, value)
     this.m.set(key, value)
     return true
   }
 
   async delete(key: string): Promise<void> {
+    this.indexTask(key)
     this.m.delete(key)
   }
 
