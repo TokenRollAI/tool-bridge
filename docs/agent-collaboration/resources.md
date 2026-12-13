@@ -4,12 +4,12 @@
 
 ## 当前分支可以做什么
 
-登录后用 `tb discover`、Dashboard 的「搜索 → 资源」、MCP 的 `tb_discover` 或 SDK 的 `discover()` 查询同一个 `POST /~discover`。只读取本地注册信息，不唤醒设备、不扫描文件、不查询上游。身份可见的项目和可使用的项目可能不同，打开时仍要核验设备授权。
+登录后用 `tb discover`、Dashboard 的「工具 → 查找资源」、MCP 的 `tb_discover` 或 SDK 的 `discover()` 查询同一个 `POST /~discover`。只读取本地注册信息，不唤醒设备、不扫描文件、不查询上游。身份可见的项目和可使用的项目可能不同，打开时仍要核验设备授权。
 
 | 用户的意图 | 实际行为 |
 |---|---|
 | 打开 bridge | `tb project open bridge` 和 `tb project open context://bridge` 仅接受唯一且在线的设备项目。重名时用 `device://mac/projects/bridge` 选定设备。Pi 在会话中使用同一个绑定 |
-| 看命令参数 | `tb discover tool://calendar/list_calendars` 先查工具节点。用 `tb help tool://calendar/list_calendars` 核对命令。调用仍使用完整 HTBP 路径 |
+| 看命令参数 | `tb discover tool://calendar/list_calendars` 先查工具节点。用 `tb help tool://calendar/list_calendars` 核对命令。MCP 将发现结果中的 `path` 与 `selector` 分别传给 `tb_help` 的 `path` 与 `tool`。实际调用使用帮助返回的完整命令路径 |
 | 找文件或技能 | `context://bridge/src/Price.ts` 和 `skill://team/review` 保留条目大小写，只定位所属节点，不能据此推断条目存在 |
 | 把目录分享给评审者 | `agent://reviewer` 来自有效密钥的 owner `agent:reviewer`。普通身份只看到自己，管理端须有 `system/sk` 的 read 与 admin 才能查其他接收方。分享保存审批时的 UUID，撤销按原 UUID 操作 |
 

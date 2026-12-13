@@ -343,7 +343,7 @@ Use `tb wait project/builds --type build.finished --timeout 30s` to wait for the
 
 ### Find projects and tools by name
 
-Open **Search → Resources** in the Dashboard or use the CLI. MCP clients can use `tb_discover`. HTTP clients can post to `/~discover` with the same visibility rules.
+Open **Tools → Find resources** (`/ui/search?scope=resources`) in the Dashboard or use the CLI. MCP clients can use `tb_discover`. HTTP clients can post to `/~discover` with the same visibility rules.
 
 ```sh
 tb discover bridge --project

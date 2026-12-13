@@ -352,7 +352,7 @@ tb pub project/builds --type build.finished --data-file build.json
 
 ### 让 Agent 用名字找到项目和工具
 
-在 Dashboard 打开「搜索 → 资源」，也可以直接使用 CLI。MCP 的 `tb_discover` 和 HTTP 的 `POST /~discover` 使用相同的可见范围。
+在 Dashboard 打开「工具 → 查找资源」，也可以直接使用 CLI。MCP 的 `tb_discover` 和 HTTP 的 `POST /~discover` 使用相同的可见范围。
 
 ```sh
 tb discover bridge --project
