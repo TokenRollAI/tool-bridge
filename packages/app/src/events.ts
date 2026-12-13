@@ -3,35 +3,36 @@ import type { AppContext } from './deps'
 import { mailboxJsonObject } from './routes/deviceMailbox'
 import { renderResult } from './responses'
 
-async function readEvents(repository: EventRepository, path: string, input: EventReadInput, keyId: string, signal: AbortSignal, authorize: () => Promise<void>): Promise<EventReadResult> {
-  const waitMs = input.waitMs ?? 0
+/** A notification only requests another authorized snapshot. Subscribe before
+ * reading so a concurrent commit cannot fall between the read and the wait. */
+export async function waitForPublication<T>(
+  source: Pick<EventRepository, 'watch'> & Partial<Pick<EventRepository, 'acquireWait'>>,
+  path: string, keyId: string, signal: AbortSignal, waitMs: number,
+  snapshot: () => Promise<T>, ready: (value: T) => boolean, recheckMs = 1000,
+): Promise<{ timedOut: boolean, value: T }> {
   const deadline = performance.now() + waitMs
-  const release = waitMs > 0 ? await repository.acquireWait(keyId) : undefined
-  // Subscribe before the first snapshot. Latch wakes arriving during authorization or query.
+  const release = waitMs > 0 ? await source.acquireWait?.(keyId) : undefined
   let notified = false
   let resume: (() => void) | undefined
   const wake = () => {
     notified = true
     resume?.()
   }
-  const stop = repository.watch(path, wake)
-  signal.addEventListener('abort', wake)
-  let after = input.after
+  let stop: (() => void) | undefined
   try {
+    if (waitMs > 0) stop = source.watch(path, wake)
+    signal.addEventListener('abort', wake)
     for (;;) {
       signal.throwIfAborted()
       notified = false
-      await authorize()
-      const page = await repository.read(path, { ...input, after })
-      await authorize()
+      const value = await snapshot()
       signal.throwIfAborted()
-      if (page.events.length || page.gap || waitMs === 0) return page
+      if (ready(value) || waitMs === 0) return { value, timedOut: false }
       const remaining = deadline - performance.now()
-      if (remaining <= 0) return { ...page, timedOut: true }
-      after = page.nextCursor
+      if (remaining <= 0) return { value, timedOut: true }
       if (!notified) {
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, Math.min(1000, remaining))
+          const timer = setTimeout(resolve, Math.min(recheckMs, remaining))
           resume = () => {
             clearTimeout(timer)
             resolve()
@@ -41,10 +42,23 @@ async function readEvents(repository: EventRepository, path: string, input: Even
       }
     }
   } finally {
-    stop()
+    stop?.()
     signal.removeEventListener('abort', wake)
     await release?.()
   }
+}
+
+async function readEvents(repository: EventRepository, path: string, input: EventReadInput, keyId: string, signal: AbortSignal, authorize: () => Promise<void>): Promise<EventReadResult> {
+  const waitMs = input.waitMs ?? 0
+  let after = input.after
+  const { value, timedOut } = await waitForPublication(repository, path, keyId, signal, waitMs, async () => {
+    await authorize()
+    const page = await repository.read(path, { ...input, after })
+    await authorize()
+    after = page.nextCursor
+    return page
+  }, page => !!page.events.length || !!page.gap)
+  return timedOut ? { ...value, timedOut } : value
 }
 
 export async function invokeEvent(c: AppContext, repository: EventRepository | undefined, path: string, command: string): Promise<Response> {

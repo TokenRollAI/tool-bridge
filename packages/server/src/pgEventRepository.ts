@@ -1,4 +1,4 @@
-import type { ListenMeta, Sql } from 'postgres'
+import type { ISql, ListenMeta, Sql } from 'postgres'
 import {
   EVENT_MAX_BYTES, type EventEnvelope, type EventPublishInput, eventPublishSchema,
   type EventReadInput, type EventReadResult, eventReadSchema, type EventReceipt, type EventRepository, type EventTopicBinding, KEY_NODE, TBError,
@@ -17,6 +17,11 @@ type Position = z.infer<typeof positionSchema>
 
 function pathId(path: string): string {
   return createHash('sha256').update(path).digest('base64url')
+}
+
+/** Inside the caller's transaction. Only a hashed wake-up key crosses LISTEN. */
+export async function notifySubscribers(sql: ISql, path: string) {
+  await sql`SELECT pg_notify(${CHANNEL},${pathId(path)})`
 }
 
 function cursor(topic: string, generation: string, type: string | undefined, sequence: string): string {
@@ -188,7 +193,7 @@ export class PgEventRepository implements EventRepository {
           ON CONFLICT(generation,actor,key) DO UPDATE SET digest=excluded.digest,id=excluded.id,seq=excluded.seq,expires_at=excluded.expires_at`
       }
       await sql`DELETE FROM tb_event_records WHERE generation=${generation} AND seq<=${seq}::bigint-${MAX_RECORDS}`
-      await sql`SELECT pg_notify(${CHANNEL},${topic})`
+      await notifySubscribers(sql, path)
       return { id, cursor: cursor(topic, generation, undefined, seq) }
     }).catch((error: unknown) => {
       // PostgreSQL jsonb cannot represent NUL or unpaired UTF-16 surrogates.
