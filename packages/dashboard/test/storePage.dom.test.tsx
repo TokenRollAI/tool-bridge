@@ -107,7 +107,7 @@ describe('StorePage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '创建分享' }))
     await waitFor(() => expect(shareMutate).toHaveBeenCalledWith({ uri: OBJECT.uri, ttlSec: 3600 }))
-    expect(screen.getByText('短期分享已创建')).toBeTruthy()
+    expect(await screen.findByText('短期分享已创建')).toBeTruthy()
     expect(screen.getByRole('button', { name: '复制一次性分享链接' })).toBeTruthy()
     expect(container.textContent).not.toContain(secretRef)
     expect(container.querySelector(`[href="${secretRef}"]`)).toBeNull()
