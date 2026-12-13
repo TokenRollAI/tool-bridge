@@ -1,11 +1,12 @@
 ---
-description: tb CLI 参数与返回契约:三层检查、健康状态与退出码、传输失败结果未知、分页完整性、配置保存/生效、credential 输入与三入口对等。
+description: tb CLI 参数与返回契约，含 tb project open 的 Pi 远程工具、project doctor 的 Tailscale 诊断、退出码与结果未知、分页、配置、凭证和三入口对等。
 kind: guide
 relations:
   requires:
     - protocol/htbp-contract.mdx
   related:
     - device/durable-mailbox.mdx
+    - device/device-daemon.mdx
 code:
   paths:
     - knip.jsonc
@@ -35,6 +36,18 @@ code:
     - packages/cli/src/commands/status.ts
     - packages/cli/src/commands/store.ts
     - packages/cli/src/commands/device.ts
+    - packages/cli/src/commands/project.ts
+    - packages/cli/src/project/address.ts
+    - packages/cli/src/project/contract.ts
+    - packages/cli/src/project/client.ts
+    - packages/cli/src/project/pi.ts
+    - packages/cli/src/project/piHost.d.ts
+    - packages/cli/src/project/network.ts
+    - packages/cli/tsup.config.ts
+    - packages/cli/scripts/verify-project.ts
+    - packages/cli/test/projectPi.test.ts
+    - packages/cli/test/projectNetwork.test.ts
+    - packages/cli/test/projectRuntime.test.ts
     - packages/cli/src/commands/feedback.ts
     - packages/cli/src/commands/tool.ts
     - packages/cli/src/commands/ctx.ts
@@ -78,6 +91,7 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 - 未知参数、缺值和多余位置参数必须失败,退出码与 stderr 保持可脚本化。
 - 互斥、依赖、默认值和枚举在解析层显式表达;不要把非法组合静默改写。
 - 密钥只从专用 secret 流程进入,不保留隐藏的旧 flag,也不把明文带入普通资源命令。
+- `tb login` 的交互提示写入 stderr，密钥输入掩码显示。取消不切换档案，stdout 保持可脚本解析。
 - `tb secret set --field` 与 `tb integration add --field` 共用同一个 `key=value` 解析契约：key trim 后必填，value 可为空、不 trim 且可包含后续 `=`，重复 key 拒绝而不是静默后写覆盖。单值凭证从 `secret set` stdin 或 `integration --key-stdin` 读取时只剥一个尾随 `\n`/一组 `\r\n`，其余首尾和内部空白都保留；普通 content/JSON stdin 则原样保留。
 - `tb tool mount --kind mcp --auth oauth` 缺省使用 DCR；不支持 DCR 的上游可用
   `--oauth-client-id <id>` 配置预注册 public client，或再加 `--oauth-client-secret-ref <name>` 配置
@@ -115,6 +129,22 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 以设备 list 返回的 runtimeId/时间建立接收窗口；丢响应保留 requestId，observe --follow 的中断只退出观察。
 它不复用 `tb device op` 的 durable operation 身份，也不是 `tb daemon logs` 的服务日志；完整边界见
 [Device 进程会话](../device/process-sessions.mdx)。
+
+## 远程项目与 Pi
+
+项目网关要求 HTTPS origin，回环测试允许 HTTP。凭据、路径前缀、查询和片段不能混入地址。
+`tb project info` 查询调用者当前的[设备端项目授权](../device/device-daemon.mdx#设备端项目授权)。
+`tb project open` 固定网关、调用密钥、设备、项目与 binding，在独立工作目录启动 Pi，用一次性进程管道
+传递凭据，扩展复核目标与绑定后才确认就绪。脚本用 `--check` 检查握手，无需模型回合。
+
+Pi 复用原生工具输入，实际操作走远端项目。不能只把工作目录改到本地同名目录，也不能让未授权、
+不支持或断线的文件操作、搜索、终端命令落回本地执行。编辑前须读取版本。Pi 扩展由宿主加载，
+CLI 打包需保留独立扩展入口。握手成功不证明宿主进程具有操作系统级隔离。
+`packages/cli/scripts/verify-project.ts` 使用构建产物分别登录最小注册权限设备和只具项目读取、调用权限的接收方，
+以真实离线 Pi RPC 验证获准命令、未授权命令及运行中撤销。保留 `strictParsing` 对新增叶子命令的未知参数拒绝检查。
+
+`tb project doctor` 只对照本机 Tailscale 状态与目标地址解析。脚本检查返回的 `status`，
+地址匹配不能证明 TLS、网关认证、设备在线或实际网络直连，诊断不改变路由。
 
 ## 返回语义
 
