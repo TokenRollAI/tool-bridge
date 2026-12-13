@@ -1,4 +1,4 @@
-import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, link, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -6,6 +6,20 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { type ProjectGrant, saveProjectGrant } from '../src/project/grants'
 import { ProjectFiles } from '../src/project/files'
+
+// Insert policy changes after discovery and count actual file opens without
+// depending on timing or the machine's directory enumeration order.
+const onResolve = vi.hoisted(() => vi.fn<(path: string) => Promise<void>>())
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...fs, open: vi.fn(fs.open),
+    async realpath(path: string) {
+      await onResolve(path)
+      return fs.realpath(path)
+    },
+  }
+})
 
 const withRg = it.skipIf(spawnSync('rg', ['--version']).status !== 0)
 let temp: string
@@ -20,6 +34,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  onResolve.mockReset()
+  vi.mocked(open).mockClear()
   vi.unstubAllEnvs()
   await rm(temp, { recursive: true, force: true })
 })
@@ -99,6 +115,41 @@ describe('device project file visibility', () => {
     const page = await files.list('folder')
     expect(page.entries).toHaveLength(500)
     expect(page.truncated).toBe(true)
+    const first = await files.list('folder', { offset: 0 })
+    expect(first.entries).toEqual(page.entries)
+    expect(first.nextOffset).toBe(500)
+    expect(first.listingVersion).toMatch(/^[a-f0-9]{64}$/)
+    const next = { offset: first.nextOffset, listingVersion: first.listingVersion }
+    const last = await files.list('folder', next)
+    expect(last).not.toHaveProperty('nextOffset')
+    expect(last.truncated).toBe(false)
+    expect([...first.entries, ...last.entries].map(e => e.name)).toEqual((await readdir(join(root, 'folder'))).sort())
+    await expect(files.list('folder', { offset: 500 })).rejects.toMatchObject({ code: 'invalid_argument' })
+    await put('folder/.tbignore', 'file-0')
+    await expect(files.list('folder', next)).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  withRg('discards live results when root or nested ignore rules change before returning', async () => {
+    await put('src/entry.ts')
+    const actions = [
+      () => files.read('src/entry.ts'),
+      () => files.list('src'),
+      () => files.grep('needle'),
+    ]
+    for (const action of actions) {
+      for (const name of ['.tbignore', 'src/.gitignore', 'src/.rgignore']) {
+        const rules = join(root, name)
+        if (name.includes('/')) await writeFile(rules, 'other.ts')
+        onResolve.mockImplementation(async (path) => {
+          if (!path.endsWith('entry.ts')) return
+          onResolve.mockReset()
+          if (name.endsWith('.rgignore')) await rm(rules)
+          else await writeFile(rules, 'entry.ts')
+        })
+        await expect(action()).rejects.toMatchObject({ code: 'conflict' })
+        await rm(rules, { force: true })
+      }
+    }
   })
 })
 
@@ -111,6 +162,32 @@ describe('project review view', () => {
     }, async () => {})
   })
   const summary = () => files.review(grant, undefined, () => {}, view => view.summary)
+
+  withRg('withholds copied logins and paired devices from live and verified reads by shape', async () => {
+    const fake = 'tbk_' + 'fixture'.padEnd(22, 'x')
+    await put('config.json', JSON.stringify({ profiles: { app: { baseUrl: grant.origin, label: 'public' } } }))
+    await put('devices.json', JSON.stringify({ devices: [{ deviceId: 'mac', origin: grant.origin }] }))
+    const before = await summary()
+    await put('backup.txt', '\ufeff' + JSON.stringify({
+      profiles: { missing: {}, hidden: { baseUrl: grant.origin, sk: fake } }, current: 'missing',
+    }))
+    await put('copy', JSON.stringify({
+      version: 1, devices: [{ origin: grant.origin, deviceId: 'mac', keyId: randomUUID(), secret: fake }],
+    }))
+    for (const name of ['backup.txt', 'copy']) {
+      await expect(files.read(name)).rejects.toMatchObject({ code: 'invalid_argument' })
+    }
+    expect((await files.read('config.json')).content).toContain('public')
+    expect((await files.read('devices.json')).content).toContain('mac')
+    expect((await files.grep('fixture')).matches).toEqual([])
+    expect(await summary()).toEqual(before)
+    await files.review(grant, before.revision, () => {}, async (view) => {
+      expect(view.list('.').entries.map(e => e.name)).toEqual(['config.json', 'devices.json'])
+      expect(() => view.read('backup.txt')).toThrow(expect.objectContaining({ code: 'not_found' }))
+      expect(() => view.read('copy')).toThrow(expect.objectContaining({ code: 'not_found' }))
+      expect((await view.grep('fixture', '.', {})).matches).toEqual([])
+    })
+  })
 
   it('identifies only visible UTF-8 contents, names and directories', async () => {
     await put('src/价 格.ts', '字')
@@ -311,6 +388,21 @@ describe('project text updates', () => {
 })
 
 describe('ripgrep project text search', () => {
+  withRg('stops after a small first batch, then continues in stable order across batches', async () => {
+    const names = Array.from({ length: 90 }, (_, i) => 'a' + i + '.ts')
+    for (const name of names) await put(name)
+    const first = await files.grep('needle', '.', { offset: 0, limit: 1 })
+    expect(first.nextOffset).toBe(1)
+    expect(vi.mocked(open).mock.calls.length).toBeLessThanOrEqual(16)
+    const more = await files.grep('needle', '.', { offset: first.nextOffset, limit: 79 })
+    expect(more.nextOffset).toBe(80)
+    const end = await files.grep('needle', '.', { offset: more.nextOffset })
+    expect(end.nextOffset).toBeUndefined()
+    expect(end.truncated).toBe(false)
+    expect([...first.matches, ...more.matches, ...end.matches].map(m => m.path)).toEqual(names.sort())
+    expect(await files.grep('needle', '.', { offset: 90 })).toEqual({ matches: [], truncated: false })
+  })
+
   withRg('restricts rg snapshots to visible files and returns original paths and line numbers', async () => {
     await put('src/price test.ts', 'first\r\nn + 1: Needle\r\n')
     await put('src/more/other.ts', 'a\nb\nNEEDLE')

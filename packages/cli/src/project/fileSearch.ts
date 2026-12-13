@@ -15,6 +15,7 @@ interface Source {
 
 const BATCH_BYTES = 512 * 1024
 const MAX_OUTPUT_BYTES = 128 * 1024
+export const FIRST_SEARCH_BATCH = 16
 
 // Only send checked UTF-8 snapshots to rg. It never gets a directory, filename,
 // user-supplied flags or ripgreprc. A later symlink swap cannot change its input.
@@ -40,6 +41,9 @@ export async function searchText(sources: AsyncIterable<Source>, pattern: string
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
     throw new TBError('invalid_argument', 'Search limit must be between 1 and 200')
   }
+  if (opts.offset !== undefined && (!Number.isSafeInteger(opts.offset) || opts.offset < 0)) {
+    throw new TBError('invalid_argument', 'Expected a non-negative search offset')
+  }
   if (!pattern || pattern.length > 2048 || /[\n\r]/.test(pattern) || pattern.includes('\0')) {
     throw new TBError('invalid_argument', 'Expected a single-line search pattern of at most 2048 characters')
   }
@@ -54,12 +58,15 @@ export async function searchText(sources: AsyncIterable<Source>, pattern: string
   function page(more: boolean) {
     return {
       matches, truncated: more || truncated,
-      ...(more && opts.offset !== undefined && { nextOffset: opts.offset + matches.length }),
+      ...(more && matches.length > 0 && opts.offset !== undefined && { nextOffset: opts.offset + matches.length }),
     }
   }
   let output = 0
   let batchBytes = 0
   let batch: Source[] = []
+  // Check early matches before opening a whole tree of small files. Grow
+  // later batches to amortize spawning rg when the pattern is rare.
+  let batchLimit = FIRST_SEARCH_BATCH
 
   // rg is line-oriented. Keep only one bounded batch and map its line numbers
   // back to project-relative paths, even when a file lacks a trailing newline.
@@ -119,7 +126,13 @@ export async function searchText(sources: AsyncIterable<Source>, pattern: string
     if (batchBytes + size > BATCH_BYTES && !await flush()) return page(true)
     batch.push({ path: source.path, text })
     batchBytes += size
+    if (batch.length >= batchLimit) {
+      if (!await flush()) return page(true)
+      batchLimit = Math.min(1024, batchLimit * 4)
+    }
   }
+  // Still run rg on empty input so invalid regexes and a missing rg surface.
+  if (batchLimit > FIRST_SEARCH_BATCH && !batch.length) return page(false)
   const complete = await flush()
   return page(!complete)
 }
