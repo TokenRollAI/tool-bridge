@@ -89,6 +89,9 @@
     "app-runtime/name-suggestion.mdx": {
       "validatedRevision": "75af1ec2263f821153ceb644d0b022fcba8a5af6",
       "verifiedAt": "2026-12-13T08:44:54.698Z"
+    },
+    "protocol/agent-collaboration.mdx": {
+      "validatedRevision": null
     }
   },
   "convergence": {
