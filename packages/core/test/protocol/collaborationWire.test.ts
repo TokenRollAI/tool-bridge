@@ -2,8 +2,9 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { z } from 'zod/v4'
 import {
   agentInputs, type AgentListInput, type AgentProfile, type AgentRegisterInput, agentResults, type AgentSession,
-  type AgentTask, fixedControlPlaneOpenApi, parseAgentTarget, type SessionProof, type TaskCreateInput,
-  taskInputs, type TaskListInput, taskResults, type TaskWatchInput, type TaskWatchResult,
+  type AgentTask, fixedControlPlaneOpenApi, parseAgentTarget, type ProjectReview, projectReviewSchema,
+  projectUriSchema, type SessionProof, type TaskCreateInput, taskInputs, type TaskListInput, taskResults,
+  type TaskReviewInput, type TaskReviewResult, type TaskWatchInput, type TaskWatchResult,
 } from '../../src/protocol/public'
 
 const name = 'reviewer'
@@ -18,6 +19,8 @@ const to = 'agent://reviewer'
 const profile: AgentProfile = { id, name, keyId: sessionId, uri: to, description: '', presence: 'online', sessions: [publicSession] }
 const input = { to, requestId: id, instruction: '评审 project\n只读检查 📘' }
 const receipt = { ...input, id, recipientId: id, senderId: sessionId, createdAt: expiresAt, updatedAt: expiresAt, expiresAt }
+const revision = 'tb-project-v1:' + 'ab'.repeat(32)
+const project: ProjectReview = { uri: 'device://work_mac/projects/bridge-v2', revision, files: 1, bytes: 8 }
 
 describe('collaboration wire', () => {
   it('keeps portable types aligned with runtime schemas', () => {
@@ -31,6 +34,9 @@ describe('collaboration wire', () => {
     expectTypeOf(taskResults.watch.parse).returns.toEqualTypeOf<TaskWatchResult>()
     expectTypeOf(taskInputs.create.parse).returns.toEqualTypeOf<TaskCreateInput>()
     expectTypeOf(taskResults.create.parse).returns.toEqualTypeOf<AgentTask>()
+    expectTypeOf(projectReviewSchema.parse).returns.toEqualTypeOf<ProjectReview>()
+    expectTypeOf(taskInputs.review.parse).returns.toEqualTypeOf<TaskReviewInput>()
+    expectTypeOf(taskResults.review.parse).returns.toEqualTypeOf<TaskReviewResult>()
   })
 
   it('accepts exact role and session addresses without URL normalization', () => {
@@ -89,6 +95,77 @@ describe('collaboration wire', () => {
     expect(taskInputs.list.safeParse({ box: 'all' }).success).toBe(false)
     expect(taskInputs.list.safeParse({ box: 'inbox', limit: 101 }).success).toBe(false)
     expect(agentInputs.list.safeParse({ limit: 0 }).success).toBe(false)
+  })
+
+  it('accepts canonical project URIs without normalizing aliases', () => {
+    const longest = 'device://' + 'a'.repeat(512 - 'device:///projects/x'.length) + '/projects/x'
+    for (const value of [project.uri, 'device://_mac.local/projects/0_1.a-b', longest]) {
+      expect(projectUriSchema.parse(value)).toBe(value)
+    }
+    for (const value of [
+      longest + 'x', 'device://./projects/x', 'device://../projects/x', 'device://mac/projects/.',
+      'device://mac/projects/..', 'device://mac/projects/' + 'a'.repeat(64), 'device://mac/projects/_p',
+      'device://mac/projects/X', 'device://Mac/projects/x', 'DEVICE://mac/projects/x', 'device://mac/projects/x/',
+      'device://mac/projects/x/y', 'device://mac/projects/%78', 'device://mac/projects/x?a', 'device://mac/projects/x#',
+      'device://u@mac/projects/x', 'device://mac:443/projects/x', 'device://mac/projects/x\ud800',
+    ]) expect(taskInputs.create.safeParse({ ...input, project: value }).success).toBe(false)
+  })
+
+  it('keeps device-verified projects distinct from manual references across MCP and task receipts', () => {
+    const request = { ...input, project: project.uri }
+    const response = { ...receipt, state: 'pending', project }
+    expect(taskInputs.create.parse(request)).toEqual(request)
+    expect(taskResults.create.parse(response)).toEqual(response)
+    const mcp = taskInputs.create.safeExtend({ action: z.literal('create') })
+    expect(mcp.parse({ ...request, action: 'create' }).project).toBe(project.uri)
+    for (const extra of [{ reference: to }, { version: revision }, { reference: to, version: revision }]) {
+      expect(taskInputs.create.safeParse({ ...request, ...extra }).success).toBe(false)
+      expect(taskResults.get.safeParse({ ...response, ...extra }).success).toBe(false)
+      expect(mcp.safeParse({ ...request, ...extra, action: 'create' }).success).toBe(false)
+    }
+    expect(taskInputs.create.safeParse({ ...input, project }).success).toBe(false)
+    expect(taskResults.get.safeParse({ ...response, project: project.uri }).success).toBe(false)
+    for (const change of [
+      { token }, { uri: to }, { files: -1 }, { files: 1.5 }, { bytes: 2 ** 53 }, { revision: revision + '0' },
+      { revision: revision.slice(1) }, { revision: revision.replace('ab', 'AB') },
+    ]) expect(taskResults.list.safeParse({ items: [{ ...response, project: { ...project, ...change } }] }).success).toBe(false)
+  })
+
+  it('limits a claimed task to read-only review actions with proof and no caller-supplied binding', () => {
+    const claim = { id, session: proof }
+    const grep = { action: 'grep', pattern: '📘', literal: true, ignoreCase: false, limit: 200, glob: '*.md' }
+    for (const action of [{ action: 'check' }, { action: 'list' }, { action: 'read', path: 'README.md' }, grep]) {
+      const request = { ...claim, ...action }
+      expect(taskInputs.review.parse(request)).toEqual(request)
+      for (const extra of [{ binding: id }, { revision }, { project }, { session: { sessionId } }]) {
+        expect(taskInputs.review.safeParse({ ...request, ...extra }).success).toBe(false)
+      }
+    }
+    for (const change of [
+      { action: 'run' }, { action: 'edit' }, { action: 'check', path: '.' }, { action: 'read' },
+      { action: 'list', path: '../outside' }, { action: 'read', path: '/tmp' }, { action: 'list', path: 'x'.repeat(4097) },
+      { ...grep, limit: 201 }, { ...grep, pattern: '\ud800' }, { ...grep, pattern: 'x'.repeat(2049) }, { ...grep, pattern: 'x\ny' },
+      { ...grep, glob: '!*.md' }, { ...grep, glob: 'x'.repeat(513) },
+    ]) expect(taskInputs.review.safeParse({ ...claim, ...change }).success).toBe(false)
+  })
+
+  it('requires the project revision on every review result and rejects unexpected fields', () => {
+    const match = { path: 'src/readme', text: '📘', line: 1 }
+    const grep = { action: 'grep', revision, matches: [match], truncated: false }
+    const list = { action: 'list', revision, entries: [{ kind: 'directory', name: 'src' }], truncated: true }
+    const read = { action: 'read', revision, content: '', version: 'v1' }
+    for (const response of [grep, list, read]) {
+      expect(taskResults.review.parse(response)).toEqual(response)
+      for (const change of [{ token }, { revision: undefined }, { revision: 'v1' }]) {
+        expect(taskResults.review.safeParse({ ...response, ...change }).success).toBe(false)
+      }
+    }
+    expect(taskResults.review.parse({ action: 'check', project })).toEqual({ action: 'check', project })
+    for (const invalid of [
+      { action: 'check', project: { ...project, token } }, { ...read, content: '\udc00' },
+      { ...list, entries: [{ kind: 'file', name: '../x' }] }, { ...grep, matches: [{ ...match, line: 0 }] },
+      { ...grep, matches: [{ ...match, token }] }, { ...grep, matches: Array(201).fill(match) },
+    ]) expect(taskResults.review.safeParse(invalid).success).toBe(false)
   })
 
   it('rejects PostgreSQL-incompatible text before any state change', () => {
@@ -152,5 +229,13 @@ describe('collaboration wire', () => {
     expect(z.toJSONSchema(taskInputs.create, { io: 'input' })).toMatchObject({
       type: 'object', additionalProperties: false, required: ['to', 'requestId', 'instruction'],
     })
+    const schemas = fixedControlPlaneOpenApi.components.schemas
+    for (const schema of [schemas.TaskCreateInput, schemas.AgentTask]) {
+      expect(schema).toMatchObject({
+        dependentRequired: { reference: ['version'], version: ['reference'] },
+        not: { required: ['project', 'reference'] },
+      })
+    }
+    expect(schemas.AgentTask).toMatchObject({ properties: { project: { $ref: '#/components/schemas/ProjectReview' } } })
   })
 })

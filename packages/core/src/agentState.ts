@@ -29,6 +29,9 @@ export function agentPrincipalActive({ next }: AgentProfileCommit, key: SecretKe
 }
 
 export interface AgentTaskRecord {
+  /** Pinned registration and receiver grant are private to the gateway. */
+  projectBinding?: string
+  projectDeviceKeyId?: string
   recipientKeyId: string
   revision: number
   task: AgentTask
@@ -50,6 +53,11 @@ export function taskPrincipalsActive(change: AgentTaskCommit, keys: SecretKey[],
   const path = agentPath(change.agentName)
   const sender = keys.find(key => key.id === task.senderId)
   const recipient = keys.find(key => key.id === recipientKeyId)
+  if (task.project && task.state !== 'cancelled' && task.state !== 'declined') {
+    const caller = task.state === 'pending' ? sender : recipient
+    const project = task.project.uri.replace('device://', 'device/')
+    if (!caller || !checkScopes(caller.scopes, project, 'read') || !checkScopes(caller.scopes, project, 'call')) return false
+  }
   return !!sender && isKeyActive(sender, now)
     && checkScopes(sender.scopes, path, 'read') && checkScopes(sender.scopes, path, 'call')
     && (task.state === 'cancelled' || (!!recipient && isKeyActive(recipient, now)
