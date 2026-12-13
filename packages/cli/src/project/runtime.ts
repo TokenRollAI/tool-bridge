@@ -58,26 +58,29 @@ function projectOperations(first: ProjectGrant) {
     .register('revision', {
       description: 'Identify the current visible UTF-8 project tree for a read-only review. No content is returned.',
       effect: 'read', confirm: false, inputSchema: projectInputs.revision,
-    }, (_, { grant, authorize }) => files.review(grant, undefined, authorize, view => view.summary))
+    }, (_, { grant, authorize }) => files.review(grant, undefined, authorize, view => view.summary, { action: 'summary' }))
     .register('list', {
       description: 'List one directory in this project',
       effect: 'read', confirm: false, inputSchema: projectInputs.list,
-    }, ({ path, revision }, { grant, authorize }) => revision
-      ? files.review(grant, revision, authorize, view => view.list(path))
-      : files.list(path))
+    }, ({ path, revision, offset, limit }, { grant, authorize }) => {
+      if (revision) return files.review(grant, revision, authorize, view => view.list(path, { offset, limit }), { action: 'list' })
+      if (offset !== undefined || limit !== undefined) throw new TBError('invalid_argument', 'Paging requires a verified project revision')
+      return files.list(path)
+    })
     .register('read', {
       description: 'Read a visible UTF-8 project file with its content version',
       effect: 'read', confirm: false, inputSchema: projectInputs.read,
     }, ({ path, revision }, { grant, authorize }) => revision
-      ? files.review(grant, revision, authorize, view => view.read(path))
+      ? files.review(grant, revision, authorize, view => view.read(path), { action: 'read', path })
       : files.read(path))
     .register('grep', {
       description: 'Search visible project file contents on the device',
       effect: 'read', confirm: false, inputSchema: projectInputs.grep,
-    }, ({ pattern, path, revision, glob, literal, ignoreCase, limit }, { grant, authorize }) => {
-      const options = { glob, literal, ignoreCase, limit }
+    }, ({ pattern, path, revision, glob, literal, ignoreCase, limit, offset }, { grant, authorize }) => {
+      if (!revision && offset !== undefined) throw new TBError('invalid_argument', 'Paging requires a verified project revision')
+      const options = { glob, literal, ignoreCase, limit, offset }
       return revision
-        ? files.review(grant, revision, authorize, view => view.grep(pattern, path, options))
+        ? files.review(grant, revision, authorize, view => view.grep(pattern, path, options), { action: 'grep', path, glob })
         : files.grep(pattern, path, options)
     })
     .register('edit', {

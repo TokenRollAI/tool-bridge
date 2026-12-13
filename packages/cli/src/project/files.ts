@@ -1,4 +1,4 @@
-import { constants, lstatSync, realpathSync, type Stats } from 'node:fs'
+import { type BigIntStats, constants, lstatSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, posix, resolve } from 'node:path'
 import { lstat, open, opendir, realpath } from 'node:fs/promises'
 import { isTBError, TBError } from '@tool-bridge/core'
@@ -6,7 +6,7 @@ import writeFileAtomic from 'write-file-atomic'
 import { createHash } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
 import ignore from 'ignore'
-import type { GrepOptions, ProjectEdit } from './contract'
+import type { GrepOptions, ListOptions, ProjectEdit } from './contract'
 import type { ProjectGrant } from './grants'
 import { isAgentSessionFile } from '../agentSession'
 import { searchText } from './fileSearch'
@@ -29,16 +29,21 @@ const excludedSuffix = /\.(?:pem|key|p12|pfx|jks|keystore|kdbx|tfstate|sqlite3?|
 interface Entry {
   absolute: string
   path: string
-  stat: Stats
+  stat: BigIntStats
 }
 
 interface Directory extends Entry {
   rules: { matcher: ignore.Ignore, prefix: string }[]
 }
 
+interface ReviewBudget {
+  checkpoint: () => void
+  inspect: (bytes: number) => void
+  policies: Map<Entry, string>
+  visits: number
+}
+
 interface WalkBudget {
-  checkpoint?: () => void
-  inspect?: (bytes: number) => void
   truncated: boolean
   visits: number
 }
@@ -79,13 +84,13 @@ function excludedName(name: string): boolean {
   return name.startsWith('.') || excluded.has(name.toLowerCase()) || privateName.test(name) || excludedSuffix.test(name)
 }
 
-function sameFile(a: Stats, b: Stats): boolean {
+function sameFile(a: BigIntStats, b: BigIntStats): boolean {
   return a.ino === b.ino && a.dev === b.dev
 }
 
-async function statIfPresent(path: string): Promise<Stats | undefined> {
+async function statIfPresent(path: string): Promise<BigIntStats | undefined> {
   try {
-    return await lstat(path)
+    return await lstat(path, { bigint: true })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
@@ -108,20 +113,20 @@ function fileFilter(glob: string | undefined, base?: string) {
 
 // Read from a checked descriptor with a hard bound even if the file grows during the read.
 async function textOf(file: Entry): Promise<string | undefined> {
-  if (!file.stat.isFile() || file.stat.nlink !== 1 || file.stat.size > MAX_BYTES) return undefined
+  if (!file.stat.isFile() || file.stat.nlink !== 1n || file.stat.size > MAX_BYTES) return undefined
   const fd = await open(file.absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
-    const current = await fd.stat()
-    if (!sameFile(file.stat, current) || current.nlink !== 1 || current.size !== file.stat.size) conflict()
+    const current = await fd.stat({ bigint: true })
+    if (!sameFile(file.stat, current) || current.nlink !== 1n || current.size !== file.stat.size || current.ctimeNs !== file.stat.ctimeNs) conflict()
     if (await realpath(file.absolute) !== file.absolute) conflict()
-    const bytes = Buffer.alloc(current.size + 1)
+    const bytes = Buffer.alloc(Number(current.size) + 1)
     let n = 0
     while (n < bytes.length) {
       const { bytesRead } = await fd.read(bytes, n, bytes.length - n)
       if (!bytesRead) break
       n += bytesRead
     }
-    if (n !== current.size || (await fd.stat()).ctimeMs !== current.ctimeMs) conflict()
+    if (n !== Number(current.size) || (await fd.stat({ bigint: true })).ctimeNs !== current.ctimeNs) conflict()
     const content = bytes.subarray(0, n)
     if (content.includes(0) || !isUtf8(content)) return undefined
     const text = content.toString()
@@ -131,22 +136,44 @@ async function textOf(file: Entry): Promise<string | undefined> {
   }
 }
 
-async function directory(entry: Entry, parent?: Directory, budget?: WalkBudget): Promise<Directory> {
-  if (!entry.stat.isDirectory()) throw TBError.notFound()
-  const rules = [...(parent?.rules ?? [])]
+async function readPolicies(entry: Entry, budget?: ReviewBudget) {
+  const local: string[] = []
   for (const name of ['.gitignore', '.ignore', '.rgignore', '.tbignore']) {
     const absolute = join(entry.absolute, name)
     const stat = await statIfPresent(absolute)
     if (!stat) continue
     if (stat.size > 64 * 1024) throw new TBError('permission_denied', 'Project ignore rules exceed 64 KiB')
-    budget?.inspect?.(stat.size)
+    budget?.inspect(Number(stat.size))
     const text = await textOf({ path: name, absolute, stat })
     if (text === undefined) {
       throw new TBError('permission_denied', 'Cannot safely apply project ignore rules')
     }
-    rules.push({ prefix: entry.path ? entry.path + '/' : '', matcher: ignore().add(text) })
+    local.push(text)
   }
+  return local
+}
+
+async function directory(entry: Entry, parent?: Directory, budget?: ReviewBudget): Promise<Directory> {
+  if (!entry.stat.isDirectory()) throw TBError.notFound()
+  const rules = [...(parent?.rules ?? [])]
+  const local = await readPolicies(entry, budget)
+  budget?.policies.set(entry, versionOf(JSON.stringify(local)))
+  for (const text of local) rules.push({ prefix: entry.path ? entry.path + '/' : '', matcher: ignore().add(text) })
   return { ...entry, rules }
+}
+
+// An ignore rule can appear while children are being scanned or rg is
+// running. Revisit nested policies first and the shared root last.
+async function verifyPolicies(budget: ReviewBudget) {
+  let checked = 0
+  for (const [entry, digest] of [...budget.policies].reverse()) {
+    if (++checked % 64 === 0) budget.checkpoint()
+    const current = await statIfPresent(entry.absolute)
+    if (!current?.isDirectory() || !sameFile(entry.stat, current) || await realpath(entry.absolute) !== entry.absolute
+      || versionOf(JSON.stringify(await readPolicies(entry))) !== digest) {
+      throw new TBError('conflict', 'Project directory or ignore rules changed during review.')
+    }
+  }
 }
 
 // Direct reads and edits walk the same checked ancestors as browsing and search.
@@ -156,7 +183,7 @@ async function child(dir: Directory, name: string): Promise<Entry | undefined> {
   if (path.length > 4096 || path.split('/').length > MAX_DEPTH) return undefined
   const absolute = join(dir.absolute, name)
   const stat = await statIfPresent(absolute)
-  if (!stat || !(stat.isDirectory() || (stat.isFile() && stat.nlink === 1))) return undefined
+  if (!stat || !(stat.isDirectory() || (stat.isFile() && stat.nlink === 1n))) return undefined
   const target = stat.isDirectory() ? path + '/' : path
   for (let i = dir.rules.length - 1; i >= 0; i--) {
     const { matcher, prefix } = dir.rules[i]!
@@ -195,12 +222,100 @@ function replaceExactly(content: string, edits: ProjectEdit[]): string {
   return output
 }
 
+interface ReviewFile {
+  bytes: number
+  text?: string
+  version: string
+}
+
+type ReviewLoad = { action: 'summary' | 'list' } | { action: 'read', path: string } | { action: 'grep', glob?: string, path: string }
+type Evidence = { stamp: string, version: string }
+type ReviewIndex = { binding: string, files: Map<string, Evidence>, revision: string }
+
+// Reuse only a content digest, never bytes or an access decision. Always
+// enumerate current paths, apply today's ignore rules and inspect each inode.
+// Coarse timestamps (and Windows creation-time ctime) cannot prove freshness.
+function stampOf(s: BigIntStats) {
+  if (process.platform === 'win32' || s.ctimeNs % 1_000_000n === 0n
+    || s.ctimeNs >= BigInt(Date.now() - 10) * 1_000_000n) return
+  return [s.dev, s.ino, s.birthtimeNs, s.mode, s.size, s.ctimeNs, s.mtimeNs].join(':')
+}
+
+function textRequired(load?: ReviewLoad) {
+  if (!load) return () => true
+  if (!('path' in load)) return () => false
+  const path = partsOf(load.path).join('/')
+  if (load.action === 'read') return (key: string) => key === path
+  const include = fileFilter(load.glob, path)
+  return (key: string) => key === path || ((!path || key.startsWith(path + '/')) && include(key))
+}
+
+// Bound descriptors and concurrent reads even in a flat directory. Finish a
+// batch before descending into subdirectories or releasing the admission slot.
+async function scanReview(
+  root: Directory, budget: ReviewBudget, previous: ReviewIndex | undefined, load?: ReviewLoad,
+) {
+  const entries = new Map<string, ReviewFile | null>([['', null]])
+  const files = new Map<string, Evidence>()
+  const needsText = textRequired(load)
+  const dirs: { entry: Entry, parent?: Directory }[] = [{ entry: root }]
+  while (dirs.length) {
+    const { entry, parent } = dirs.pop()!
+    const dir = parent ? await directory(entry, parent, budget) : root
+    const handle = await opendir(dir.absolute)
+    const batch: string[] = []
+    async function inspect(name: string) {
+      const entry = await child(dir, name)
+      if (!entry) return
+      const { path, stat } = entry
+      if (stat.isDirectory()) {
+        entries.set(path, null)
+        return entry
+      }
+      if (stat.size > MAX_BYTES) return
+      const bytes = Number(stat.size)
+      budget.inspect(bytes)
+      const need = needsText(path)
+      const stamp = stampOf(stat)
+      const prior = previous?.files.get(path)
+      if (!need && prior && prior.stamp === stamp) {
+        entries.set(path, { version: prior.version, bytes })
+        files.set(path, prior)
+        return
+      }
+      const text = await textOf(entry)
+      if (text === undefined) return
+      const version = versionOf(text)
+      entries.set(path, { version, bytes, ...(need && { text }) })
+      if (stamp) files.set(path, { stamp, version })
+    }
+    async function drain() {
+      const results = await Promise.allSettled(batch.map(inspect))
+      batch.length = 0
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason
+        if (result.value) dirs.push({ entry: result.value, parent: dir })
+      }
+    }
+    for await (const item of handle) {
+      if (++budget.visits > MAX_VISITS || dir.path.split('/').length >= MAX_DEPTH) {
+        invalid('Project review exceeds 8192 entries or 32 levels. Share a smaller directory.')
+      }
+      if (budget.visits % 64 === 0) budget.checkpoint()
+      batch.push(item.name)
+      if (batch.length === 24) await drain()
+    }
+    if (batch.length) await drain()
+  }
+  return { entries, files }
+}
+
 class ReviewView {
   readonly summary
   private readonly paths
 
   // A null payload is a browsable directory. The empty string is a valid text file.
-  constructor(private readonly entries: ReadonlyMap<string, string | null>, grant: ProjectGrant) {
+  constructor(private readonly entries: ReadonlyMap<string, ReviewFile | null>, grant: ProjectGrant) {
     // Frame names and content hashes independently of platform sort order,
     // locale and directory enumeration. Binding IDs are per recipient.
     const { origin, deviceId, pairingKeyId, name, root, dev, ino, birthtimeNs } = grant
@@ -214,9 +329,9 @@ class ReviewView {
       const content = entries.get(path) ?? null
       if (content !== null) {
         files++
-        bytes += Buffer.byteLength(content)
+        bytes += content.bytes
       }
-      hash.update(JSON.stringify([path, content === null ? null : versionOf(content)]))
+      hash.update(JSON.stringify([path, content?.version ?? null]))
     }
     this.summary = { revision: 'tb-project-v1:' + hash.digest('hex'), files, bytes }
   }
@@ -231,10 +346,11 @@ class ReviewView {
   read(input: string) {
     const { content } = this.get(input)
     if (content === null) invalid('Expected a file')
-    return { revision: this.summary.revision, content, version: versionOf(content) }
+    if (content.text === undefined) conflict()
+    return { revision: this.summary.revision, content: content.text, version: content.version }
   }
 
-  list(input: string) {
+  list(input: string, { limit = 500, offset }: ListOptions = {}) {
     const { path, content } = this.get(input)
     if (content !== null) invalid('Expected a directory')
     const entries: { kind: 'directory' | 'file', name: string }[] = []
@@ -242,26 +358,33 @@ class ReviewView {
       if (!key || posix.dirname(key) !== (path || '.')) continue
       entries.push({ name: posix.basename(key), kind: text === null ? 'directory' : 'file' })
     }
-    entries.sort((a, b) => a.name.localeCompare(b.name))
-    return { revision: this.summary.revision, entries: entries.slice(0, 500), truncated: entries.length > 500 }
+    // Stable across readdir order and devices with different default locales.
+    entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+    const start = offset ?? 0
+    const end = start + limit
+    const truncated = end < entries.length
+    return {
+      revision: this.summary.revision, entries: entries.slice(start, end), truncated,
+      ...(truncated && offset !== undefined && { nextOffset: end }),
+    }
   }
 
   async grep(pattern: string, input: string, options: GrepOptions) {
     const { path, content } = this.get(input)
     const include = fileFilter(options.glob, content === null ? path : undefined)
     const { entries, paths } = this
-    let remaining = MAX_SEARCH_BYTES
+    // The verified view has its own size budget. Do not hide later matches
+    // behind the smaller, unversioned grep budget.
     async function* texts() {
       for (const key of paths) {
-        const text = entries.get(key)
-        if (!text || (path && key !== path && !key.startsWith(path + '/')) || !include(key)) continue
-        remaining -= Buffer.byteLength(text)
-        if (remaining < 0) return
-        yield { path: key, text }
+        const file = entries.get(key)
+        if (!file || (path && key !== path && !key.startsWith(path + '/')) || !include(key)) continue
+        if (file.text === undefined) conflict()
+        yield { path: key, text: file.text }
       }
     }
     const result = await searchText(texts(), pattern, options)
-    return { revision: this.summary.revision, ...result, truncated: result.truncated || remaining < 0 }
+    return { revision: this.summary.revision, ...result }
   }
 }
 
@@ -271,11 +394,12 @@ const pending = new Map<string, Promise<unknown>>()
 
 export class ProjectFiles {
   private readonly root: Entry
+  private index?: ReviewIndex
 
   constructor(root: string) {
     try {
       const path = resolve(root)
-      const stat = lstatSync(path)
+      const stat = lstatSync(path, { bigint: true })
       if (!stat.isDirectory()) throw TBError.notFound()
       this.root = { absolute: realpathSync.native(path), stat, path: '' }
     } catch {
@@ -283,10 +407,10 @@ export class ProjectFiles {
     }
   }
 
-  private async locate(path: string, budget?: WalkBudget): Promise<{ dir?: Directory, entry: Entry }> {
+  private async locate(path: string, budget?: ReviewBudget): Promise<{ dir?: Directory, entry: Entry }> {
     const parts = partsOf(path)
     const { absolute, stat } = this.root
-    if (!sameFile(stat, await lstat(absolute)) || await realpath(absolute) !== absolute) conflict()
+    if (!sameFile(stat, await lstat(absolute, { bigint: true })) || await realpath(absolute) !== absolute) conflict()
     let entry = this.root
     let dir = await directory(entry, undefined, budget)
     for (const name of parts) {
@@ -299,20 +423,18 @@ export class ProjectFiles {
     return entry.stat.isDirectory() ? { entry, dir } : { entry }
   }
 
-  private async* walk(dir: Directory, mode: 'list' | 'grep' | 'review', budget: WalkBudget): AsyncGenerator<Entry> {
+  private async* walk(dir: Directory, mode: 'list' | 'grep', budget: WalkBudget): AsyncGenerator<Entry> {
     const handle = await opendir(dir.absolute)
     for await (const item of handle) {
       if (++budget.visits > MAX_VISITS || dir.path.split('/').length >= MAX_DEPTH) {
-        if (mode === 'review') invalid('Project review exceeds 8192 entries or 32 levels. Share a smaller directory.')
         budget.truncated = true
         return
       }
-      if (budget.visits % 64 === 0) budget.checkpoint?.()
       const entry = await child(dir, item.name)
       if (!entry) continue
       if (mode !== 'grep' || entry.stat.isFile()) yield entry
       if (mode !== 'list' && entry.stat.isDirectory()) {
-        yield* this.walk(await directory(entry, dir, budget), mode, budget)
+        yield* this.walk(await directory(entry, dir), mode, budget)
         if (budget.visits > MAX_VISITS) return
       }
     }
@@ -322,7 +444,7 @@ export class ProjectFiles {
   // per-request view on the device and never reopen a file after verification.
   async review<T>(
     grant: ProjectGrant, expected: string | undefined, authorize: () => void,
-    use: (view: ReviewView) => T | Promise<T>,
+    use: (view: ReviewView) => T | Promise<T>, load?: ReviewLoad,
   ): Promise<T> {
     if (activeReviews >= MAX_REVIEWS) throw new TBError('rate_limited', 'Too many concurrent project reviews', { retryable: true })
     activeReviews++
@@ -330,28 +452,29 @@ export class ProjectFiles {
       return await guarded(async () => {
         let remaining = MAX_REVIEW_BYTES
         const budget = {
-          visits: 0, truncated: false, checkpoint: authorize,
+          visits: 0, checkpoint: authorize, policies: new Map<Entry, string>(),
           inspect(size: number) {
             remaining -= size
             if (remaining < 0) invalid('Project review exceeds 32 MiB. Share a smaller directory.')
           },
         }
         const { dir } = await this.locate('.', budget)
-        const entries = new Map<string, string | null>([['', null]])
-        for await (const entry of this.walk(dir!, 'review', budget)) {
-          if (entry.stat.isDirectory()) entries.set(entry.path, null)
-          else if (entry.stat.size <= MAX_BYTES) {
-            budget.inspect(entry.stat.size)
-            const content = await textOf(entry)
-            if (content !== undefined) entries.set(entry.path, content)
-          }
-        }
+        // Creation, claim, explicit checks and delivery have no expected
+        // revision. They always rehash the full projection from disk.
+        const previous = expected && this.index?.revision === expected && this.index.binding === grant.binding
+          ? this.index
+          : undefined
+        const { entries, files } = await scanReview(dir!, budget, previous, load)
         authorize()
         const view = new ReviewView(entries, grant)
         if (expected !== undefined && expected !== view.summary.revision) {
           throw new TBError('conflict', 'Project revision changed. Ask for an updated review request.')
         }
-        return use(view)
+        const result = await use(view)
+        await verifyPolicies(budget)
+        authorize()
+        this.index = { binding: grant.binding, revision: view.summary.revision, files }
+        return result
       })
     } finally {
       activeReviews--
@@ -399,11 +522,11 @@ export class ProjectFiles {
         if (current !== version) conflict()
         const updated = replaceExactly(content, edits)
         await writeFileAtomic(entry.absolute, updated, {
-          mode: entry.stat.mode & 0o777,
+          mode: Number(entry.stat.mode) & 0o777,
           tmpfileCreated: async (temp) => {
             if (dirname(temp) !== dirname(entry.absolute)) conflict()
             const fresh = await this.snapshot(path)
-            if (!sameFile(fresh.entry.stat, entry.stat) || fresh.entry.stat.ctimeMs !== entry.stat.ctimeMs
+            if (!sameFile(fresh.entry.stat, entry.stat) || fresh.entry.stat.ctimeNs !== entry.stat.ctimeNs
               || fresh.version !== version) conflict()
             authorize?.()
           },
@@ -435,7 +558,7 @@ export class ProjectFiles {
             continue
           }
           // Count all inspected bytes, including binary input we will discard.
-          remaining -= file.stat.size
+          remaining -= Number(file.stat.size)
           if (remaining < 0) {
             budget.truncated = true
             break

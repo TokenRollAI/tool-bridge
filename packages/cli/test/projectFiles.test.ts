@@ -1,4 +1,4 @@
-import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -174,6 +174,77 @@ describe('project review view', () => {
     const data = Buffer.alloc(256 * 1024)
     for (let i = 0; i < 129; i++) await writeFile(join(root, 'file-' + i), data)
     await expect(summary()).rejects.toMatchObject({ code: 'invalid_argument', message: expect.stringContaining('32 MiB') })
+  })
+
+  it('detects same-size changes despite resetting mtime and rechecks visibility on every read', async () => {
+    const path = 'src/entry.ts'
+    const live = await put(path)
+    const other = await put('elsewhere.ts', 'abcde')
+    const original = await stat(other)
+    const { revision } = await summary()
+    const read = () => files.review(grant, revision, () => {}, view => view.read(path), { action: 'read', path })
+    expect((await read()).content).toBe('needle')
+    await writeFile(other, 'ABCDE')
+    await utimes(other, original.atime, original.mtime)
+    await expect(read()).rejects.toMatchObject({ code: 'conflict' })
+    await writeFile(other, 'abcde')
+    expect((await read()).content).toBe('needle')
+    await put('src/.tbignore', 'entry.ts\n')
+    await expect(read()).rejects.toMatchObject({ code: 'conflict' })
+    await rm(join(root, 'src/.tbignore'))
+    await rename(live, join(temp, 'previous'))
+    await symlink(join(temp, 'previous'), live)
+    await expect(read()).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('withholds a response if ignore rules are added or rewritten during a scan', async () => {
+    const path = 'src/entry.ts'
+    await put(path)
+    const { revision } = await summary()
+    for (const name of ['.tbignore', 'src/.gitignore']) {
+      const rules = join(root, name)
+      if (name.includes('/')) await writeFile(rules, 'other.ts')
+      await expect(files.review(grant, revision, () => {}, async (view) => {
+        const result = view.read(path)
+        await writeFile(rules, 'entry.ts')
+        return result
+      }, { action: 'read', path })).rejects.toMatchObject({ code: 'conflict' })
+      await rm(rules)
+    }
+  })
+
+  it('lists a stable sequence and rechecks the revision across page boundaries', async () => {
+    for (let i = 500; i >= 0; i--) await put('f' + String(i).padStart(3, '0'))
+    const { revision } = await summary()
+    const page = (offset?: number) => files.review(grant, revision, () => {}, view => view.list('.', { offset }), { action: 'list' })
+    const first = await page(0)
+    expect(first.nextOffset).toBe(500)
+    expect(first.entries.at(-1)?.name).toBe('f499')
+    expect(await page(first.nextOffset)).toEqual({ revision, truncated: false, entries: [{ kind: 'file', name: 'f500' }] })
+    expect(await page()).not.toHaveProperty('nextOffset')
+    await put('f000', 'update')
+    await expect(page(first.nextOffset)).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  withRg('searches beyond 8 MiB and continues at the last emitted match across batches', async () => {
+    const text = 'x'.repeat(256 * 1024 - 1) + '\n'
+    for (let i = 0; i < 33; i++) await put('src/a' + i + '.md', text)
+    await put('src/z.md', ('fee ' + '字'.repeat(410) + '\n').repeat(205))
+    await put('src/z.txt', 'fee')
+    const { revision } = await summary()
+    const grep = (offset: number, glob = '*.md', pattern = 'fee') =>
+      files.review(grant, revision, () => {}, view => view.grep(pattern, 'src', { glob, limit: 200, offset }),
+        { action: 'grep', path: 'src', glob })
+    const first = await grep(0)
+    expect(first.matches.length).toBeLessThan(200)
+    expect(first.nextOffset).toBe(first.matches.length)
+    expect(first.matches[0]?.path).toBe('src/z.md')
+    const rest = await grep(first.nextOffset!)
+    expect(rest.nextOffset).toBeUndefined()
+    expect(rest.truncated).toBe(true)
+    expect([...first.matches, ...rest.matches].map(m => m.line)).toEqual(Array.from({ length: 205 }, (_, i) => i + 1))
+    expect((await grep(0, '*.txt')).matches).toHaveLength(1)
+    await expect(grep(0, '*.missing', '[')).rejects.toMatchObject({ code: 'invalid_argument' })
   })
 
   it('bounds concurrent projections and releases capacity even on failure', async () => {
