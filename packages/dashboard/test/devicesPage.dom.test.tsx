@@ -4,6 +4,8 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { DevicesPage } from '@/pages/system/DevicesPage'
 
 const state = vi.hoisted(() => ({
+  conn: { baseUrl: 'https://gateway.example.test', sk: 'tbk_dashboard' },
+  revision: 1,
   devices: [{ path: 'device/laptop', deviceId: 'raw:laptop', kind: 'directory', online: false }],
   fetchNextPage: vi.fn(),
   refetch: vi.fn(async () => ({ isError: false })),
@@ -15,7 +17,7 @@ vi.mock('@/lib/queries', () => ({
     fetchNextPage: state.fetchNextPage, refetch: state.refetch,
   }),
 }))
-vi.mock('@/lib/session-context', () => ({ useSession: () => ({ active: { baseUrl: 'https://gateway.example.test' } }) }))
+vi.mock('@/lib/session-context', () => ({ useSession: () => ({ conn: state.conn, revision: state.revision }) }))
 vi.mock('@/components/device/DeviceMailboxPanel', () => ({
   DeviceMailboxPanel: ({ targets }: { targets: unknown[] }) => <div data-testid="mailbox">{JSON.stringify(targets)}</div>,
 }))
@@ -33,6 +35,8 @@ function page(url = '/manage/devices') {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
+  state.conn.baseUrl = 'https://gateway.example.test'
 })
 
 describe('设备工作台', () => {
@@ -46,14 +50,23 @@ describe('设备工作台', () => {
     expect(state.fetchNextPage).toHaveBeenCalledOnce()
   })
   it('深链接打开连接流程，关闭保留其他查询参数，连接命令不包含 SK', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
     page('/manage/devices?connect=1&view=all')
     expect(screen.getByRole('dialog', { name: '连接设备' })).toBeTruthy()
-    expect(screen.getByText('tb connect https://gateway.example.test')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByLabelText('设备码'))
+    fireEvent.click(screen.getByRole('button', { name: '复制连接命令' }))
+    await screen.findByText('已复制')
+    expect(writeText).toHaveBeenCalledWith('tb connect https://gateway.example.test --pair')
+    expect(screen.getByText('tb connect https://gateway.example.test --pair')).toBeTruthy()
+    expect(screen.getByRole('dialog').textContent).not.toContain(state.conn.sk)
+    fireEvent.change(screen.getByLabelText('设备码'), { target: { value: 'M7KF-W2QP' } })
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByTestId('location').textContent).toBe('?view=all')
     fireEvent.click(screen.getByRole('button', { name: '连接设备' }))
     expect(screen.getByRole('dialog')).toBeTruthy()
+    expect((screen.getByLabelText('设备码') as HTMLInputElement).value).toBe('')
   })
   it('空态提供可操作的首次接入引导', () => {
     const devices = state.devices
@@ -62,5 +75,160 @@ describe('设备工作台', () => {
     state.devices = devices
     fireEvent.click(screen.getByRole('button', { name: '连接第一台设备' }))
     expect(screen.getByRole('dialog', { name: '连接设备' })).toBeTruthy()
+  })
+})
+
+const requestId = '71aa4938-6234-4183-b6ef-e2889a20e29a'
+const userCode = 'M7KF-W2QP'
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function review(status: string, extra = {}) {
+  return json({
+    requestId, deviceId: 'macbook', status,
+    expiresAt: new Date(Date.now() + 300_000).toISOString(), ...extra,
+  })
+}
+
+function submit(code = 'm7kfw2qp') {
+  fireEvent.change(screen.getByLabelText('设备码'), { target: { value: code } })
+  fireEvent.click(screen.getByRole('button', { name: '查看申请' }))
+}
+
+describe('设备配对审批', () => {
+  it('用短码读取，确认后才按精确申请批准，已领取与在线分开反馈', async () => {
+    const persist = vi.fn()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: persist })
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: persist })
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(review('pending', { ttlSeconds: 7200 }))
+      .mockResolvedValueOnce(review('approved', { ttlSeconds: 7200 }))
+      .mockResolvedValueOnce(review('consumed', { ttlSeconds: 7200 }))
+    vi.stubGlobal('fetch', fetcher)
+    page('/manage/devices?connect=1&view=all')
+    expect(fetcher).not.toHaveBeenCalled()
+    submit()
+    const approve = await screen.findByRole('button', { name: '批准配对' })
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(screen.getByText('device/macbook')).toBeTruthy()
+    expect(screen.getByText('2 小时')).toBeTruthy()
+    expect(screen.getByText(userCode)).toBeTruthy()
+    expect(screen.getByText(/只批准你自己发起的配对/)).toBe(document.activeElement)
+    expect(screen.getByText(/不会自动共享文件或命令/)).toBeTruthy()
+    fireEvent.click(approve)
+    await screen.findByText(/等待设备领取凭据/)
+    expect(screen.queryByRole('button', { name: '批准配对' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '查询状态' }))
+    await screen.findByText(/设备已领取凭据/)
+    expect(screen.queryByText(userCode)).toBeNull()
+    expect(screen.getByTestId('location').textContent).toBe('?connect=1&view=all')
+    expect(persist).not.toHaveBeenCalled()
+    expect(fetcher.mock.calls.map(([url, init]) => {
+      expect(init.method).toBe('POST')
+      expect(new Headers(init.headers).get('authorization')).toBe('Bearer ' + state.conn.sk)
+      return [url, JSON.parse(init.body)]
+    })).toEqual([
+      [state.conn.baseUrl + '/~device/pair/inspect', { userCode }],
+      [state.conn.baseUrl + '/~device/pair/approve', { userCode, requestId }],
+      [state.conn.baseUrl + '/~device/pair/inspect', { userCode }],
+    ])
+    fireEvent.click(screen.getByRole('button', { name: '设备列表' }))
+    expect(state.refetch).toHaveBeenCalledOnce()
+    expect(screen.getByTestId('location').textContent).toBe('?view=all')
+  })
+
+  it('未指定期限时提示长期，拒绝后可继续处理新码', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(review('pending')).mockResolvedValueOnce(review('denied'))
+    vi.stubGlobal('fetch', fetcher)
+    page('/manage/devices?connect=1')
+    submit(userCode)
+    await screen.findByText('长期有效，直至撤销')
+    fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
+    await screen.findByText(/已拒绝配对/)
+    expect(fetcher.mock.calls[1]![0]).toBe(state.conn.baseUrl + '/~device/pair/deny')
+    expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ userCode, requestId })
+    fireEvent.click(screen.getByRole('button', { name: '继续配对' }))
+    expect((screen.getByLabelText('设备码') as HTMLInputElement).value).toBe('')
+  })
+
+  it('审批结果不确定时保留短码并要求重新查询，禁止直接重发', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(review('pending')).mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce(review('approved'))
+    vi.stubGlobal('fetch', fetcher)
+    page('/manage/devices?connect=1')
+    submit(userCode)
+    const approve = await screen.findByRole('button', { name: '批准配对' })
+    fireEvent.click(approve)
+    fireEvent.click(approve)
+    await screen.findByText(/暂时无法确认操作结果/)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: '批准配对' })).toBeNull()
+    expect((screen.getByLabelText('设备码') as HTMLInputElement).value).toBe(userCode)
+    fireEvent.click(screen.getByRole('button', { name: '查看申请' }))
+    await screen.findByText(/等待设备领取凭据/)
+    expect(fetcher.mock.calls[2]![0]).toBe(state.conn.baseUrl + '/~device/pair/inspect')
+  })
+
+  it.each([
+    ['permission_denied', 403, '需要 system/sk 管理权限'],
+    ['not_found', 404, '设备码无效或已过期'],
+    ['conflict', 409, '设备名已被占用'],
+    ['rate_limited', 429, '请求过于频繁'],
+  ])('仅按错误码展示恢复步骤，不回显上游消息 %s', async (code, status, message) => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ code, message: 'unsafe ' + userCode, retryable: false }, status))
+    vi.stubGlobal('fetch', fetcher)
+    page('/manage/devices?connect=1')
+    submit()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(message)
+    expect(alert.textContent).not.toContain(userCode)
+    expect(screen.queryByRole('button', { name: '批准配对' })).toBeNull()
+  })
+
+  it('输入格式不正确时保留输入和焦点，不发送短码', async () => {
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    page('/manage/devices?connect=1')
+    submit('M7KF')
+    await screen.findByText(/请检查设备码/)
+    const input = screen.getByLabelText('设备码') as HTMLInputElement
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe('M7KF')
+    expect(fetcher).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: userCode } })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('短码过期后不能提交审批', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(review('pending', { expiresAt: new Date(0).toISOString() })))
+    page('/manage/devices?connect=1')
+    submit()
+    await screen.findByText(/申请已过期/)
+    expect(screen.queryByRole('button', { name: '批准配对' })).toBeNull()
+  })
+
+  it('切换连接后旧配对信息不保留', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(review('pending')))
+    const { rerender } = page('/manage/devices?connect=1')
+    submit(userCode)
+    await screen.findByRole('button', { name: '批准配对' })
+    state.revision++
+    rerender(
+      <MemoryRouter>
+        <DevicesPage />
+        <Location />
+      </MemoryRouter>,
+    )
+    expect(screen.queryByRole('button', { name: '批准配对' })).toBeNull()
+    expect((screen.getByLabelText('设备码') as HTMLInputElement).value).toBe('')
+  })
+
+  it('非 HTTPS 外部网关不展示配对命令或提交入口', () => {
+    state.conn.baseUrl = 'http://insecure.example.test'
+    page('/manage/devices?connect=1')
+    expect(screen.getByRole('alert').textContent).toContain('HTTPS')
+    expect(screen.queryByLabelText('设备码')).toBeNull()
+    expect(screen.queryByText(/tb connect/)).toBeNull()
   })
 })
