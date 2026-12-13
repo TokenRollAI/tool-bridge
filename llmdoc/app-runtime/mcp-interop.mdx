@@ -21,6 +21,8 @@ code:
     - packages/app/src/tbApp.ts
     - packages/app/test/mcp.integration.test.ts
     - packages/app/test/collaboration.test.ts
+    - packages/cli/src/project/reviewMcp.ts
+    - packages/cli/test/reviewMcp.test.ts
     - packages/app/test/mcpArguments.test.ts
     - packages/app/test/contracts/processSessionCoverage.test.ts
     - packages/server/src/server.ts
@@ -61,8 +63,13 @@ MCP 是外部协议兼容面。项目内部历史状态可删，但现代/旧版
 | `tb_call` | `tb call` | `{path,args,delivery?,ttlSeconds?,idempotencyKey?}`，args 缺省空对象 |
 | `tb_device_operations` | `tb device op` | 顶层 `action: list|get|cancel`，其余参数按 action 校验 |
 
-[任务委托](../protocol/agent-collaboration.mdx)的收件会话由宿主管理。MCP 不提供登记、开关或续期会话、领取与报告入口，
+[核验项目评审](../protocol/agent-collaboration.mdx#核验项目评审)由 `tb_delegate` 的 `create` 传入精确设备项目 URI `project`，
+不可同时声明 `reference` 与 `version`。收件会话由宿主管理。网关 `/~mcp` 不提供登记、会话管理、领取、评审读取与报告入口，
 避免把私有会话证明交给模型。任务说明与报告按外部数据处理，引用不授予访问权。
+
+本机 `tb task mcp <id>` 用 `@modelcontextprotocol/server` 的 stdio 实现[单任务只读评审](../cli/argument-contract.mdx#codex-评审与本机-mcp)。
+宿主从当前登录与私有会话文件确定已领取的项目，只发布 `ls`、`read` 和 `grep`。模型参数不能指定任务、凭据或版本。
+每次调用经网关核验，响应必须匹配既定摘要。工具输出有界纯文本，错误只返回固定类别，stdout 专供协议帧。
 
 `tb_discover` 返回资源所属路径或接收方 ID。同名或结果不完整时不可自动选择，选择器不能证明命令存在。
 核实工具命令时，将资源的 `path` 和单段 `selector` 分别传给 `tb_help` 的 `path` 与 `tool`。

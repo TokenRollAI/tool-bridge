@@ -1,8 +1,9 @@
 ---
-description: 设备端项目授权 tb share、--projects 的目录绑定与撤销，以及 Linux tb daemon 的 systemd 用户服务、ready 后 Mailbox drain、installation-local journal 和失败回滚。
+description: 设备端项目授权 tb share、--projects 的目录绑定与撤销、评审文本摘要 tb-project-v1，以及 Linux tb daemon 的 systemd 用户服务、Mailbox drain、journal 和失败回滚。
 kind: guide
 relations:
   related:
+    - protocol/agent-collaboration.mdx
     - device/pairing.mdx
     - device/websocket-sessions.mdx
     - device/durable-mailbox.mdx
@@ -31,16 +32,15 @@ code:
 
 ## 设备端项目授权
 
-`tb share` 在本机按网关 origin、设备 ID、项目名和接收方 SK ID 隔离授权，同一 owner 的其他密钥也不能接管。默认长期只读，`--ttl` 与[设备配对](pairing.mdx)的期限独立。
-已配对时另绑定当前配对 keyId，过期或换发即阻断旧授权。首次、变更配对身份或扩大权限时确认，范围不变复用绑定，授权改变使旧 binding 失效。
-
-前台 `tb connect --projects` 与 Linux 常驻 `tb daemon install --projects` 只服务已授权项目，不能与普通 FS、Shell、自定义挂载路径或命令 profile 混用。每次握手重新读取有效授权，在 `device/<device-id>/projects/<name>` 下注册实时工具。调用侧见 [Pi 项目会话](../cli/argument-contract.mdx#远程项目与-pi)。
-
-网关检查节点权限，设备从可信调用 context 取 keyId，逐次复核本地授权、有效期和实际根目录身份。除 `info` 外须携带当前 binding。撤销无需等断线就能阻止后续调用。发现结果不能证明授权仍有效，同名重建不能让旧会话改投。
-
-列目录、读取、正文搜索与编辑共用排除规则，ripgrep 只接收筛选后的文本。编辑须精确匹配已有文件的唯一片段，同一进程内串行核对内容版本并写入。冲突时重读，超时后核对实际内容。命令只接受另行批准的固定程序和参数，工作目录由设备指定。文件过滤不隔离进程，Git 输出可能含其他路径，测试能以设备用户身份执行项目代码。
-
-用 Bun 独立二进制提供 `node --test` 时，设备的 PATH 必须包含 Node。此时 `process.execPath` 指向 CLI 自身，不能用于启动测试。
+- `tb share` 在本机按网关 origin、设备 ID、项目名和接收方 SK ID 隔离授权。别名只在授权时解析，同一 owner 的其他密钥不能接管。默认长期只读，`--ttl` 与[设备配对](pairing.mdx)的期限独立。
+- 已配对时另绑定当前配对 keyId，过期或换发即阻断旧授权。首次、变更配对身份或扩大权限时确认，范围不变复用绑定，授权改变使旧 binding 失效。
+- 前台 `tb connect --projects` 与 Linux 常驻 `tb daemon install --projects` 只服务已授权项目，不能与普通 FS、Shell、自定义挂载路径或命令 profile 混用。每次握手重读授权，在 `device/<device-id>/projects/<name>` 下注册实时工具。调用侧见 [Pi 项目会话](../cli/argument-contract.mdx#远程项目与-pi)。
+- 网关检查节点权限，设备从可信调用 context 取 keyId，逐次复核授权、有效期和实际根目录身份。除 `info` 外须携带当前 binding。撤销无需断线即可阻止后续调用，同名重建不能让旧会话改投。
+- 列目录、读取、搜索与编辑共用排除规则，识别到的会话证明文件不提供正文。ripgrep 只接收筛选后的文本。编辑须精确匹配已有文件的唯一片段，同一进程内串行核对内容版本并写入。冲突时重读，超时后核对实际内容。
+- [核验项目评审](../protocol/agent-collaboration.mdx#核验项目评审)的 `revision` 使用 SHA-256，输入包括网关、设备与配对身份、项目名、实际根路径和文件系统身份，以及排序后的可见目录、文件路径与 UTF-8 正文摘要。排除接收方 binding，同一项目可跨授权比较。摘要不代表 Git 提交或完整磁盘快照。
+- 评审每次在设备上重建有界视图。扫描超出深度、条目或字节预算时拒绝生成部分摘要。带版本的 `list/read/grep` 使用参与核验的同一份内存内容，不能校验后重新打开文件。扫描中和返回前复核授权，版本冲突时不交付内容。列表与搜索结果仍可能截断。
+- 普通项目命令只接受另行批准的固定程序和参数，工作目录由设备指定。文件过滤不隔离进程，Git 输出可能含其他路径，测试能以设备用户身份执行项目代码。
+- 用 Bun 独立二进制提供 `node --test` 时，设备的 PATH 必须包含 Node。此时 `process.execPath` 指向 CLI 自身，不能用于启动测试。
 
 ## Linux 常驻服务
 
