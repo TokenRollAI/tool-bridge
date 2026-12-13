@@ -1,15 +1,21 @@
 import {
+  type AgentTask, agentTaskSchema, parseAgentTarget, type SessionProof, type TaskCreateInput, type TaskListInput, type TaskReviewInput,
+} from '@tool-bridge/core/protocol'
+import {
   agentPath, type AgentTaskRecord, type CallContext, check, type StateStore, TASK_PREFIX,
   taskBoxPrefix, taskRequestKey, TBError,
 } from '@tool-bridge/core'
-import {
-  type AgentTask, agentTaskSchema, parseAgentTarget, type SessionProof, type TaskCreateInput, type TaskListInput,
-} from '@tool-bridge/core/protocol'
 import { z } from 'zod/v4'
+import type { AppContext, TbAppDeps } from './deps'
 import { type AgentRecord, controlsAgent, liveSession, readAgent, requireLease } from './agentProfiles'
+import { readReview, verifyProject } from './projectReview'
 import { wakeInbox } from './inboxSignals'
 
-const taskRecord = z.strictObject({ recipientKeyId: z.uuid(), revision: z.int().positive(), task: agentTaskSchema })
+const taskRecord = z.strictObject({
+  recipientKeyId: z.uuid(), revision: z.int().positive(), task: agentTaskSchema,
+  projectDeviceKeyId: z.string().min(1).optional(), projectBinding: z.uuid().optional(),
+}).refine(record => Boolean(record.task.project) === Boolean(record.projectDeviceKeyId)
+  && Boolean(record.task.project && record.task.claimantId) === Boolean(record.projectBinding))
 const taskLifetime = 24 * 60 * 60 * 1000
 const changed = () => new TBError('conflict', 'Task or session changed. Check the current task before continuing.')
 
@@ -109,7 +115,8 @@ async function commit(store: StateStore, agent: AgentRecord, next: AgentTaskReco
   return result
 }
 
-export async function createTask(store: StateStore, ctx: CallContext, input: TaskCreateInput) {
+export async function createTask(deps: TbAppDeps, ctx: CallContext, input: TaskCreateInput) {
+  const store = deps.state
   const { name, sessionId } = parseAgentTarget(input.to)
   const requestKey = taskRequestKey(ctx.keyId, input.requestId)
   const replay = async () => {
@@ -117,7 +124,7 @@ export async function createTask(store: StateStore, ctx: CallContext, input: Tas
     if (id === null) return null
     const original = await getTask(store, ctx, z.uuid().parse(id))
     if (original.to !== input.to || original.instruction !== input.instruction
-      || original.reference !== input.reference || original.version !== input.version) {
+      || original.reference !== input.reference || original.version !== input.version || original.project?.uri !== input.project) {
       throw new TBError('conflict', 'Request ID was used with different inputs')
     }
     return original
@@ -130,11 +137,14 @@ export async function createTask(store: StateStore, ctx: CallContext, input: Tas
   const now = new Date().toISOString()
   const lease = sessionId && liveSession(agent, sessionId)
   if (sessionId && !lease) throw TBError.notFound()
+  const { project, ...details } = input
+  const verified = project ? await verifyProject(deps, ctx, project) : undefined
   const task: AgentTask = {
-    ...input, id: crypto.randomUUID(), state: 'pending', recipientId: agent.id, senderId: ctx.keyId,
+    ...details, ...(verified && { project: verified.project }), id: crypto.randomUUID(), state: 'pending', recipientId: agent.id, senderId: ctx.keyId,
     createdAt: now, updatedAt: now, expiresAt: new Date(Date.parse(now) + taskLifetime).toISOString(),
   }
-  if (await commit(store, agent, { revision: 1, task, recipientKeyId: agent.keyId }, lease ? lease.expiresAt : undefined)) return task
+  const record = { revision: 1, task, recipientKeyId: agent.keyId, ...(verified && { projectDeviceKeyId: verified.deviceKeyId }) }
+  if (await commit(store, agent, record, lease ? lease.expiresAt : undefined)) return task
   const winner = await replay()
   if (winner) return winner
   throw changed()
@@ -145,7 +155,8 @@ type Transition
     | { action: 'claim', session: SessionProof }
     | { action: 'complete' | 'decline', report: string, session: SessionProof }
 
-export async function transitionTask(store: StateStore, ctx: CallContext, id: string, change: Transition) {
+export async function transitionTask(deps: TbAppDeps, ctx: CallContext, id: string, change: Transition) {
+  const store = deps.state
   const { agent, record, task } = await getBoundTask(store, ctx, id)
   const next: AgentTask = { ...task, updatedAt: new Date().toISOString() }
   let lease: string | undefined
@@ -179,6 +190,32 @@ export async function transitionTask(store: StateStore, ctx: CallContext, id: st
       next.report = change.report
     }
   }
-  if (await commit(store, agent, { ...record, revision: record.revision + 1, task: next }, lease)) return next
+  const update = { ...record, revision: record.revision + 1, task: next }
+  if (task.project && (change.action === 'claim' || change.action === 'complete')) {
+    const verified = await verifyProject(deps, ctx, task.project.uri, record)
+    update.projectBinding = verified.binding
+  }
+  if (await commit(store, agent, update, lease)) return next
   throw changed()
+}
+
+// Recheck task and window after device I/O. A late response must not return
+// content to a revoked caller or to a window whose work has already ended.
+export async function reviewTask(c: AppContext, deps: TbAppDeps, input: TaskReviewInput) {
+  const caller = c.get('ctx')
+  const authorize = async (ctx: CallContext) => {
+    const { agent, record, task } = await getBoundTask(deps.state, ctx, input.id)
+    if (!task.project) throw new TBError('invalid_argument', 'This task has no verified project')
+    if (task.state !== 'claimed' || task.claimantId !== input.session.sessionId) throw changed()
+    await requireLease(ctx, agent, input.session)
+    const path = task.project.uri.replace('device://', 'device/')
+    if (!check(ctx, path, 'read').allow || !check(ctx, path, 'call').allow) throw TBError.notFound()
+    return record
+  }
+  const record = await authorize(caller)
+  const result = await readReview(deps, caller, record, input)
+  const current = await c.get('authenticate')()
+  if (!current || current.keyId !== caller.keyId || current.owner !== caller.owner) throw TBError.unauthenticated()
+  if ((await authorize(current)).revision !== record.revision) throw changed()
+  return result
 }

@@ -110,6 +110,15 @@ async function sources(store: StateStore, registry: NodeRegistryStore, nodes: Tr
   return output
 }
 
+/** Task reviews use the same device registration and visibility checks as discovery. */
+export async function registeredProject(store: StateStore, ctx: CallContext, path: string) {
+  const registry = new NodeRegistryStore(store)
+  const node = await registry.get(path)
+  const [source] = await sources(store, registry, filterListVisible([node], ctx.scopes))
+  if (!source?.marker || node.path !== path || !projectOf(node, source.marker)) throw TBError.notFound()
+  return { node, marker: source.marker }
+}
+
 function resourceFromNode({ node, root, marker }: Source, query: ResourceUri | null, now: number) {
   const config = node.config
   if ((config?.kind === 'context' || config?.kind === 'skillhub')

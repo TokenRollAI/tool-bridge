@@ -47,9 +47,10 @@ export async function attemptDevice(
   deps: TbAppDeps,
   deviceId: string,
   req: RegisteredCall,
+  options?: { allowUpload?: boolean },
 ): Promise<DeviceCallAttempt> {
   const id = crypto.randomUUID()
-  const upload = req.context === undefined
+  const upload = req.context === undefined || options?.allowUpload === false
     ? null
     : await issueDeviceCallUpload(deps, deviceId, id, req.context)
   let attempt: DeviceCallAttempt
@@ -95,8 +96,9 @@ export async function invokeDevice(
   deps: TbAppDeps,
   deviceId: string,
   req: RegisteredCall,
+  options?: { allowUpload?: boolean },
 ): Promise<unknown> {
-  const attempt = await attemptDevice(deps, deviceId, req)
+  const attempt = await attemptDevice(deps, deviceId, req, options)
   if (attempt.result.ok) return attempt.result.value
   throw tbErrorFromBody(attempt.result.error)
 }

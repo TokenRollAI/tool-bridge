@@ -1,7 +1,7 @@
 import { agentInputs, agentResults, taskInputs, taskResults } from '@tool-bridge/core/protocol'
 import { type CallContext, type StateStore, TBError } from '@tool-bridge/core'
 import type { AppContext, TbAppDeps, TbHono } from '../deps'
-import { createTask, getTask, listTasks, transitionTask } from '../agentTasks'
+import { createTask, getTask, listTasks, reviewTask, transitionTask } from '../agentTasks'
 import { listAgents, registerAgent, updateSession } from '../agentProfiles'
 import { resolveStoreRequestOrigin } from '../store'
 import { mailboxJsonObject } from './deviceMailbox'
@@ -35,14 +35,15 @@ export function registerCollaboration(app: TbHono, deps: TbAppDeps) {
   post('/~agents/open', agentInputs.open, agentResults.open, (store, ctx, { name }) => updateSession(store, ctx, name, undefined))
   post('/~agents/heartbeat', agentInputs.heartbeat, agentResults.heartbeat, (store, ctx, proof) => updateSession(store, ctx, proof.name, proof))
   post('/~agents/close', agentInputs.close, agentResults.close, (store, ctx, proof) => updateSession(store, ctx, proof.name, proof, true))
-  post('/~tasks/create', taskInputs.create, taskResults.create, createTask)
+  post('/~tasks/create', taskInputs.create, taskResults.create, (_store, ctx, input) => createTask(deps, ctx, input))
+  post('/~tasks/review', taskInputs.review, taskResults.review, (_store, _ctx, input, c) => reviewTask(c, deps, input))
   post('/~tasks/get', taskInputs.get, taskResults.get, (store, ctx, { id }) => getTask(store, ctx, id))
   post('/~tasks/list', taskInputs.list, taskResults.list, (store, ctx, input) => listTasks(store, ctx, input))
   post('/~tasks/watch', taskInputs.watch, taskResults.watch, (_store, _ctx, input, c) => watchInbox(c, deps, input))
-  post('/~tasks/cancel', taskInputs.cancel, taskResults.cancel, (store, ctx, { id }) => transitionTask(store, ctx, id, { action: 'cancel' }))
-  post('/~tasks/claim', taskInputs.claim, taskResults.claim, (store, ctx, { id, session }) => transitionTask(store, ctx, id, { action: 'claim', session }))
+  post('/~tasks/cancel', taskInputs.cancel, taskResults.cancel, (_store, ctx, { id }) => transitionTask(deps, ctx, id, { action: 'cancel' }))
+  post('/~tasks/claim', taskInputs.claim, taskResults.claim, (_store, ctx, { id, session }) => transitionTask(deps, ctx, id, { action: 'claim', session }))
   for (const action of ['complete', 'decline'] as const) {
-    post('/~tasks/' + action, taskInputs[action], taskResults[action], (store, ctx, { id, session, report }) =>
-      transitionTask(store, ctx, id, { action, session, report }))
+    post('/~tasks/' + action, taskInputs[action], taskResults[action], (_store, ctx, { id, session, report }) =>
+      transitionTask(deps, ctx, id, { action, session, report }))
   }
 }
