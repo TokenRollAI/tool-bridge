@@ -8,6 +8,7 @@ import { isUtf8 } from 'node:buffer'
 import ignore from 'ignore'
 import type { GrepOptions, ListOptions, ProjectEdit } from './contract'
 import type { ProjectGrant } from './grants'
+import { isWorkspaceFile } from '../workspace/store'
 import { isAgentSessionFile } from '../agentSession'
 import { searchText } from './fileSearch'
 
@@ -130,7 +131,7 @@ async function textOf(file: Entry): Promise<string | undefined> {
     const content = bytes.subarray(0, n)
     if (content.includes(0) || !isUtf8(content)) return undefined
     const text = content.toString()
-    return isAgentSessionFile(text) ? undefined : text
+    return isAgentSessionFile(text) || isWorkspaceFile(text) ? undefined : text
   } finally {
     await fd.close()
   }
