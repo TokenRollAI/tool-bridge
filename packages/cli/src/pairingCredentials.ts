@@ -64,15 +64,24 @@ export function implicitKeyGateway(profileUrl: string | undefined): string | und
   return process.env.TB_SK ? process.env.TB_BASE_URL || profileUrl : profileUrl
 }
 
-/** Administrators and recipients use personal keys, never device registrations. */
-export function deviceApiTarget(opts: Parameters<typeof resolveTarget>[0]) {
+/** Administrators and recipients use personal keys, never saved device registrations. */
+function accountTarget(opts: Parameters<typeof resolveTarget>[0], normalize: (url: string) => string) {
   const target = resolveTarget(opts)
-  const baseUrl = projectOrigin(requireTarget(target).baseUrl)
+  const baseUrl = normalize(requireTarget(target).baseUrl)
   const source = implicitKeyGateway(currentProfile(readConfig())?.baseUrl)
-  if (!target.sk || (!opts.sk && source && projectOrigin(source) !== baseUrl)) {
+  if (!target.sk || (!opts.sk && source && normalize(source) !== baseUrl)) {
     throw new CliError('Log in to the target gateway first, or provide a matching gateway and key.', 'permission_denied')
   }
   return { ...target, baseUrl }
+}
+
+export function deviceApiTarget(opts: Parameters<typeof resolveTarget>[0]) {
+  return accountTarget(opts, projectOrigin)
+}
+
+/** Ordinary authenticated discovery can use a gateway under a proxy prefix. */
+export function resourceApiTarget(opts: Parameters<typeof resolveTarget>[0]) {
+  return accountTarget(opts, url => url.replace(/\/+$/, ''))
 }
 
 export function pairingExpired(pair: DevicePairing): boolean {

@@ -115,11 +115,23 @@ try {
 
     // Reuse only the saved device registration, without a separate login or a second approval.
     const recipient = ['--device-id', 'mac', '--to', actor.key.id]
-    await execute(['share', repo, '--name', 'bridge', ...recipient, '--edit', '--git-diff', '--node-test', '--yes'], unpaired)
+    // An administrator sees both keys with this owner. Only the authenticated
+    // reviewer sees its one self-reference. The grant is persisted by UUID.
+    assert.equal((await admin(['discover', 'agent://reviewer'])).state, 'ambiguous')
+    const deviceUser = { ...unpaired, TB_BASE_URL: baseUrl, TB_SK: actor.secret }
+    const shared = await execute(['share', repo, '--name', 'bridge', '--device-id', 'mac', '--to', 'agent://reviewer',
+      '--edit', '--git-diff', '--node-test', '--yes'], deviceUser)
+    assert.equal(shared.grant.keyId, actor.key.id)
     const projectDevice = start('mac', ['--projects'], unpaired)
     await waitFor(projectDevice.stdout, /^connected mac -> device\/mac$/)
     await run(['login', '--profile', 'reviewer'])
-    const info = await run(['project', 'info', commandPath])
+    const matches = await run(['discover', 'bridge', '--project', '--exact'])
+    assert.equal(matches.state, 'found')
+    assert.equal(matches.items[0].path, commandPath)
+    assert.equal(matches.items[0].uri, 'context://bridge')
+    assert.equal((await run(['assistant', 'name', 'list_calendars', 'get_free_busy'])).source, 'local')
+    const info = await run(['project', 'info', 'bridge'])
+    assert.equal(info.binding, (await run(['project', 'info', 'device://mac/projects/bridge'])).binding)
     const { binding } = info
     assert(binding && info.editable)
     const denied = async (args: string[], sk = actor.secret) => {
@@ -134,7 +146,7 @@ try {
     assert.match((await run(call('run', { command: 'git diff --stat' }))).stdout, /1 file changed/)
     assert.equal((await run(call('run', { command: 'node --test' }))).exitCode, 0)
     assert.equal(await readFile(join(dir, file), 'utf8'), 'LOCAL ONLY')
-    assert.equal((await run(['project', 'open', commandPath, '--check'])).ok, true)
+    assert.equal((await run(['project', 'open', 'context://bridge', '--check'])).ok, true)
     // Exercise real Pi user_bash routing without any model or API account, including a live revoke.
     const host = spawn('pi', [
       '--mode', 'rpc', '--offline', '--no-builtin-tools', '--no-extensions', '--no-mcp', '--no-skills',
@@ -179,7 +191,7 @@ try {
     await admin(['sk', 'disable', pairedKey.id])
     assert.equal((await closed)[0], 1)
     device = undefined
-    console.log('PASS: manual key, pairing, empty mount, reconnect, login, HTTPS, WSS, Pi handshake and RPC, read/grep/edit, Git, test, live revoke, idle disconnect')
+    console.log('PASS: discovery, agent URI, short project name, local naming, pairing, HTTPS/WSS, Pi, read/grep/edit, Git, test, revoke, idle disconnect')
   } finally {
     device?.kill()
     await hub.close()

@@ -1,3 +1,4 @@
+import { parseResourceUri } from '@tool-bridge/sdk/client'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -8,8 +9,10 @@ import { join } from 'node:path'
 import { openProject, projectPath } from '../project/client'
 import { projectNetworkCommand } from '../project/network'
 import { deviceApiTarget } from '../pairingCredentials'
+import { projectNameSchema } from '../project/address'
 import { printJson, printLine } from '../output'
 import { CliError, type Target } from '../http'
+import { uniqueResource } from './discover'
 import { withGlobalOpts } from '../args'
 
 /** No user arguments, @file expansion, local repository hooks or default local tools in a remote launch. */
@@ -72,14 +75,33 @@ async function startPi(path: string, target: Target, binding: string, check: boo
   }
 }
 
+const projectArgument = 'Project name, context://<name>, device://<device-id>/projects/<name> or device/<device-id>/projects/<name>'
+
+async function resolveProject(target: Target, input: string) {
+  if (input.startsWith('device/')) return projectPath(input)
+  const ref = parseResourceUri(input)
+  if (ref?.kind === 'device') return projectPath(`device/${ref.name}/${ref.selector ?? ''}`)
+  const name = ref?.name ?? input.toLowerCase()
+  if ((ref && (ref.kind !== 'context' || ref.selector !== undefined)) || !projectNameSchema.safeParse(name).success) {
+    throw new CliError('Expected a project name, context://<name> or a full device project path', 'invalid_argument')
+  }
+  const hit = await uniqueResource(target, { query: input, kind: 'context', project: true })
+  if (hit.kind !== 'context' || !hit.project || !hit.deviceId || hit.name !== name || hit.selector !== undefined
+    || hit.path !== `device/${hit.deviceId}/projects/${name}`) {
+    throw new CliError('Unexpected project identity. Inspect the full device path.', 'conflict')
+  }
+  return projectPath(hit.path)
+}
+
 export function projectCommand() {
   const group = new Command('project').description('Inspect or open a device project shared through tb share')
   group.addCommand(projectNetworkCommand())
   group.addCommand(withGlobalOpts(new Command('info'))
-    .argument('<path>', 'device/<device-id>/projects/<name>')
+    .argument('<path>', projectArgument)
     .description('Check your current device grant without opening an agent')
     .action(async (path, opts) => {
-      const { info } = await openProject(deviceApiTarget(opts), path)
+      const target = deviceApiTarget(opts)
+      const { info } = await openProject(target, await resolveProject(target, path))
       if (opts.json) printJson(info)
       else printLine([
         `Remote: ${info.deviceId} / ${info.name}`,
@@ -90,14 +112,14 @@ export function projectCommand() {
     }))
   group.addCommand(withGlobalOpts(new Command('open'))
     .description('Launch an isolated Pi session with remote project tools only')
-    .argument('<path>', 'device/<device-id>/projects/<name>')
+    .argument('<path>', projectArgument)
     .option('--check', 'Check Pi and the remote binding without starting a model turn')
     .action(async (value, opts) => {
       if (!opts.check && (opts.json || !process.stdin.isTTY || !process.stdout.isTTY)) {
         throw new CliError('Interactive Pi needs a terminal. Use --check for an unattended test.')
       }
-      const path = projectPath(value)
       const target = deviceApiTarget(opts)
+      const path = await resolveProject(target, value)
       const { info } = await openProject(target, path)
       await startPi(path, target, info.binding, Boolean(opts.check))
       if (opts.check) {
