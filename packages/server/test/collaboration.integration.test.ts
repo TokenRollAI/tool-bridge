@@ -1,0 +1,77 @@
+import { agentResults, type SessionProof, taskResults } from '@tool-bridge/core/protocol'
+import { SKRegistryStore, TASK_PREFIX } from '@tool-bridge/core'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { expect, it } from 'vitest'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createTbServer, type TbServer } from '../src'
+import { testServerConfig } from './helpers/server'
+
+it('serializes delivery, competing claims and cancellation across PostgreSQL replicas', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'agent-bridge-'))
+  const servers: TbServer[] = []
+  async function replica(replicaId: string) {
+    const server = createTbServer(await testServerConfig({
+      dataDir, replicaId, redisUrl: process.env.TB_TEST_REDIS_URL,
+    }))
+    servers.push(server)
+    const { port } = await server.start()
+    return (sk: string, path: string, input: object) => fetch('http://127.0.0.1:' + port + '/~' + path, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'authorization': 'Bearer ' + sk },
+      body: JSON.stringify(input),
+    })
+  }
+  try {
+    const a = await replica('agent-a')
+    const b = await replica('agent-b')
+    const store = servers[0]!.state
+    const keys = new SKRegistryStore(store)
+    const now = new Date().toISOString()
+    const pattern = 'system/agent/reviewer'
+    const { secret: sender } = await keys.write({ owner: 'user:dev', scopes: [{ pattern, actions: ['read', 'call'] }] }, now)
+    const { secret: agent } = await keys.write({ owner: 'agent:reviewer', scopes: [{ pattern, actions: ['register'] }] }, now)
+    const name = 'reviewer'
+    expect((await a(agent, 'agents/register', { name })).status).toBe(200)
+    async function open(post: typeof a): Promise<SessionProof> {
+      const { sessionId, token } = agentResults.open.parse(await (await post(agent, 'agents/open', { name })).json())
+      return { name, sessionId, token }
+    }
+    const left = await open(a)
+    const right = await open(b)
+    const input = { requestId: crypto.randomUUID(), to: 'agent://reviewer', instruction: '核对价格' }
+    const sent = await Promise.all([a, b].map(async (post) => {
+      const response = await post(sender, 'tasks/create', input)
+      const result = await response.json()
+      expect(response.status, JSON.stringify(result)).toBe(200)
+      return taskResults.create.parse(result)
+    }))
+    expect(sent[0]).toEqual(sent[1])
+    expect((await store.list(TASK_PREFIX)).items).toHaveLength(1)
+    const id = sent[0]!.id
+    const inbox = await b(agent, 'tasks/list', { box: 'inbox' })
+    expect(await inbox.json()).toEqual({ items: [sent[0]] })
+    const claims = await Promise.all([
+      a(agent, 'tasks/claim', { id, session: left }), b(agent, 'tasks/claim', { id, session: right }),
+    ])
+    expect(claims.map(c => c.status).sort()).toEqual([200, 409])
+    const session = claims[0].ok ? left : right
+    const other = claims[0].ok ? right : left
+    const report = '已核对'
+    expect((await a(agent, 'tasks/complete', { id, session: other, report })).status).toBe(409)
+    expect((await b(agent, 'tasks/complete', { id, session, report })).status).toBe(200)
+    expect(await (await a(sender, 'tasks/get', { id })).json()).toMatchObject({ state: 'completed', report })
+    const second = await b(sender, 'tasks/create', { ...input, requestId: crypto.randomUUID() })
+    const { id: next } = taskResults.create.parse(await second.json())
+    const race = await Promise.all([
+      a(agent, 'tasks/claim', { id: next, session }), b(sender, 'tasks/cancel', { id: next }),
+    ])
+    expect(race.map(r => r.status).sort()).toEqual([200, 409])
+    expect((await a(agent, 'agents/close', session)).status).toBe(200)
+    const expected = race[0].ok ? 'needs_review' : 'cancelled'
+    expect(await (await b(sender, 'tasks/get', { id: next })).json()).toMatchObject({ state: expected })
+    expect((await b(agent, 'tasks/claim', { id: next, session: other })).status).toBe(409)
+  } finally {
+    await Promise.all(servers.map(server => server.close()))
+    await rm(dataDir, { recursive: true, force: true })
+  }
+}, 60_000)

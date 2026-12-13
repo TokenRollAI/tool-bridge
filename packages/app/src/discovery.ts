@@ -9,6 +9,7 @@ import {
 } from '@tool-bridge/core/protocol'
 import { z } from 'zod/v4'
 import { deviceMarkerOf, type DeviceNodeMarker, deviceToolMarker } from './deviceNodes'
+import { listAgents } from './agentProfiles'
 import { filterListVisible } from './paths'
 
 const deviceMeta = z.object({
@@ -202,8 +203,17 @@ export async function discoverResources(
   }
   if ((!kind || kind === 'agent') && !input.project && !input.path && (!query || query.kind === 'agent')) {
     const agents = await agentHits(store, ctx, now)
-    partial ||= agents.truncated
-    agents.items.forEach(add)
+    const registered = await listAgents(store, ctx, { limit: agentScanLimit }, agentScanLimit)
+    partial ||= agents.truncated || !!registered.truncated || !!registered.cursor
+    const profiles = new Set<string>()
+    for (const profile of registered.items) {
+      const { id, name, uri, keyId, description, presence } = profile
+      profiles.add(uri + ':' + keyId)
+      add({ kind: 'agent', agentId: id, name, uri, keyId, description, presence })
+    }
+    for (const hit of agents.items) {
+      if (!profiles.has(hit.uri + ':' + hit.keyId)) add(hit)
+    }
   }
   matches.sort((a, b) => Number(b.name === keyword) - Number(a.name === keyword)
     || a.uri.localeCompare(b.uri) || (a.path ?? a.keyId ?? '').localeCompare(b.path ?? b.keyId ?? ''))

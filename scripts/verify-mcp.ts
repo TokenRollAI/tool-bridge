@@ -51,7 +51,7 @@ async function connect(endpoint: URL, sk: string): Promise<Client> {
   return client
 }
 
-const ENTRY_POINTS = ['tb_call', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_search'].sort()
+const ENTRY_POINTS = ['tb_call', 'tb_delegate', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_search', 'tb_tasks'].sort()
 
 type McpResult = Awaited<ReturnType<Client['callTool']>>
 
