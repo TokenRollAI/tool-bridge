@@ -1,18 +1,19 @@
 import { agentInputs, agentResults, taskInputs, taskResults } from '@tool-bridge/core/protocol'
 import { type CallContext, type StateStore, TBError } from '@tool-bridge/core'
-import type { TbAppDeps, TbHono } from '../deps'
+import type { AppContext, TbAppDeps, TbHono } from '../deps'
 import { createTask, getTask, listTasks, transitionTask } from '../agentTasks'
 import { listAgents, registerAgent, updateSession } from '../agentProfiles'
 import { resolveStoreRequestOrigin } from '../store'
 import { mailboxJsonObject } from './deviceMailbox'
 import { runHandler } from '../responses'
+import { watchInbox } from '../inbox'
 
 export function registerCollaboration(app: TbHono, deps: TbAppDeps) {
   function post<T>(
     path: string,
     input: { safeParse(value: unknown): { data: T, success: true } | { success: false } },
     output: { parse(value: unknown): object },
-    handler: (store: StateStore, ctx: CallContext, args: T) => Promise<unknown>,
+    handler: (store: StateStore, ctx: CallContext, args: T, c: AppContext) => Promise<unknown>,
   ) {
     app.post(path, c => runHandler(async () => {
       c.header('Cache-Control', 'no-store')
@@ -25,18 +26,19 @@ export function registerCollaboration(app: TbHono, deps: TbAppDeps) {
       }
       const parsed = input.safeParse(await mailboxJsonObject(c, { maxBytes: 64 * 1024 }))
       if (!parsed.success) throw new TBError('invalid_argument', 'Invalid collaboration request')
-      const result = await handler(c.get('store'), c.get('ctx'), parsed.data)
+      const result = await handler(c.get('store'), c.get('ctx'), parsed.data, c)
       return c.json(output.parse(result))
     }))
   }
   post('/~agents/register', agentInputs.register, agentResults.register, registerAgent)
-  post('/~agents/list', agentInputs.list, agentResults.list, listAgents)
+  post('/~agents/list', agentInputs.list, agentResults.list, (store, ctx, input) => listAgents(store, ctx, input))
   post('/~agents/open', agentInputs.open, agentResults.open, (store, ctx, { name }) => updateSession(store, ctx, name, undefined))
   post('/~agents/heartbeat', agentInputs.heartbeat, agentResults.heartbeat, (store, ctx, proof) => updateSession(store, ctx, proof.name, proof))
   post('/~agents/close', agentInputs.close, agentResults.close, (store, ctx, proof) => updateSession(store, ctx, proof.name, proof, true))
   post('/~tasks/create', taskInputs.create, taskResults.create, createTask)
   post('/~tasks/get', taskInputs.get, taskResults.get, (store, ctx, { id }) => getTask(store, ctx, id))
-  post('/~tasks/list', taskInputs.list, taskResults.list, listTasks)
+  post('/~tasks/list', taskInputs.list, taskResults.list, (store, ctx, input) => listTasks(store, ctx, input))
+  post('/~tasks/watch', taskInputs.watch, taskResults.watch, (_store, _ctx, input, c) => watchInbox(c, deps, input))
   post('/~tasks/cancel', taskInputs.cancel, taskResults.cancel, (store, ctx, { id }) => transitionTask(store, ctx, id, { action: 'cancel' }))
   post('/~tasks/claim', taskInputs.claim, taskResults.claim, (store, ctx, { id, session }) => transitionTask(store, ctx, id, { action: 'claim', session }))
   for (const action of ['complete', 'decline'] as const) {

@@ -7,6 +7,7 @@ import {
 } from '@tool-bridge/core/protocol'
 import { z } from 'zod/v4'
 import { type AgentRecord, controlsAgent, liveSession, readAgent, requireLease } from './agentProfiles'
+import { wakeInbox } from './inboxSignals'
 
 const taskRecord = z.strictObject({ recipientKeyId: z.uuid(), revision: z.int().positive(), task: agentTaskSchema })
 const taskLifetime = 24 * 60 * 60 * 1000
@@ -56,7 +57,10 @@ export async function getTask(store: StateStore, ctx: CallContext, id: string) {
   return (await getBoundTask(store, ctx, id)).task
 }
 
-export async function listTasks(store: StateStore, ctx: CallContext, input: TaskListInput) {
+export async function listTasks(
+  store: StateStore, ctx: CallContext, input: TaskListInput,
+  pending?: { agentId: string, sessionId?: string, signal: AbortSignal },
+) {
   const prefix = taskBoxPrefix(input.box, ctx.keyId)
   if (input.cursor && !/^\d{13}:[a-f0-9-]{36}$/.test(input.cursor)) {
     throw new TBError('invalid_argument', 'Invalid task cursor')
@@ -67,20 +71,28 @@ export async function listTasks(store: StateStore, ctx: CallContext, input: Task
   let cursor = input.cursor ? prefix + input.cursor : undefined
   let lastVisible: string | undefined
   do {
+    pending?.signal.throwIfAborted()
     const page = await store.list(prefix, { cursor, limit: Math.min(100, limit + 1) })
     const ids = page.items.map(row => z.uuid().parse(row.value))
+    if (!ids.length) break
     const rows = await store.getMany(ids.map(id => TASK_PREFIX + id))
     for (const [i, id] of ids.entries()) {
       const record = parseRecord(rows.get(TASK_PREFIX + id), id)
       const { task } = record
-      const { name } = parseAgentTarget(task.to)
+      // Newest first, fixed 24 h lifetime. No older pending item can still be live.
+      if (pending && Date.parse(task.expiresAt) <= Date.now()) return { items }
+      const { name, sessionId } = parseAgentTarget(task.to)
+      if (pending && (task.state !== 'pending' || task.recipientId !== pending.agentId
+        || (sessionId && sessionId !== pending.sessionId))) continue
       if (!canRead(ctx, record, name)) continue
       if (input.box === 'sent' ? ctx.keyId !== task.senderId : ctx.keyId !== record.recipientKeyId) continue
       const agent = agents.get(name) ?? await readAgent(store, name)
       if (agent?.id !== task.recipientId || agent.keyId !== record.recipientKeyId) continue
       agents.set(name, agent)
+      const item = project(task, agent)
+      if (pending && item.state !== 'pending') continue
       if (items.length === limit) return { items, cursor: lastVisible }
-      items.push(project(task, agent))
+      items.push(item)
       lastVisible = page.items[i]!.key.slice(prefix.length)
     }
     cursor = page.cursor
@@ -93,6 +105,7 @@ async function commit(store: StateStore, agent: AgentRecord, next: AgentTaskReco
   const before = lease && lease < next.task.expiresAt ? lease : next.task.expiresAt
   const result = await store.commitAgentTask({ agentName: agent.name, agentRevision: agent.revision, next, before })
   if (result === 'denied') throw TBError.notFound()
+  if (result) wakeInbox(store, agent.id)
   return result
 }
 

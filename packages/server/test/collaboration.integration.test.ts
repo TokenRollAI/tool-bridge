@@ -1,9 +1,10 @@
 import { agentResults, type SessionProof, taskResults } from '@tool-bridge/core/protocol'
-import { SKRegistryStore, TASK_PREFIX } from '@tool-bridge/core'
+import { inboxSignal, SKRegistryStore, TASK_PREFIX } from '@tool-bridge/core'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PgEventRepository } from '../src/pgEventRepository'
 import { createTbServer, type TbServer } from '../src'
 import { testServerConfig } from './helpers/server'
 
@@ -60,8 +61,33 @@ it('serializes delivery, competing claims and cancellation across PostgreSQL rep
     expect((await a(agent, 'tasks/complete', { id, session: other, report })).status).toBe(409)
     expect((await b(agent, 'tasks/complete', { id, session, report })).status).toBe(200)
     expect(await (await a(sender, 'tasks/get', { id })).json()).toMatchObject({ state: 'completed', report })
-    const second = await b(sender, 'tasks/create', { ...input, requestId: crypto.randomUUID() })
-    const { id: next } = taskResults.create.parse(await second.json())
+    // Wait on A before publishing on B. Observe the actual PG callback rather than
+    // accepting a snapshot returned by the fallback timeout as proof of a wake.
+    const baseline = taskResults.watch.parse(await (await a(agent, 'tasks/watch', { name })).json())
+    expect(baseline.ids).toEqual([])
+    const path = inboxSignal(sent[0]!.recipientId)
+    const notified = vi.fn()
+    const watch = PgEventRepository.prototype.watch
+    const subscription = vi.spyOn(PgEventRepository.prototype, 'watch').mockImplementation(function (this: PgEventRepository, topic, wake) {
+      return watch.call(this, topic, () => {
+        notified(topic)
+        wake()
+      })
+    })
+    let next: string
+    try {
+      const waiting = a(agent, 'tasks/watch', { name, after: baseline.cursor, waitMs: 5000 })
+      await vi.waitFor(() => expect(subscription).toHaveBeenCalledWith(path, expect.any(Function)), { timeout: 3000 })
+      const second = await b(sender, 'tasks/create', { ...input, requestId: crypto.randomUUID() })
+      next = taskResults.create.parse(await second.json()).id
+      const snapshot = taskResults.watch.parse(await (await waiting).json())
+      expect(notified).toHaveBeenCalledWith(path)
+      expect(snapshot.ids).toEqual([next])
+      expect(snapshot.cursor).not.toBe(baseline.cursor)
+      expect(await (await b(sender, 'tasks/get', { id: next })).json()).toMatchObject({ state: 'pending' })
+    } finally {
+      subscription.mockRestore()
+    }
     const race = await Promise.all([
       a(agent, 'tasks/claim', { id: next, session }), b(sender, 'tasks/cancel', { id: next }),
     ])

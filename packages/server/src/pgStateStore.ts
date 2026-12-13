@@ -14,10 +14,11 @@
 
 import type { ISql, Sql } from 'postgres'
 import {
-  AGENT_PREFIX, agentPrincipalActive, type AgentProfileCommit, type AgentTaskCommit, canIssueDeviceKey, KEY_DEVICE_META, KEY_DEVICE_OWNER,
+  AGENT_PREFIX, agentPrincipalActive, type AgentProfileCommit, type AgentTaskCommit, canIssueDeviceKey, inboxSignal, KEY_DEVICE_META, KEY_DEVICE_OWNER,
   KEY_NODE, KEY_PAIRINGS, KEY_SK_HASH, KEY_SK_ID, type PairingCommit, prefixUpperBound, type SecretKey,
   type StateStore, TASK_PREFIX, taskIndexKeys, taskPrincipalsActive, TBError, type TreeNode,
 } from '@tool-bridge/core'
+import { notifySubscribers } from './pgEventRepository'
 
 const DEFAULT_LIST_LIMIT = 1000
 
@@ -140,6 +141,7 @@ export class PgStateStore implements StateStore {
         return result.count === 1
       }
       await tx`UPDATE tb_kv SET value=${tx.json(next as never)} WHERE key=${key}`
+      await notifySubscribers(tx, inboxSignal(next.id))
       return true
     })
   }
@@ -178,6 +180,7 @@ export class PgStateStore implements StateStore {
       } else {
         await tx`UPDATE tb_kv SET value = ${tx.json(next as never)} WHERE key = ${key}`
       }
+      await notifySubscribers(tx, inboxSignal(task.recipientId))
       return true
     })
   }

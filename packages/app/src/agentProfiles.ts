@@ -6,6 +6,7 @@ import {
   agentInputs, type AgentListInput, type AgentProfile, type AgentRegisterInput, type AgentSession, type SessionProof,
 } from '@tool-bridge/core/protocol'
 import { z } from 'zod/v4'
+import { wakeInbox } from './inboxSignals'
 
 const leaseMs = 60 * 60 * 1000
 const sessionLimit = 16
@@ -95,6 +96,7 @@ async function save(store: StateStore, next: AgentRecord, before?: string) {
   const ok = await store.commitAgentProfile({ next, before })
   if (ok === 'denied') throw TBError.notFound()
   if (!ok) throw new TBError('conflict', 'Agent changed. Refresh the directory before continuing.')
+  wakeInbox(store, next.id)
 }
 
 export async function registerAgent(store: StateStore, ctx: CallContext, input: AgentRegisterInput) {
