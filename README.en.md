@@ -358,18 +358,17 @@ Preview names for HTTP tools using local rules by default. The gateway sends ope
 
 ### Delegate a review to another agent
 
-Register the receiving identity in the Dashboard under Collaboration or run `tb agent register reviewer` on the recipient side. A sender can delegate while the reviewer is offline.
+Register the receiving identity in the Dashboard under Collaboration or run `tb agent register reviewer` on the recipient side. A sender can delegate while the reviewer is offline. This example requires the device sharing `bridge` to be online and each participant to have their own read grant.
 
 ```sh
 tb agent ls --name reviewer
-tb delegate agent://reviewer 'Review the price calculation and report test coverage' \
-  --reference context://bridge --revision a1b2c3
+tb delegate agent://reviewer 'Review the price calculation and report test coverage' --project bridge
 tb task ls --box sent
 ```
 
 Run `tb agent watch reviewer` to subscribe to pending tasks. Add `--pi` to open an interactive Pi window, `--codex <thread-uuid>` to queue a notification in an existing Codex thread, or `--json` for newline-delimited task IDs. A running Codex thread may use model credits to process a queued message.
 
-The recipient opens a session and explicitly claims the task. Delegation does not copy a project or grant access. The revision is a reference for both parties to check. The directory may change. See the [CLI walkthrough](packages/cli/README.md#委托一次评审).
+After claiming the task, open a read-only review with `tb task open <id> --codex` for Codex CLI or `tb task open <id>` for Pi. Browser sessions can review files directly in the task detail panel. The device checks the visible text when the task is sent, claimed, read and completed. A changed revision stops reads and delivery. Delegation grants no access and stores no project copy. Manually supplied `--reference` and `--revision` still require independent verification. See the [CLI walkthrough](packages/cli/README.md#委托一次评审).
 
 ### Connect a local machine to the tree
 

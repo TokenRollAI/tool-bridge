@@ -367,18 +367,17 @@ tb assistant name list_calendars get_free_busy
 
 ### 把评审交给另一个 Agent
 
-在 Dashboard「协作」登记接收方，或在接收方终端运行 `tb agent register reviewer`。发起人可以先发送委托，等评审者上线。
+在 Dashboard「协作」登记接收方，或在接收方终端运行 `tb agent register reviewer`。发起人可以先发送委托，等评审者上线。以下示例假设共享项目 `bridge` 的设备在线，发起人和评审者已分别获得目录读取权限。
 
 ```sh
 tb agent ls --name reviewer
-tb delegate agent://reviewer '请核对价格计算改动并说明测试覆盖' \
-  --reference context://bridge --revision a1b2c3
+tb delegate agent://reviewer '请核对价格计算改动并说明测试覆盖' --project bridge
 tb task ls --box sent
 ```
 
 接收方用 `tb agent watch reviewer` 订阅收件箱。加 `--pi` 在 Pi 新窗口接收提醒，或加 `--codex <线程 UUID>` 向指定 Codex 线程排入提醒。运行中的 Codex 可能因此消耗模型额度。其他程序可用 `--json` 逐行读取待办 ID。
 
-接收方打开会话后主动领取。委托不会复制项目或扩大权限。提交的版本供双方核对，目录仍可变化。详见[两端使用步骤](packages/cli/README.md#委托一次评审)、[Codex 和 Pi 提醒](packages/cli/README.md#让-codex-和-pi-收到待办提醒)和[当前支持范围](docs/agent-collaboration/tasks.md#当前可用的协作流程)。
+接收方打开会话后主动领取。用 `tb task open <任务 ID> --codex` 进入 Codex 只读评审，省去 `--codex` 则打开 Pi。也可在浏览器领取后点「查看项目文件」。设备在发出、领取、读取和提交时核验可见文本。版本变化会阻止读取或提交。委托不会复制项目或扩大权限。手填的 `--reference` 和 `--revision` 仍由双方自行核对。详见[两端使用步骤](packages/cli/README.md#委托一次评审)、[Codex 和 Pi 提醒](packages/cli/README.md#让-codex-和-pi-收到待办提醒)和[当前支持范围](docs/agent-collaboration/tasks.md#当前可用的协作流程)。
 
 ### 把本地机器接入树
 
