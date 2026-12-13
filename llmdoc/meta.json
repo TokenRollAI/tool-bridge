@@ -16,19 +16,19 @@
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
     },
     "cli/agent-skill-integration.mdx": {
-      "validatedRevision": "b1f40fa45f798036044ed81c3aa1b78c46a47584",
-      "verifiedAt": "2026-12-13T12:44:30.529Z"
+      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
+      "verifiedAt": "2026-12-13T17:55:21.070Z"
     },
     "cli/argument-contract.mdx": {
-      "validatedRevision": "b1f40fa45f798036044ed81c3aa1b78c46a47584",
-      "verifiedAt": "2026-12-13T12:44:30.529Z"
+      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
+      "verifiedAt": "2026-12-13T17:55:21.070Z"
     },
     "dashboard/canvas-architecture.mdx": {
       "validatedRevision": "46a88758b6db10e680ed96e483d55325c744eaa6"
     },
     "device/device-daemon.mdx": {
-      "validatedRevision": "d16b308bfe23442c0704de98b2bc3598e02b2240",
-      "verifiedAt": "2026-12-13T11:38:41.514Z"
+      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
+      "verifiedAt": "2026-12-13T17:55:21.070Z"
     },
     "device/websocket-sessions.mdx": {
       "validatedRevision": "75af1ec2263f821153ceb644d0b022fcba8a5af6",
@@ -38,7 +38,8 @@
       "validatedRevision": "bacdae22d619b6ccfe89d2f2d3d86a746e0eb3b6"
     },
     "hosts-deploy/state-store-decision.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
+      "verifiedAt": "2026-12-13T17:55:21.070Z"
     },
     "plugins/designing-and-migrating-plugins.mdx": {
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
@@ -47,7 +48,8 @@
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
     },
     "protocol/htbp-contract.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
+      "verifiedAt": "2026-12-13T17:55:21.070Z"
     },
     "protocol/security-boundaries.mdx": {
       "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
@@ -84,20 +86,20 @@
       "verifiedAt": "2026-12-13T08:01:58.341Z"
     },
     "protocol/resource-discovery.mdx": {
-      "validatedRevision": "b1f40fa45f798036044ed81c3aa1b78c46a47584",
-      "verifiedAt": "2026-12-13T12:44:30.529Z"
+      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
+      "verifiedAt": "2026-12-13T17:55:21.070Z"
     },
     "app-runtime/name-suggestion.mdx": {
       "validatedRevision": "75af1ec2263f821153ceb644d0b022fcba8a5af6",
       "verifiedAt": "2026-12-13T08:44:54.698Z"
     },
     "protocol/agent-collaboration.mdx": {
-      "validatedRevision": "d16b308bfe23442c0704de98b2bc3598e02b2240",
-      "verifiedAt": "2026-12-13T11:38:41.514Z"
+      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
+      "verifiedAt": "2026-12-13T17:55:21.070Z"
     },
     "cli/workspace.mdx": {
-      "validatedRevision": "dc5287e2c7be4b987e091998ee67b7a685d4b8e4",
-      "verifiedAt": "2026-12-13T12:45:05.291Z"
+      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
+      "verifiedAt": "2026-12-13T17:55:21.070Z"
     }
   },
   "convergence": {
