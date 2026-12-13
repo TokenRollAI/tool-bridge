@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { type ManageLink, RESOURCE_LINKS, SETTINGS_LINKS, WORKSPACE_LINKS } from '@/components/layout/navigation'
+import { useAgentWindow } from '@/components/collaboration/agent-window-context'
+import { AgentWindowProvider } from '@/components/collaboration/AgentWindow'
 import { AddToolWizard } from '@/components/add-tool/AddToolWizard'
 import { CommandPalette } from '@/components/CommandPalette'
 import { useSession } from '@/lib/session-context'
@@ -24,6 +26,7 @@ function isLinkActive(pathname: string, to: string): boolean {
 
 function ConnectionMenu() {
   const { active, profiles, switchTo, logout } = useSession()
+  const { beforeChangingIdentity } = useAgentWindow()
   const navigate = useNavigate()
   const health = useHealthz()
   const status = health.isError ? '网关不可达' : health.data?.healthy ? '网关运行正常' : '正在检查网关'
@@ -73,17 +76,17 @@ function ConnectionMenu() {
         {profiles.map(profile => (
           <DropdownMenuItem
             key={profile.id}
-            onClick={() => {
+            onClick={() => beforeChangingIdentity(() => {
               switchTo(profile.name)
               navigate('/')
-            }}
+            })}
           >
             <span className="truncate font-mono text-xs">{profile.name}</span>
             {profile.id === active?.id && <span className="ml-auto rounded-full bg-signal-soft px-2 py-0.5 text-[10px] font-medium text-signal">当前</span>}
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={logout} variant="destructive">退出登录</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => beforeChangingIdentity(logout)} variant="destructive">退出登录</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -161,7 +164,7 @@ function ShellSidebarContent() {
   )
 }
 
-export function WorkspaceShell() {
+function WorkspaceContent() {
   const paletteTrigger = useRef<HTMLButtonElement>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -264,4 +267,8 @@ export function WorkspaceShell() {
       />
     </AppShell.Root>
   )
+}
+
+export function WorkspaceShell() {
+  return <AgentWindowProvider><WorkspaceContent /></AgentWindowProvider>
 }
