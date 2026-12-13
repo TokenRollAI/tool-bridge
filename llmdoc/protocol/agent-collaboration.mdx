@@ -58,6 +58,7 @@ code:
     - packages/dashboard/src/components/collaboration/DelegateForm.tsx
     - packages/dashboard/src/components/collaboration/ProjectPicker.tsx
     - packages/dashboard/src/components/collaboration/ReviewFiles.tsx
+    - packages/dashboard/src/components/collaboration/ReviewText.tsx
     - packages/dashboard/src/components/collaboration/Tasks.tsx
     - packages/dashboard/src/components/collaboration/shared.ts
     - packages/dashboard/src/pages/CollaborationPage.tsx
@@ -137,12 +138,12 @@ SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 H
 
 ## 核验项目评审
 
-1. 创建时 `project` 只接受精确的 `device://<id>/projects/<name>`。Dashboard 须明确选择设备路径，不能按同名候选自动绑定。
-   网关以发起方身份取[设备可见文本版本](../device/device-daemon.mdx#设备端项目授权)。任务公开 URI、摘要、文件数和字节数，内部记住设备注册密钥 ID，不保存文件副本。
-2. 领取时用接收方自己的项目 `read,call` 和目录授权核验同一摘要，单独保存接收方 binding。不得借用发起方权限。
-   创建、领取、完成还须在提交时复核对应调用者的项目权限。领取失败保留待领取状态，交付冲突保留原领取状态。
+1. 创建时明确选择 `device://<id>/projects/<name>`，禁用同名自动绑定。以发起方身份取[设备可见文本版本](../device/device-daemon.mdx#设备端项目授权)。任务公开 URI、摘要、文件数和字节数，内部记住设备注册密钥 ID，不保存文件副本。
+2. 领取时只用接收方自己的项目 `read,call` 和目录授权核验摘要，保存接收方 binding。创建、领取、完成均在提交时复核对应项目权限。领取失败保留待领取状态，交付冲突保留原领取状态。
 3. 仅原领取窗口凭有效证明调用 `POST /~tasks/review`（SDK `tasks.review`），限 `check/list/read/grep`。目标、binding 和版本取自任务，不能由读者指定。
    RPC 前后核查注册身份、挂载和最近声明的路径。只实时调用已声明的只读操作，不走插件或 Mailbox，不下发会话证明、任务正文或上传能力。
    返回数据前重新认证并复核任务版本、领取状态、会话和权限。撤下项目、更换注册者、权限失效或版本不符时丢弃结果。
-4. Dashboard 仅在领取任务的浏览器会话中按需列目录、读文本和搜索关键词。结果须匹配任务版本，搜索词、正文及会话证明不进入查询缓存。
-5. 提交报告再核对原设备、接收方绑定和项目摘要。若资料已变，可由原窗口说明原因并拒绝，或核实后另发委托。拒绝和取消不依赖设备在线。
+4. `list/grep` 显式传 `offset: 0` 启用分页。只用 `nextOffset` 续取，`grep` 的 `truncated` 也可能表示行摘要。网关和 SDK 核对操作、条数和偏移量，下一页必须紧接实际返回的非空页。
+   网关在派发前后核对分页能力。带 offset 或给 list 指定 limit 时，命令须声明整数 offset 和 limit。旧版 grep 单用 limit 仍可用。无分页能力不得静默重读首页。
+5. Dashboard 只在原领取窗口按需读文件。可从项目根按相对路径跳转到目录或文件行。目录与搜索翻页或返回时按已记录的位置重新核验，当前文件在浏览器分段渲染。搜索词、正文及会话证明不进查询缓存。
+6. 提交报告再核对原设备、接收方绑定和项目摘要。若资料已变，可由原窗口说明原因并拒绝，或核实后另发委托。拒绝和取消不依赖设备在线。

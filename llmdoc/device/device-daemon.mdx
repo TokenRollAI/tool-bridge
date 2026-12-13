@@ -1,5 +1,5 @@
 ---
-description: 设备端项目授权 tb share、--projects 的目录绑定与撤销、评审文本摘要 tb-project-v1，以及 Linux tb daemon 的 systemd 用户服务、Mailbox drain、journal 和失败回滚。
+description: 设备端项目授权 tb share、--projects 的目录绑定与撤销、大项目增量核验与评审文本摘要 tb-project-v1，以及 Linux tb daemon 的 systemd 用户服务、Mailbox drain、journal 和失败回滚。
 kind: guide
 relations:
   related:
@@ -20,6 +20,7 @@ code:
     - packages/cli/src/project/runtime.ts
     - packages/cli/src/project/files.ts
     - packages/cli/src/project/fileSearch.ts
+    - packages/cli/scripts/bench-review.ts
     - packages/cli/test/projectGrants.test.ts
     - packages/cli/test/projectFiles.test.ts
     - packages/cli/test/projectRuntime.test.ts
@@ -32,21 +33,19 @@ code:
 
 ## 设备端项目授权
 
-- `tb share` 在本机按网关 origin、设备 ID、项目名和接收方 SK ID 隔离授权。别名只在授权时解析，同一 owner 的其他密钥不能接管。默认长期只读，`--ttl` 与[设备配对](pairing.mdx)的期限独立。
-- 已配对时另绑定当前配对 keyId，过期或换发即阻断旧授权。首次、变更配对身份或扩大权限时确认，范围不变复用绑定，授权改变使旧 binding 失效。
+- `tb share` 按网关、设备、项目和接收方 SK ID 隔离本机授权。别名只在授权时解析，同一 owner 的其他密钥不能接管。默认长期只读，`--ttl` 独立于[设备配对](pairing.mdx)。首次、变更配对身份或扩大权限时确认，范围不变复用绑定。授权变化或配对 keyId 过期、换发时旧绑定失效。
 - 前台 `tb connect --projects` 与 Linux 常驻 `tb daemon install --projects` 只服务已授权项目，不能与普通 FS、Shell、自定义挂载路径或命令 profile 混用。每次握手重读授权，在 `device/<device-id>/projects/<name>` 下注册实时工具。调用侧见 [Pi 项目会话](../cli/argument-contract.mdx#远程项目与-pi)。
-- 网关检查节点权限，设备从可信调用 context 取 keyId，逐次复核授权、有效期和实际根目录身份。除 `info` 外须携带当前 binding。撤销无需断线即可阻止后续调用，同名重建不能让旧会话改投。
-- 列目录、读取、搜索与编辑共用排除规则，识别到的会话证明文件不提供正文。ripgrep 只接收筛选后的文本。编辑须精确匹配已有文件的唯一片段，同一进程内串行核对内容版本并写入。冲突时重读，超时后核对实际内容。
+- 网关检查节点权限，设备从可信 context 取 keyId，逐次复核授权、期限和实际根目录身份。除 `info` 外须携带当前 binding，防止撤销或同名重建后旧会话改投。列目录、读取、搜索与编辑共用排除规则，识别到的会话证明文件不提供正文。ripgrep 只接收筛选后的文本。
+- 编辑须精确匹配已有文件的唯一片段，同进程内串行核对内容版本并写入。冲突时重读，超时后核对实际内容。普通命令只接受另行批准的固定程序和参数，工作目录由设备指定。
 - [核验项目评审](../protocol/agent-collaboration.mdx#核验项目评审)的 `revision` 使用 SHA-256，输入包括网关、设备与配对身份、项目名、实际根路径和文件系统身份，以及排序后的可见目录、文件路径与 UTF-8 正文摘要。排除接收方 binding，同一项目可跨授权比较。摘要不代表 Git 提交或完整磁盘快照。
-- 评审每次在设备上重建有界视图。扫描超出深度、条目或字节预算时拒绝生成部分摘要。带版本的 `list/read/grep` 使用参与核验的同一份内存内容，不能校验后重新打开文件。扫描中和返回前复核授权，版本冲突时不交付内容。列表与搜索结果仍可能截断。
-- 普通项目命令只接受另行批准的固定程序和参数，工作目录由设备指定。文件过滤不隔离进程，Git 输出可能含其他路径，测试能以设备用户身份执行项目代码。
-- 用 Bun 独立二进制提供 `node --test` 时，设备的 PATH 必须包含 Node。此时 `process.execPath` 指向 CLI 自身，不能用于启动测试。
+- 创建、领取、显式检查和交付都从磁盘全量计算摘要。带版本的 `list/read/grep` 仅在 binding 与 revision 同时匹配时复用进程内文件元数据及摘要，不缓存正文或授权。需要返回或搜索的正文当次重读，核验和输出使用相同字节。
+- 增量核验仍遍历当前目录。时间戳精度不足、文件刚变更、Windows 或身份与元数据不符时重新计算文件摘要。每次重读各层忽略规则，扫描后由深到浅复查目录身份和规则，扫描中及返回前复核授权。发现冲突不返回内容。
+- 评审算入全部扫描预算，不能靠分页放宽深度、条目或字节上限。版本化搜索使用评审范围，不因普通搜索的读取上限提前结束。超预算时缩小共享目录。用 `bench-review.ts` 对比初次核验与连续读取，并验证其他文件等长改写仍会冲突。
+- 文件过滤不隔离进程，Git 输出可能含其他路径，测试能以设备用户身份执行项目代码。Bun 独立版的 `process.execPath` 指向 CLI 自身，运行 `node --test` 需在设备 PATH 中提供 Node。
 
 ## Linux 常驻服务
 
-`tb daemon` 是 Linux 本机设备连接的生命周期入口,适用于需要在 SSH 退出、网络闪断或机器重启后继续在线的设备。当前只支持 systemd user service。会话与在线状态的服务端语义见 [websocket-sessions](websocket-sessions.mdx)。
-
-- 以实际运行设备连接的普通 Linux 用户执行;禁止 `sudo tb daemon ...` 或 root 用户。
+- `tb daemon` 用 systemd 用户服务在 SSH 退出、网络闪断或机器重启后保持设备可用。以实际运行连接的普通 Linux 用户执行，禁止 sudo 或 root。会话与在线状态见 [websocket-sessions](websocket-sessions.mdx)。
 - `install` 与前台 `tb connect` 共用 `commands/connect.ts` 解析。先在前台长期配对，再安装空连接或加 `--projects`。daemon 不发起审批，也不接受临时配对。
 - Shell、FS、命令 profile 和进程会话须另备只允许目标路径 `register` 的专用 Device SK，避免复用 Admin SK。Shell 默认仅执行显式 `--allow` 的命令。
 - **升级行为变化**：受限 `--allow` 现在拒绝任何含 LF/CR 的命令，包括引号内换行；同步 shell 和显式 shell session 均在 spawn 前检查。此前可通过换行追加第二条命令的输入不再被接受。

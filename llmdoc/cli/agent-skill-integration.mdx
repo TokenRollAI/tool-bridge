@@ -1,15 +1,28 @@
 ---
-description: 公开 Agent Skill(tool-bridge-skill 仓库)的 ownership 边界、Agent realtime/Mailbox 流程、feedback 使用纪律、变更联动与验收方法。
+description: 公开 Agent Skill 与 UI 入口（tool-bridge-skill 仓库）。按需加载资源发现、设备配对、项目授权、任务评审与分页指引，核对 realtime/Mailbox、反馈与跨仓验收。
 kind: guide
 relations:
   requires:
     - cli/argument-contract.mdx
   related:
+    - protocol/resource-discovery.mdx
+    - protocol/agent-collaboration.mdx
+    - device/pairing.mdx
+    - device/device-daemon.mdx
     - device/durable-mailbox.mdx
 code:
   paths:
     - packages/cli/src/commands/call.ts
     - packages/cli/src/commands/help.ts
+    - packages/cli/src/commands/discover.ts
+    - packages/cli/src/commands/devicePair.ts
+    - packages/cli/src/commands/share.ts
+    - packages/cli/src/commands/project.ts
+    - packages/cli/src/commands/collaboration.ts
+    - packages/cli/src/commands/watch.ts
+    - packages/cli/src/project/pi.ts
+    - packages/cli/src/project/reviewMcp.ts
+    - packages/cli/src/project/reviewOutput.ts
     - packages/cli/src/commands/search.ts
     - packages/cli/src/commands/tree.ts
     - packages/cli/src/commands/ls.ts
@@ -32,15 +45,22 @@ code:
 
 # Agent Skill 接入与验收
 
-## Ownership 与边界
+## 独立仓库与入口
 
-公开 Agent Skill 由独立仓库 [`TokenRollAI/tool-bridge-skill`](https://github.com/TokenRollAI/tool-bridge-skill) 维护,安装入口是 `npx skills add TokenRollAI/tool-bridge-skill`,skill id 为 `tool-bridge`。Skill 负责教 Agent 经 `tb` 使用网关,不拥有 HTBP 契约、CLI 实现或某个实例的工具目录;这些事实分别以目标实例运行时描述和 tool-bridge 代码为准。
+公开 Agent Skill 由独立仓库 [`TokenRollAI/tool-bridge-skill`](https://github.com/TokenRollAI/tool-bridge-skill) 维护。安装入口为 `npx skills add TokenRollAI/tool-bridge-skill`，Skill ID 为 `tool-bridge`。在独立仓库同步 `skills/tool-bridge/SKILL.md` 的任务入口、`agents/openai.yaml` 的界面说明和 `references/` 下的专题指引。本仓库的 `code.paths` 只标记触发联动的本地实现，不能证明外部已发布或用户已安装。
 
-不要把实例 URL、SK、动态工具清单或某次搜索结果固化进 Skill。Agent 只依赖已配置的 `TB_BASE_URL` + 最小权限 `TB_SK` 或本机 `tb login` profile;运行时发现优先于任何固化目录。
+不要把实例 URL、SK、动态工具清单或某次搜索结果固化进 Skill。认证操作用受保护的 `TB_BASE_URL` 与最小权限 `TB_SK` 或本机 `tb login` 档案。交互登录在可信终端输入密钥。首次设备配对可在未登录的设备发起，审批方另用有权身份。
+
+## 项目与协作指引
+
+- `cli-reference.md` 说明用 `tb discover` 解析[资源名称和 URI](../protocol/resource-discovery.mdx)。同名、截断或权限不足时不得猜测目标。查询可调用命令仍用 `tb search` 与 `tb help`。
+- `projects.md` 说明[设备配对](../device/pairing.mdx)、按接收方密钥 ID 授权和打开实时项目。联网、共享目录、批准编辑或执行是不同决定。已有绑定窗口直接用相对路径，不在错误后切回本地文件。
+- `collaboration.md` 说明[委托](../protocol/agent-collaboration.mdx)、提醒与只读评审。先选领取窗口，证明不离开宿主。查看提醒不授权接单、模型调用或对外提交。浏览器领取后留在原窗口，使用 Codex 或 Pi 时先在终端领取。
+- [评审分页](argument-contract.mdx#只读评审)按客户端区分 JSON 的 `nextOffset` 与宿主显示的续读提示。无法分页时缩小范围或披露覆盖缺口。版本或授权冲突时停止并保留草稿，不能改读实时目录或改用手填版本。
 
 ## Agent 运行时流程
 
-先按 `target + profile + identity` 确定本次任务的认证上下文。每个不变的上下文在同一 task/session 内只用 `tb whoami --json` 验证一次;切换 target、profile 或 identity 后才重新验证,输出中只能出现打码 SK。必须检查其 `authenticated` 与 `status`：命令可正常退出但返回 `authenticated:false`，不能据退出码认定认证成功。CLI reference 与专题说明按需渐进加载,不作为首次调用的固定前置步骤。主 Skill 保留目标选择、最短调用流程与授权边界;发现、设备、数据、管理与恢复细节由任务信号触发加载。
+在同一次任务中，目标、登录档案和身份均不变时，认证调用只用 `tb whoami --json` 验证一次。任一项变化后重新核对 `authenticated` 与 `status`。即使退出成功，若 `authenticated:false` 也要停止业务调用。按需加载专题说明，避免为已知的只读调用预读无关资料。
 
 区分两种帮助:本机 CLI 参数不确定时用 `tb <command> --help`;目标实例的节点/工具契约不确定时用
 `tb help <path> --json` 获取 `~help`。不能把 `tb help store` 当成本机 Store 子命令手册,也不能用本机
@@ -136,7 +156,7 @@ desired revision，`apply` 后还须核对 appliedRevision/effective/state；部
 
 ## 验收
 
-在 Skill 仓库至少验证 `npx --yes skills add . --list`,输出必须只发现预期的 `tool-bridge` skill。再做隔离前向测试，至少覆盖:
+在 Skill 仓库验证 `npx --yes skills add . --list` 只发现 `tool-bridge`。使用本次检出的 Skill 与隔离凭据，按 `tests/skill-scenarios.md` 记录实际调用和回答。重点覆盖同名或不完整结果、丢失回执、跨页版本变化、旧设备不支持分页和 Codex 仅检查配置等分支。场景说明本身不能代替执行记录。常规调用还需核对以下行为。
 
 1. 已知只读路径在 target 已验证后直接 `call`,并断言没有冗余 discovery、help 或 feedback 命令。
 2. 未知只读能力覆盖 `search <query> --schemas --json → call`;首次 target 可在前面出现且只出现一次 `whoami`。
