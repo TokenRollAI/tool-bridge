@@ -11,15 +11,18 @@ const revision = projectRevisionSchema.optional().describe('Require the exact vi
 const view = bound.extend({ revision })
 const version = z.string().min(1).max(128)
 const directory = path.optional().default('.')
+const offset = z.int().nonnegative().optional().describe('Zero-based offset in this verified revision. Start at 0, then use nextOffset.')
+const nextOffset = z.int().positive().optional()
 const edit = z.strictObject({ oldText: z.string().min(1), newText: z.string() })
 
 export const projectInputs = {
   info: z.strictObject({}),
   revision: bound,
-  list: view.extend({ path: directory }),
+  list: view.extend({ path: directory, offset, limit: z.int().min(1).max(500).optional() }),
   read: view.extend({ path }),
   edit: bound.extend({ path, version, edits: z.array(edit).min(1).max(128) }),
   grep: view.extend({
+    offset,
     path: directory,
     pattern: z.string().min(1).max(2048),
     literal: z.boolean().optional(),
@@ -41,14 +44,14 @@ export const projectResults = {
   list: z.strictObject({
     revision,
     entries: z.array(z.strictObject({ name: display, kind: z.enum(['directory', 'file']) })),
-    truncated: z.boolean(),
+    truncated: z.boolean(), nextOffset,
   }),
   read: z.strictObject({ content: z.string(), version, revision }),
   edit: z.strictObject({ version }),
   grep: z.strictObject({
     revision,
     matches: z.array(z.strictObject({ path: display, text: z.string(), line: z.int().positive() })),
-    truncated: z.boolean(),
+    truncated: z.boolean(), nextOffset,
   }),
   run: z.object({
     stdout: z.string(), stderr: z.string(), exitCode: z.int(), stdoutTruncated: z.boolean(),
@@ -60,4 +63,5 @@ export const projectResults = {
 export type ProjectCommand = typeof projectCommands[number]
 export type ProjectInfo = z.infer<typeof projectResults.info>
 export type ProjectEdit = z.infer<typeof edit>
-export type GrepOptions = Pick<z.infer<typeof projectInputs.grep>, 'ignoreCase' | 'literal' | 'glob' | 'limit'>
+export type GrepOptions = Pick<z.infer<typeof projectInputs.grep>, 'ignoreCase' | 'literal' | 'glob' | 'limit' | 'offset'>
+export type ListOptions = Pick<z.infer<typeof projectInputs.list>, 'limit' | 'offset'>

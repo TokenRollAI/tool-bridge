@@ -18,9 +18,9 @@ const MAX_OUTPUT_BYTES = 128 * 1024
 
 // Only send checked UTF-8 snapshots to rg. It never gets a directory, filename,
 // user-supplied flags or ripgreprc. A later symlink swap cannot change its input.
-async function run(input: string, args: string[], timeout: number): Promise<string> {
+async function run(input: string, args: string[], timeout: number, maxRows: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile('rg', args, { timeout, maxBuffer: BATCH_BYTES + 32 * 1024 }, (error, stdout) => {
+    const child = execFile('rg', args, { timeout, maxBuffer: BATCH_BYTES + 16 * maxRows }, (error, stdout) => {
       if (!error) resolve(stdout)
       else if (error.code === 1) resolve('')
       else if (error.code === 2) reject(new TBError('invalid_argument', 'Invalid search pattern'))
@@ -49,10 +49,17 @@ export async function searchText(sources: AsyncIterable<Source>, pattern: string
 
   const deadline = Date.now() + 10_000
   const matches: Match[] = []
+  let truncated = false
+  let skip = opts.offset ?? 0
+  function page(more: boolean) {
+    return {
+      matches, truncated: more || truncated,
+      ...(more && opts.offset !== undefined && { nextOffset: opts.offset + matches.length }),
+    }
+  }
   let output = 0
   let batchBytes = 0
   let batch: Source[] = []
-  let truncated = false
 
   // rg is line-oriented. Keep only one bounded batch and map its line numbers
   // back to project-relative paths, even when a file lacks a trailing newline.
@@ -62,16 +69,22 @@ export async function searchText(sources: AsyncIterable<Source>, pattern: string
     let lines = 0
     const starts = batch.map((source) => {
       const start = { path: source.path, offset: lines }
-      for (const char of source.text) if (char === '\n') lines++
+      for (let i = source.text.indexOf('\n'); i >= 0; i = source.text.indexOf('\n', i + 1)) lines++
       return start
     })
     const text = batch.map(source => source.text).join('')
+    // A batch contains at most one result per line, even at a huge user offset.
+    const maxRows = Math.max(1, Math.min(lines, skip + limit - matches.length + 1))
     const result = await run(text, [
-      ...args, '--max-count', String(limit - matches.length + 1), '--regexp=' + pattern, '-',
-    ], timeout)
+      ...args, '--max-count', String(maxRows), '--regexp=' + pattern, '-',
+    ], timeout, maxRows)
     let index = 0
     for (const row of result.split('\n')) {
       if (!row) continue
+      if (skip > 0) {
+        skip--
+        continue
+      }
       if (matches.length >= limit) return false
       const first = row.indexOf(':')
       const second = row.indexOf(':', first + 1)
@@ -103,10 +116,10 @@ export async function searchText(sources: AsyncIterable<Source>, pattern: string
     if (!source.text) continue
     const text = source.text.endsWith('\n') ? source.text : source.text + '\n'
     const size = Buffer.byteLength(text)
-    if (batchBytes + size > BATCH_BYTES && !await flush()) return { matches, truncated: true }
+    if (batchBytes + size > BATCH_BYTES && !await flush()) return page(true)
     batch.push({ path: source.path, text })
     batchBytes += size
   }
   const complete = await flush()
-  return { matches, truncated: truncated || !complete }
+  return page(!complete)
 }
