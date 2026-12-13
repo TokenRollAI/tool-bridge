@@ -36,6 +36,7 @@ import {
 } from './wire'
 import { agentInputs, agentResults, projectReviewSchema, taskInputs, taskResults } from './collaborationWire'
 import { nameSuggestionInputSchema, nameSuggestionSchema } from './nameSuggestionWire'
+import { workspaceInputs, workspaceResults, workspaceTarget } from './workspace'
 import { discoverInputSchema, discoverResultSchema } from './discoverWire'
 import { pairingInputs, pairingResults } from './pairingWire'
 
@@ -106,6 +107,14 @@ const schemas = {
   TaskWatchInput: taskInputs.watch,
   TaskWatchResult: taskResults.watch,
   Tree: treeJsonSchema,
+  WorkspaceGrepInput: workspaceInputs.grep,
+  WorkspaceGrepResult: workspaceResults.grep,
+  WorkspaceInfoInput: workspaceInputs.info,
+  WorkspaceInfoResult: workspaceResults.info,
+  WorkspaceListInput: workspaceInputs.list,
+  WorkspaceListResult: workspaceResults.list,
+  WorkspaceReadInput: workspaceInputs.read,
+  WorkspaceReadResult: workspaceResults.read,
 } as const
 
 for (const [id, schema] of Object.entries(schemas)) schemaRegistry.add(schema, { id })
@@ -167,6 +176,17 @@ const pathParameter = {
   description: 'Slash-delimited Tool Bridge tree path; each segment is URL encoded.',
   schema: { type: 'string' },
 }
+const workspacePost = (action: 'Info' | 'Read' | 'List' | 'Grep', description: string) => ({
+  post: {
+    operationId: 'workspace' + action,
+    security: bearerSecurity,
+    parameters: Object.entries(workspaceTarget.shape).map(([name, field]) => ({
+      in: 'path', name, required: true, schema: asOpenApiSchema(z.toJSONSchema(field)),
+    })),
+    requestBody: { required: true, content: jsonContent(`Workspace${action}Input`) },
+    responses: { 200: jsonResponse(description, `Workspace${action}Result`), ...errorResponses },
+  },
+})
 
 /**
  * 固定控制面的可发布 OpenAPI 3.1 artifact。动态 HTBP invoke 只记录 transport 形态：
@@ -268,6 +288,10 @@ export const fixedControlPlaneOpenApi = {
     '/~tasks/cancel': collaborationPost('cancelTask', 'TaskIdentity', 'AgentTask', 'Cancelled pending task'),
     '/~tasks/claim': collaborationPost('claimTask', 'TaskClaimInput', 'AgentTask', 'Task claimed by this session'),
     '/~tasks/review': collaborationPost('reviewTask', 'TaskReviewInput', 'TaskReviewResult', 'Check or read the claimed task’s project at its verified revision'),
+    '/~workspace/device/{deviceId}/projects/{name}/info': workspacePost('Info', 'Inspect the approved project binding for this recipient'),
+    '/~workspace/device/{deviceId}/projects/{name}/list': workspacePost('List', 'List a live directory. Continue with its listingVersion and nextOffset.'),
+    '/~workspace/device/{deviceId}/projects/{name}/read': workspacePost('Read', 'Read a file or one-based line range. An absent offset indicates the whole file.'),
+    '/~workspace/device/{deviceId}/projects/{name}/grep': workspacePost('Grep', 'Search the live project. Continue using nextOffset with the same query.'),
     '/~tasks/complete': collaborationPost('completeTask', 'TaskFinishInput', 'AgentTask', 'Completed task with report'),
     '/~tasks/decline': collaborationPost('declineTask', 'TaskFinishInput', 'AgentTask', 'Declined task with reason'),
     '/~assistant/name': {

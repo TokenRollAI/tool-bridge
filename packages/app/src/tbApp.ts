@@ -27,6 +27,7 @@ import { registerStoreCapabilityRoutes } from './routes/store'
 import { registerCollaboration } from './routes/collaboration'
 import { registerEventWebhooks } from './routes/eventWebhook'
 import { registerPublicRoutes } from './routes/publicRoutes'
+import { registerWorkspace } from './routes/workspace'
 import { registerDiscovery } from './routes/discover'
 import { registerSearchRoute } from './routes/search'
 import { type TbAppDeps, type Vars } from './deps'
@@ -110,6 +111,7 @@ export function createTbApp(deps: TbAppDeps): Hono<{ Variables: Vars }> {
   registerMcpRoute(app, env)
   registerNameSuggestion(app, deps)
   registerDiscovery(app)
+  registerWorkspace(app, deps)
   registerCollaboration(app, deps)
   registerSearchRoute(app, env)
   registerDeviceMailboxRoutes(app, env)

@@ -120,6 +120,7 @@ export type {
 } from '@tool-bridge/core/device'
 export { fixedControlPlaneOpenApi, formatResourceUri, parseResourceUri, RESOURCE_KINDS } from '@tool-bridge/core/protocol'
 export type { DiscoverInput, DiscoverResult, ResourceHit, ResourceKind, ResourceUri } from '@tool-bridge/core/protocol'
+export type { WorkspaceCommand, WorkspaceInput, WorkspaceResult, WorkspaceTarget } from '@tool-bridge/core/protocol'
 export { parseAgentTarget } from '@tool-bridge/core/protocol'
 export type {
   AgentListInput, AgentProfile, AgentRegisterInput, AgentSession, AgentTask, ProjectReview, SessionProof, TaskCreateInput, TaskListInput,
