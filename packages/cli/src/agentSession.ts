@@ -108,18 +108,28 @@ export function openSession(target: Account, path: string | undefined, name: str
   })
 }
 
+function readProof(file: string, target: Account) {
+  const stat = existing(file)
+  if (!stat) throw new CliError('Session file missing. Open a session with tb agent open.', 'not_found')
+  const record = savedSession.parse(JSON.parse(readFileSync(file, 'utf8')))
+  const current = scope(target)
+  if (record.origin !== current.origin || record.identity !== current.identity) {
+    throw new CliError('This session belongs to another gateway or login.', 'permission_denied')
+  }
+  const proof = sessionProofOf(parseAgentSession(record.session))
+  return { stat, proof }
+}
+
+// Waiting for a notification must not hold the lock used by claim, heartbeat and close.
+export function watchSession(target: Account, file: string) {
+  return locked(file, false, async path => readProof(path, target).proof)
+}
+
 export function withSession<T>(
   target: Account, path: string | undefined, fn: (session: SessionProof, file: string, stat: Stats) => Promise<T>,
 ) {
   return locked(path, false, async (file) => {
-    const stat = existing(file)
-    if (!stat) throw new CliError('Session file missing. Open a session with tb agent open.', 'not_found')
-    const record = savedSession.parse(JSON.parse(readFileSync(file, 'utf8')))
-    const current = scope(target)
-    if (record.origin !== current.origin || record.identity !== current.identity) {
-      throw new CliError('This session belongs to another gateway or login.', 'permission_denied')
-    }
-    const proof = sessionProofOf(parseAgentSession(record.session))
+    const { stat, proof } = readProof(file, target)
     const result = await fn(proof, file, stat)
     if (JSON.stringify(result).includes(proof.token)) {
       throw new CliError('Refusing to display a response containing a session credential.', 'unavailable')

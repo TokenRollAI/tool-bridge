@@ -200,6 +200,25 @@ tb agent close
 - 待领取任务 24 小时后过期。定向窗口提前关闭时，未领取的任务也会过期。已领取任务超时或窗口失联后可能进入 `needs_review`，应先核实原执行者的结果，系统不会自动转派。
 - 如果发起委托时丢失回执，先用 `tb task ls --box sent --json` 按 `requestId` 核对。需要恢复时，用原登录和相同内容附加 `--request-id <原请求 UUID>`。相同请求返回原任务，内容不同会报冲突。自动化可以先生成并保留该 UUID。任务和报告内容对相关身份可见，请勿包含敏感数据。两个文件参数都支持用 `-` 从标准输入读取。
 
+### 让 Codex 和 Pi 收到待办提醒
+
+用登记 `reviewer` 的身份登录。在接收端选择一条命令即可，无需建主题、安装守护进程或配置模型。发起方照常执行 `tb delegate agent://reviewer '请评审这次变更'`。
+
+| 在哪里接收 | 接收端命令 | 收到新任务时 |
+|---|---|---|
+| 终端 | `tb agent watch reviewer` | 显示可直接复制的 `tb task get <任务 ID>` |
+| 现有 Codex 线程 | `tb agent watch reviewer --codex <线程 UUID>` | 将固定提醒排入指定线程，不主动恢复已停止的会话 |
+| 新开的 Pi 窗口 | `tb agent watch reviewer --pi` | 立即显示提示，并把任务 ID 和核对提示留给下一次主动对话 |
+| 其他本地程序 | `tb agent watch reviewer --json` | 每批一行 JSON，字段为 `type`、`ids`、`more` |
+
+**Codex** 需要支持 [`codex queue`](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-queue) 的本机 CLI。请在单独的终端运行，明确指定目标线程 UUID。运行中的线程可能把排队消息作为用户回合处理并产生费用。想先看有哪些待办，可用 `tb agent watch reviewer --once --json`，不带 `--codex`。
+
+**Pi** 需要 Node 22+ 的 npm 版 `tb`、随包的 `dist/agent-pi.js` 和 PATH 中的 `pi`。提醒使用 [Pi 扩展](https://docs.pi.dev/latest/extensions#pisendmessagemessage-options)，不主动触发模型。该窗口沿用当前工作目录及本机工具。操作远端项目仍要使用下节的 `tb project open`。Pi 与 Codex 不会收到订阅进程的网关密钥，查看任务时请确认宿主使用同一网关和账号。
+
+**订阅范围** 默认只看发给这个 Agent 的待领取任务。指定 `--session-file` 或沿用 `TB_AGENT_SESSION_FILE`，还可以看发给该窗口的任务。订阅不会创建、续期或关闭接单会话，不会替你领取、执行或交付。已领取的任务可以用 `tb task ls` 继续核对。
+
+**重连与批量提醒** 首次连接会列出已有待办，之后只提醒新出现的 ID。每次最多显示最近 100 项，`more=true` 时用 `tb task ls` 翻页。Codex 和 Pi 每批只提示一个 ID，其他任务在同一收件箱。重启订阅可能再次提示未领取任务。临时网络故障只重试读取，投递结果不明时先查看宿主。没有正在运行的订阅时，任务仍保留在网关。按 Ctrl+C 停止终端订阅，或退出 Pi 停止该窗口的订阅。
+
 ## 用 Pi 打开另一台设备上的项目
 
 先完成上面的设备配对。启动 Pi 需要 Node 22+ 的 npm 版 CLI 和同目录的 `dist/project-pi.js`。本轮验证了 Pi 1.5.2。设备端正文搜索需要 `rg`，独立二进制运行 Node 测试还需要 PATH 中的 `node`。

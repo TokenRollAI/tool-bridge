@@ -109,6 +109,10 @@ try {
     assert.equal((await invoke(send, ['delegate', to, '不同的要求', '--request-id', task.requestId])).code, 'conflict')
     assert.deepEqual((await run(receive, 'task', 'ls')).items, [task])
 
+    const watch = ['agent', 'watch', name, '--once']
+    assert.deepEqual(await run(receive, ...watch), { type: 'task.pending', ids: [task.id], more: false })
+    assert.equal((await run(receive, 'task', 'get', task.id)).state, 'pending')
+
     const sessions = []
     for (const window of windows) sessions.push(await run(window, 'agent', 'open', name))
     assert.notEqual(sessions[0].sessionId, sessions[1].sessionId)
@@ -134,6 +138,9 @@ try {
     assert.deepEqual(await run(send, ...replay), done)
 
     const targeted = await run(send, 'delegate', sessions[winner].uri, '只允许原窗口领取')
+    assert.deepEqual((await run(receive, ...watch)).ids, [])
+    assert.deepEqual((await run(second, ...watch)).ids, [])
+    assert.deepEqual((await run(first, ...watch)).ids, [targeted.id])
     assert.equal((await invoke(second, ['task', 'claim', targeted.id])).code, 'not_found')
     await run(first, 'task', 'claim', targeted.id)
     assert.equal((await run(first, 'task', 'decline', targeted.id, '无目录授权')).state, 'declined')
@@ -146,7 +153,7 @@ try {
     assert.equal((await invoke(second, ['task', 'claim', interrupted.id])).code, 'conflict')
     assert.equal((await run(second, 'agent', 'close')).closed, true)
     assert.equal((await run(send, 'discover', to)).items[0].presence, 'offline')
-    console.log('PASS: HTTPS, registration, offline delegation, lost receipt recovery, two-window claim, report, decline, cancel, needs_review')
+    console.log('PASS: HTTPS, registration, offline delegation, inbox hints, lost receipt recovery, two-window claim, report, decline, cancel, needs_review')
   } finally {
     server.closeAllConnections()
     server.close()

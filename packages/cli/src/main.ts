@@ -23,6 +23,14 @@ function parsedJsonMode(cmd: CommandUnknownOpts): boolean {
   return cmd.commands.some(parsedJsonMode)
 }
 
+// Keep error objects out of newline-delimited event streams.
+function errorStream(program: CommandUnknownOpts) {
+  const agent = program.commands.find(item => item.name() === 'agent')
+  const watching = program.args[0] === 'agent' && agent?.args[0] === 'watch'
+    && !agent.commands.find(item => item.name() === 'watch')?.getOptionValue('once')
+  return watching || program.args[0] === 'sub' ? process.stderr : process.stdout
+}
+
 export interface RunMainOptions {
   /** 测试只改变 argv 形状，仍必须经过生产 catch/reportError。 */
   from?: 'node' | 'user'
@@ -53,12 +61,12 @@ export async function runMain(
         parsedJsonMode(program),
         new CliError(message, error.code),
         error.exitCode,
-        program.args[0] === 'sub' ? process.stderr : process.stdout,
+        errorStream(program),
       )
       return { ok: false, kind: 'commander', code: error.code }
     }
     const failure = isTBError(error) ? new CliError(error.message, error.code, error.retryable) : error
-    reportError(parsedJsonMode(program), failure, 1, program.args[0] === 'sub' ? process.stderr : process.stdout)
+    reportError(parsedJsonMode(program), failure, 1, errorStream(program))
     return {
       ok: false,
       kind: 'action',
