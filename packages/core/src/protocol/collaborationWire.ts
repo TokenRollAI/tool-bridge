@@ -1,5 +1,6 @@
 import { z } from 'zod/v4'
 import { parseResourceUri } from './discoverWire'
+import { EVENT_MAX_WAIT_MS } from './eventWire'
 import { TBError } from '../errors'
 
 // Keep the public types independent of Zod for neutral SDK consumers.
@@ -49,6 +50,21 @@ export interface TaskListInput {
   box: 'inbox' | 'sent'
   cursor?: string
   limit?: number
+}
+
+export interface TaskWatchInput {
+  /** Omit on the first read. Supply the last snapshot cursor to wait for changes. */
+  after?: string
+  name: string
+  session?: SessionProof
+  waitMs?: number
+}
+
+/** Inbox hints only. A snapshot never claims work or conveys task contents. */
+export interface TaskWatchResult {
+  cursor: string
+  ids: string[]
+  more: boolean
 }
 
 export interface AgentTask extends TaskCreateInput {
@@ -135,10 +151,15 @@ const hasReferencePair = (value: TaskCreateInput) => (value.reference === undefi
 const identity = z.strictObject({ id })
 const claim = identity.extend({ session: proof })
 const finish = claim.extend({ report })
+const snapshot = z.string().regex(/^[0-9a-f]{64}$/)
 
 export const taskInputs = {
   create: z.strictObject(createFields).refine(hasReferencePair, 'Supply both reference and version'),
   list: z.strictObject({ box: z.enum(['inbox', 'sent']), ...page }),
+  watch: z.strictObject({
+    name, session: proof.optional(), after: snapshot.optional(),
+    waitMs: z.int().min(0).max(EVENT_MAX_WAIT_MS).optional(),
+  }).refine(input => !input.session || input.session.name === input.name, 'Session belongs to another agent'),
   get: identity,
   cancel: identity,
   claim,
@@ -162,6 +183,10 @@ export const agentTaskSchema = z.strictObject({
 export const taskResults = {
   create: agentTaskSchema,
   list: z.strictObject({ items: z.array(agentTaskSchema).max(100), cursor }),
+  watch: z.strictObject({
+    ids: z.array(id).max(100).refine(ids => new Set(ids).size === ids.length, 'Duplicate task ID').meta({ uniqueItems: true }),
+    more: z.boolean(), cursor: snapshot,
+  }),
   get: agentTaskSchema,
   cancel: agentTaskSchema.refine(task => task.state === 'cancelled'),
   claim: agentTaskSchema.refine(task => task.state === 'claimed'),
