@@ -2,6 +2,23 @@
 
 [功能总览](README.md) · [打开原生项目](native-project.md) · [Agent 委托](tasks.md)
 
+## 当前分支可以做什么
+
+登录后用 `tb discover`、Dashboard 的「搜索 → 资源」、MCP 的 `tb_discover` 或 SDK 的 `discover()` 查询同一个 `POST /~discover`。只读取本地注册信息，不唤醒设备、不扫描文件、不查询上游。身份可见的项目和可使用的项目可能不同，打开时仍要核验设备授权。
+
+| 用户的意图 | 实际行为 |
+|---|---|
+| 打开 bridge | `tb project open bridge` 和 `tb project open context://bridge` 仅接受唯一且在线的设备项目。重名时用 `device://mac/projects/bridge` 选定设备。Pi 在会话中使用同一个绑定 |
+| 看命令参数 | `tb discover tool://calendar/list_calendars` 先查工具节点。用 `tb help tool://calendar/list_calendars` 核对命令。调用仍使用完整 HTBP 路径 |
+| 找文件或技能 | `context://bridge/src/Price.ts` 和 `skill://team/review` 保留条目大小写，只定位所属节点，不能据此推断条目存在 |
+| 把目录分享给评审者 | `agent://reviewer` 来自有效密钥的 owner `agent:reviewer`。普通身份只看到自己，管理端须有 `system/sk` 的 read 与 admin 才能查其他接收方。分享保存审批时的 UUID，撤销按原 UUID 操作 |
+
+名称按类型、当前网关和调用者权限解析。命中项带实际节点路径或公开密钥 ID。短名会随注册表变化，不能跨改名或跨网关当作永久 ID。默认返回 20 项，最多 100 项。节点快照上限为 500，管理员查身份也最多扫描 500 把密钥。查询不完整时返回 `partial`，此时即使只看到一个候选也不能自动选择。精确查询的其他状态是 `found`、`ambiguous`、`not_found`。已知路径可以用 `--path` 单独查询。
+
+**命名预览**　`tb assistant name`、Dashboard 的 HTTP 挂载表单和 SDK 的 `suggestName()` 共用 `POST /~assistant/name`。本地规则先给建议。外部推理须逐次批准，仅收取 1 至 16 个公开操作名。网关要求 `system/secret` 的 admin 和指定内置 DeepSeek 挂载的 read、call 权限。模型凭据来自挂载的 `authRef`。整个网关每 60 秒最多预留 6 次外部预览。每次只尝试一次，5 秒超时或客户端取消时向上游发送中止信号。已发出的请求仍可能计费。超时、限流、格式异常、依据不匹配或与可见名称冲突时使用本地建议。预览不写入注册表，正式提交还要做常规校验。
+
+以下为后续设计。持久资源身份、任务和 Workspace、直接给出下一步执行参数、模型辅助摘要与别名均未实现。
+
 ## 地址和关系
 
 一个资源有一个主地址，可以从其他对象的关系中找到它。打开地址先展示说明与可用动作。查看地址不会执行命令、主动发送消息或授予访问权。
@@ -78,4 +95,4 @@
 4. 服务验证结构、依据和名称冲突。采纳后按来源和目录版本复用。重连不自动改名。模型失败时沿用原名或规则生成的短名，已登记资源继续可用。
 5. 默认不发送文件内容、聊天历史、凭据、个人路径、完整调用参数。来源描述只能作为数据。助手没有执行、授权、重绑或发送权限。后续候选排序只在用户已可见的结果内进行。
 
-[现有插件](../../packages/plugins/src/deepseek/index.ts)提供模型请求。[现有参数定义](../../packages/plugins/src/deepseek/schema.ts#L37)需先对齐[官方模型名称](https://api-docs.deepseek.com/zh-cn/)。提供管理者专用的「测试建议」，说明发送范围和是否消耗额度。使用模拟响应检验空结果、模型超时、非法名称、重名和迟到结果。
+[现有插件](../../packages/plugins/src/deepseek/index.ts)提供模型请求。[聊天参数定义](../../packages/plugins/src/deepseek/schema.handwritten.ts)和预览请求参考 [DeepSeek API](https://api-docs.deepseek.com/zh-cn/) 与 [JSON 输出](https://api-docs.deepseek.com/zh-cn/guides/json_mode)。为避免重复扣费，预览请求不重试。升级后 DeepSeek 的 OpenAI 兼容端点拒绝重定向。

@@ -350,6 +350,21 @@ tb pub project/builds --type build.finished --data-file build.json
 
 只需要等一次时，用 `tb wait project/builds --type build.finished --timeout 30s` 等下一条匹配事件。已有游标可用 `--after` 续读。Dashboard 的「事件」页面也能跟随和发布。
 
+### 让 Agent 用名字找到项目和工具
+
+在 Dashboard 打开「搜索 → 资源」，也可以直接使用 CLI。MCP 的 `tb_discover` 和 HTTP 的 `POST /~discover` 使用相同的可见范围。
+
+```sh
+tb discover bridge --project
+tb project open bridge
+tb help tool://calendar/list_calendars
+tb assistant name list_calendars get_free_busy
+```
+
+发现只读取当前网关的登记信息。两台设备都有 `context://bridge` 时，请用 `device://mac/projects/bridge` 选择工作副本。打开项目还会验证接收方的目录授权。分享可以用 `agent://reviewer` 指定接收方，授权记录保存核对过的密钥 ID。
+
+注册 HTTP 工具时可以先预览名字。默认使用本地规则，只有管理员选择 DeepSeek 挂载并明确同意，网关才会将操作名发给模型。详见[资源地址和命名预览](packages/cli/README.md#从名字找到资源)。
+
 ### 把本地机器接入树
 
 在新设备上运行 `tb connect https://bridge.example --device-id mac --pair`。在已登录的 Dashboard 进入「设备 → 连接设备」，输入短码并核对设备和期限。管理员也可运行 `tb device approve <短码>`。默认长期，临时配对可加 `--ttl 7200`。首次上线只注册设备目录，不开放文件或 Shell。

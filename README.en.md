@@ -341,6 +341,21 @@ tb pub project/builds --type build.finished --data-file build.json
 
 Use `tb wait project/builds --type build.finished --timeout 30s` to wait for the next matching event. Pass a saved cursor with `--after` to resume. You can also follow and publish from the Dashboard Events page.
 
+### Find projects and tools by name
+
+Open **Search → Resources** in the Dashboard or use the CLI. MCP clients can use `tb_discover`. HTTP clients can post to `/~discover` with the same visibility rules.
+
+```sh
+tb discover bridge --project
+tb project open bridge
+tb help tool://calendar/list_calendars
+tb assistant name list_calendars get_free_busy
+```
+
+Discovery reads the current gateway's registry. If two devices share `context://bridge`, choose a specific copy such as `device://mac/projects/bridge`. Opening the project checks the recipient’s grant on that device. You can share with `agent://reviewer` when your account can resolve that name. The grant records the verified key ID.
+
+Preview names for HTTP tools using local rules by default. The gateway sends operation names to DeepSeek only after an administrator selects an authorized mount and approves the request. See the [CLI guide](packages/cli/README.md#从名字找到资源) for examples.
+
 ### Connect a local machine to the tree
 
 Run `tb connect https://bridge.example --device-id mac --pair` on the new device. Verify the eight-character code, device ID and duration in the Dashboard or use `tb device approve <code>` as an administrator. Pairings persist by default. Add `--ttl 7200` for a two-hour connection. Pairing alone grants no file or shell access.

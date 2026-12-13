@@ -2,7 +2,7 @@
 
 **本地实现进度**　[CLI 试用步骤](../../packages/cli/README.md#用-pi-打开另一台设备上的项目)已覆盖设备码注册、Dashboard 和 CLI 审批、长期与限时设备、独立目录授权、Pi 原生项目工具、限时分享、在线撤权和 Tailscale 地址诊断。实际命令以 CLI 帮助为准，下文是完整产品目标。
 
-新设备无需提前复制注册密钥，管理员与接收方仍使用网关身份。扫码、通用 Workspace、跨 Agent 委托、内置命名助手、Codex 原生绑定及私网直达仍是设计项。详见[实验记录与验收](acceptance.md)。
+新设备无需提前复制注册密钥，管理员与接收方仍使用网关身份。[资源发现和命名预览](resources.md#当前分支可以做什么)已接入 CLI、Dashboard 和 SDK。Agent 可以用短名打开项目，分享时可以用 Agent 名称查找接收方。扫码、通用 Workspace、独立 Agent 注册、跨 Agent 委托、Codex 原生绑定及私网直达仍是设计项。详见[实验记录与验收](acceptance.md)。
 
 > 在 MacBook 上打开 Tool Bridge 项目，找到价格计算错误，改完跑测试，再请评审助手看一下。
 
