@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   type AgentProfile, type AgentSession, type AgentTask, createToolBridgeClient, parseAgentSession,
-  parseAgentTarget, type SessionProof, sessionProofOf, type TaskCreateInput, type TaskWatchInput, type TaskWatchResult,
+  parseAgentTarget, parseProjectReview, type ProjectReview, type SessionProof, sessionProofOf, type TaskCreateInput,
+  type TaskReviewInput, type TaskReviewResult, type TaskWatchInput, type TaskWatchResult,
 } from '../../src/client/index'
 
 const baseUrl = 'https://bridge.example'
@@ -17,10 +18,10 @@ const session: AgentSession = { ...proof, expiresAt }
 const profile: AgentProfile = {
   id, keyId, name, uri: 'agent://reviewer', presence: 'offline', description: 'review', sessions: [],
 }
-const task: TaskCreateInput = {
+const task = {
   requestId: '2b6e6044-450e-4399-8e9e-ca3f6578da32', to: 'session://reviewer/' + sessionId,
   instruction: 'Review project', reference: 'context://bridge', version: 'rev-1',
-}
+} satisfies TaskCreateInput
 const pending: AgentTask = {
   ...task, id, state: 'pending', senderId: keyId, recipientId: id, createdAt: expiresAt, updatedAt: expiresAt, expiresAt,
 }
@@ -28,6 +29,9 @@ const claimed: AgentTask = { ...pending, state: 'claimed', claimantId: sessionId
 const report = 'Tested on one device'
 const done: AgentTask = { ...claimed, state: 'completed', report }
 const finish = { id, report, session: proof }
+const project: ProjectReview = {
+  uri: 'device://mac/projects/bridge', revision: 'tb-project-v1:' + 'ab'.repeat(32), files: 10, bytes: 512,
+}
 
 describe('neutral collaboration client', () => {
   it('registers, opens, renews and closes a private session via authenticated, non-redirecting POSTs', async () => {
@@ -77,6 +81,51 @@ describe('neutral collaboration client', () => {
     expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
       task, { box: 'inbox', limit: 1 }, { id }, { id, session: proof }, finish, finish, { id },
     ])
+  })
+
+  it('requires an exact device project receipt and rejects substitution in either direction', async () => {
+    const { to, instruction, requestId } = task
+    const input = { to, instruction, requestId, project: project.uri }
+    const bare = { ...pending, reference: undefined, version: undefined }
+    const bound = { ...bare, project }
+    const responses = [
+      bound, bare, { ...bare, reference: project.uri, version: project.revision },
+      { ...bare, project: { ...project, uri: project.uri + '-other' } }, bound,
+    ]
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(responses.shift()))
+    const { tasks } = createToolBridgeClient({ baseUrl, sk, fetcher })
+    expect(parseProjectReview(project)).toEqual(project)
+    expect(() => parseProjectReview({ ...project, token })).toThrowError(expect.objectContaining({
+      code: 'invalid_argument', message: expect.not.stringContaining(token),
+    }))
+    expect((await tasks.create(input)).project).toEqual(project)
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual(input)
+    for (const request of [input, input, input, { to, instruction, requestId }]) {
+      await expect(tasks.create(request)).rejects.toMatchObject({ kind: 'protocol' })
+    }
+    await expect(tasks.create({ ...task, project: project.uri })).rejects.toMatchObject({ kind: 'invalid' })
+    expect(fetcher).toHaveBeenCalledTimes(5)
+  })
+
+  it('sends only the claim proof for a review and verifies the requested action and revision format', async () => {
+    const check: TaskReviewInput = { id, session, action: 'check' }
+    const read: TaskReviewInput = { id, session, action: 'read', path: 'README.md' }
+    const checked: TaskReviewResult = { action: 'check', project }
+    const result: TaskReviewResult = { action: 'read', revision: project.revision, content: 'text', version: 'file-1' }
+    const responses = [checked, result, checked, { ...result, revision: undefined }]
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(responses.shift()))
+    const { tasks } = createToolBridgeClient({ baseUrl, sk, fetcher })
+    expect((await tasks.review(check)).project).toEqual(project)
+    expect((await tasks.review(read)).content).toBe(result.content)
+    const [url, init] = fetcher.mock.calls[1]!
+    expect(url).toBe(baseUrl + '/~tasks/review')
+    expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' })
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ' + sk)
+    expect(JSON.parse(String(init?.body))).toEqual({ ...read, session: proof })
+    await expect(tasks.review(read)).rejects.toMatchObject({ kind: 'protocol' })
+    await expect(tasks.review(read)).rejects.toMatchObject({ kind: 'protocol' })
+    await expect(tasks.review({ ...read, path: '../outside' })).rejects.toMatchObject({ kind: 'invalid' })
+    expect(fetcher).toHaveBeenCalledTimes(4)
   })
 
   it('reads ID-only inbox snapshots with optional proof and validates each response', async () => {

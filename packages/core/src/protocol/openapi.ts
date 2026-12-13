@@ -34,7 +34,7 @@ import {
   toolSearchSourceSchema,
   treeJsonSchema,
 } from './wire'
-import { agentInputs, agentResults, taskInputs, taskResults } from './collaborationWire'
+import { agentInputs, agentResults, projectReviewSchema, taskInputs, taskResults } from './collaborationWire'
 import { nameSuggestionInputSchema, nameSuggestionSchema } from './nameSuggestionWire'
 import { discoverInputSchema, discoverResultSchema } from './discoverWire'
 import { pairingInputs, pairingResults } from './pairingWire'
@@ -86,6 +86,7 @@ const schemas = {
   PairingReview: pairingResults.inspect,
   PairingStartInput: pairingInputs.start,
   PairingStartResult: pairingResults.start,
+  ProjectReview: projectReviewSchema,
   Readiness: readinessResponseSchema,
   RegistryNode: registryNodeSchema,
   SearchRelevance: toolSearchRelevanceSchema,
@@ -100,6 +101,8 @@ const schemas = {
   TaskIdentity: taskInputs.get,
   TaskListInput: taskInputs.list,
   TaskListResult: taskResults.list,
+  TaskReviewInput: taskInputs.review,
+  TaskReviewResult: taskResults.review,
   TaskWatchInput: taskInputs.watch,
   TaskWatchResult: taskResults.watch,
   Tree: treeJsonSchema,
@@ -264,6 +267,7 @@ export const fixedControlPlaneOpenApi = {
     '/~tasks/get': collaborationPost('getTask', 'TaskIdentity', 'AgentTask', 'Current task'),
     '/~tasks/cancel': collaborationPost('cancelTask', 'TaskIdentity', 'AgentTask', 'Cancelled pending task'),
     '/~tasks/claim': collaborationPost('claimTask', 'TaskClaimInput', 'AgentTask', 'Task claimed by this session'),
+    '/~tasks/review': collaborationPost('reviewTask', 'TaskReviewInput', 'TaskReviewResult', 'Check or read the claimed task’s project at its verified revision'),
     '/~tasks/complete': collaborationPost('completeTask', 'TaskFinishInput', 'AgentTask', 'Completed task with report'),
     '/~tasks/decline': collaborationPost('declineTask', 'TaskFinishInput', 'AgentTask', 'Declined task with reason'),
     '/~assistant/name': {

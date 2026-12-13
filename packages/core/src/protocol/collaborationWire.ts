@@ -38,6 +38,8 @@ export interface AgentListInput {
 
 export interface TaskCreateInput {
   instruction: string
+  /** Exact device project URI. The gateway obtains the revision from the device. */
+  project?: string
   /** A versioned reference carries no credentials or access grants. */
   reference?: string
   /** Reuse this caller-generated UUID when recovering a lost create response. */
@@ -67,11 +69,42 @@ export interface TaskWatchResult {
   more: boolean
 }
 
-export interface AgentTask extends TaskCreateInput {
+export interface ProjectReview {
+  bytes: number
+  files: number
+  revision: string
+  uri: string
+}
+
+/** The claimed task fixes the target and revision. No device grant is sent to the reader. */
+export type TaskReviewInput
+  = | { action: 'check', id: string, session: SessionProof }
+    | { action: 'list', id: string, path?: string, session: SessionProof }
+    | { action: 'read', id: string, path: string, session: SessionProof }
+    | {
+      action: 'grep'
+      glob?: string
+      id: string
+      ignoreCase?: boolean
+      limit?: number
+      literal?: boolean
+      path?: string
+      pattern: string
+      session: SessionProof
+    }
+
+export type TaskReviewResult
+  = | { action: 'check', project: ProjectReview }
+    | { action: 'list', entries: { kind: 'directory' | 'file', name: string }[], revision: string, truncated: boolean }
+    | { action: 'read', content: string, revision: string, version: string }
+    | { action: 'grep', matches: { line: number, path: string, text: string }[], revision: string, truncated: boolean }
+
+export interface AgentTask extends Omit<TaskCreateInput, 'project'> {
   claimantId?: string
   createdAt: string
   expiresAt: string
   id: string
+  project?: ProjectReview
   /** Stable recipient profile ID, distinct from the underlying key. */
   recipientId: string
   report?: string
@@ -135,6 +168,16 @@ export const agentResults = {
 
 const nonblank = (max: number) => z.string().min(1).max(max).regex(/\S/).refine(storable)
 const report = nonblank(8000)
+// Match canonical projectPath segments directly. Normalizing a URL here could
+// silently retarget an encoded or case-sensitive address before approval.
+export const projectUriSchema = z.string().max(512)
+  .regex(/^device:\/\/[a-z0-9_][a-z0-9._-]*\/projects\/[a-z0-9][a-z0-9._-]{0,62}$/)
+export const projectReviewSchema = z.strictObject({
+  uri: projectUriSchema,
+  revision: z.string().regex(/^tb-project-v1:[0-9a-f]{64}$/),
+  files: z.int().nonnegative(),
+  bytes: z.int().nonnegative(),
+})
 const reference = z.string().min(1).max(512).refine((value) => {
   try {
     return parseResourceUri(value) !== null
@@ -147,14 +190,30 @@ const createFields = {
   reference: reference.optional().describe('Resource URI. Only send when a version is supplied.'),
   version: nonblank(128).optional().describe('Referenced revision. Only send with reference.'),
 }
-const hasReferencePair = (value: TaskCreateInput) => (value.reference === undefined) === (value.version === undefined)
+const hasValidReference = (value: TaskCreateInput | AgentTask) =>
+  (value.reference === undefined) === (value.version === undefined)
+  && (value.project === undefined || value.reference === undefined)
+const referenceError = 'Use a project, a reference with a version, or neither'
+// Zod refinements aren't exported to OpenAPI. Keep the same constraints there.
+const referenceRules = {
+  dependentRequired: { reference: ['version'], version: ['reference'] },
+  not: { required: ['project', 'reference'] },
+}
 const identity = z.strictObject({ id })
 const claim = identity.extend({ session: proof })
 const finish = claim.extend({ report })
 const snapshot = z.string().regex(/^[0-9a-f]{64}$/)
+const revision = projectReviewSchema.shape.revision
+const reviewPath = z.string().min(1).max(4096).refine(storable)
+  .refine(path => !path.startsWith('/') && !/[\\:]|\p{Cc}/u.test(path) && !path.split('/').includes('..'),
+    'Expected a relative project path')
+const directory = reviewPath.optional().describe('Relative project path. Defaults to the project root.')
 
 export const taskInputs = {
-  create: z.strictObject(createFields).refine(hasReferencePair, 'Supply both reference and version'),
+  create: z.strictObject({
+    ...createFields,
+    project: projectUriSchema.optional().describe('Exact device://<id>/projects/<name> for device-verified review. Omit reference and version.'),
+  }).refine(hasValidReference, referenceError).meta(referenceRules),
   list: z.strictObject({ box: z.enum(['inbox', 'sent']), ...page }),
   watch: z.strictObject({
     name, session: proof.optional(), after: snapshot.optional(),
@@ -163,22 +222,36 @@ export const taskInputs = {
   get: identity,
   cancel: identity,
   claim,
+  review: z.discriminatedUnion('action', [
+    claim.extend({ action: z.literal('check') }),
+    claim.extend({ action: z.literal('list'), path: directory }),
+    claim.extend({ action: z.literal('read'), path: reviewPath }),
+    claim.extend({
+      action: z.literal('grep'), path: directory,
+      pattern: z.string().min(1).max(2048).regex(/^[^\r\n]+$/).refine(storable),
+      literal: z.boolean().optional(), ignoreCase: z.boolean().optional(),
+      limit: z.int().min(1).max(200).optional(),
+      glob: z.string().min(1).max(512).refine(storable)
+        .refine(value => !/^[!#]|[\r\n]/.test(value), 'Expected a single positive glob').optional(),
+    }),
+  ]),
   complete: finish,
   decline: finish,
 } as const
 
 export const agentTaskSchema = z.strictObject({
   ...createFields, id, senderId: id, recipientId: id, createdAt: expiresAt, updatedAt: expiresAt, expiresAt,
+  project: projectReviewSchema.optional(),
   state: z.enum(['pending', 'claimed', 'completed', 'declined', 'cancelled', 'expired', 'needs_review']),
   claimantId: id.optional(), report: report.optional(),
-}).refine(hasReferencePair, 'Supply both reference and version').refine((task) => {
+}).refine(hasValidReference, referenceError).refine((task) => {
   const finished = task.state === 'completed' || task.state === 'declined'
   const claimed = finished || task.state === 'claimed' || task.state === 'needs_review'
   if (finished !== (task.report !== undefined) || claimed !== (task.claimantId !== undefined)) return false
   // Zod can run refinements even after a non-fatal field error.
   const sessionId = task.to.split('/')[3]
   return !sessionId || !claimed || task.claimantId === sessionId
-}, 'Inconsistent task state')
+}, 'Inconsistent task state').meta(referenceRules)
 
 export const taskResults = {
   create: agentTaskSchema,
@@ -190,6 +263,26 @@ export const taskResults = {
   get: agentTaskSchema,
   cancel: agentTaskSchema.refine(task => task.state === 'cancelled'),
   claim: agentTaskSchema.refine(task => task.state === 'claimed'),
+  review: z.discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('check'), project: projectReviewSchema }),
+    z.strictObject({
+      action: z.literal('list'), revision, truncated: z.boolean(),
+      entries: z.array(z.strictObject({
+        kind: z.enum(['directory', 'file']),
+        name: reviewPath.refine(value => value !== '.' && !value.includes('/')),
+      })).max(500),
+    }),
+    z.strictObject({
+      action: z.literal('read'), revision,
+      content: z.string().max(256 * 1024).refine(storable), version: z.string().min(1).max(128).refine(storable),
+    }),
+    z.strictObject({
+      action: z.literal('grep'), revision, truncated: z.boolean(),
+      matches: z.array(z.strictObject({
+        path: reviewPath, line: z.int().positive(), text: z.string().max(1024).refine(storable),
+      })).max(200),
+    }),
+  ]),
   complete: agentTaskSchema.refine(task => task.state === 'completed'),
   decline: agentTaskSchema.refine(task => task.state === 'declined'),
 } as const

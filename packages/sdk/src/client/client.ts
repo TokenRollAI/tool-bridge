@@ -49,6 +49,8 @@ import {
   type PairingStartInput,
   type PairingStartResult,
   parseAgentTarget,
+  type ProjectReview,
+  projectReviewSchema,
   readinessResponseSchema,
   registryNodeSchema,
   type SessionProof,
@@ -56,6 +58,8 @@ import {
   taskInputs,
   type TaskListInput,
   taskResults,
+  type TaskReviewInput,
+  type TaskReviewResult,
   type TaskWatchInput,
   type TaskWatchResult,
   tbErrorBodySchema,
@@ -297,6 +301,10 @@ export interface ToolBridgeClient {
     decline(input: { id: string, report: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     get(input: { id: string }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     list(input: TaskListInput, opts?: { signal?: AbortSignal }): Promise<WirePage<AgentTask>>
+    /** Read the project bound to this claim without a device credential. */
+    review<T extends TaskReviewInput>(
+      input: T, opts?: { signal?: AbortSignal },
+    ): Promise<Extract<TaskReviewResult, { action: T['action'] }>>
     /** One read or long poll. Pass the previous cursor as after to wait for a changed inbox. */
     watch(input: TaskWatchInput, opts?: { signal?: AbortSignal }): Promise<TaskWatchResult>
   }
@@ -528,6 +536,11 @@ export function parseNameSuggestionInput(value: unknown): NameSuggestionInput {
 /** Validate a locally stored session without echoing its secret on failure. */
 export function parseAgentSession(value: unknown): AgentSession {
   return parseRequest(value, agentResults.open)
+}
+
+/** Validate a device project review without accepting a manual version declaration. */
+export function parseProjectReview(value: unknown): ProjectReview {
+  return parseRequest(value, projectReviewSchema)
 }
 
 /** Keep local session metadata out of requests carrying proof of possession. */
@@ -953,13 +966,20 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
         const body = parseRequest(input, taskInputs.create)
         const result = await collaborate('/~tasks/create', body, taskResults.create, opts?.signal)
         if (result.to !== body.to || result.requestId !== body.requestId || result.instruction !== body.instruction
-          || result.reference !== body.reference || result.version !== body.version) {
+          || result.project?.uri !== body.project || result.reference !== body.reference || result.version !== body.version) {
           throw protocolError('Unexpected task receipt')
         }
         return result
       },
       async list(input, opts) {
         return collaborate('/~tasks/list', parseRequest(input, taskInputs.list), taskResults.list, opts?.signal)
+      },
+      async review<T extends TaskReviewInput>(input: T, opts?: { signal?: AbortSignal }) {
+        const projected = input?.session ? { ...input, session: sessionProofOf(input.session) } : input
+        const body = parseRequest(projected, taskInputs.review)
+        const result = await collaborate('/~tasks/review', body, taskResults.review, opts?.signal)
+        if (result.action !== body.action) throw protocolError('Unexpected task review action')
+        return result as Extract<TaskReviewResult, { action: T['action'] }>
       },
       async watch(input, opts) {
         const projected = input?.session ? { ...input, session: sessionProofOf(input.session) } : input
