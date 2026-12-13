@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 /**
  * MCP 生产出口验收:官方 SDK initialize 后完成 tools/list + tools/call,再以窄 SK
- * 重连并验证固定入口一致、help/search 隐藏越权目标、已知 admin 路径不可调用。
+ * 重连并验证固定入口一致、discover/help/search 隐藏越权目标、已知 admin 路径不可调用。
  *
  * 用法:
  * `TB_BASE_URL=https://... TB_SK=tbk_... TB_MCP_NARROW_SK=tbk_... pnpm verify:mcp`
@@ -51,7 +51,7 @@ async function connect(endpoint: URL, sk: string): Promise<Client> {
   return client
 }
 
-const ENTRY_POINTS = ['tb_call', 'tb_device_operations', 'tb_help', 'tb_list_nodes', 'tb_search'].sort()
+const ENTRY_POINTS = ['tb_call', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_search'].sort()
 
 type McpResult = Awaited<ReturnType<Client['callTool']>>
 
@@ -80,6 +80,15 @@ async function commandPath(client: Client, path: string, command: string): Promi
   assert.ok(selected, `tb_help did not describe ${path}:${command}`)
   assert.ok(typeof selected.path === 'string' && selected.path.length > 0, 'tb_help command must have a complete path')
   return selected.path
+}
+
+async function discoverAt(client: Client, path: string): Promise<unknown[]> {
+  const result = await client.callTool({ name: 'tb_discover', arguments: { path } })
+  assertSucceeded(result, 'tb_discover')
+  const page = resultObject(result, 'tb_discover')
+  assert.equal(page.partial, false, 'exact node lookup must be complete')
+  assert.ok(Array.isArray(page.items), 'tb_discover must return items')
+  return page.items
 }
 
 async function assertDenied(client: Client, name: string, args: Record<string, unknown>): Promise<void> {
@@ -125,6 +134,9 @@ async function main(): Promise<void> {
     const listed = await adminClient.listTools()
     assert.deepEqual(listed.tools.map(tool => tool.name).sort(), ENTRY_POINTS, 'admin must expose only the fixed MCP entry points')
     assertSucceeded(await adminClient.callTool({ name: 'tb_list_nodes', arguments: { depth: 1 } }), 'admin tb_list_nodes')
+    const matches = await discoverAt(adminClient, callPath)
+    // A custom smoke target may be a federated mount or a topic outside local discovery.
+    if (callPath === 'system/registry') assert.deepEqual(matches.map(item => (item as { path: string }).path), [callPath])
     adminCommandPath = await commandPath(adminClient, callPath, callCommand)
     const called = await adminClient.callTool({ name: 'tb_call', arguments: { path: adminCommandPath, args: callArguments } })
     assertSucceeded(called, `admin tb_call ${adminCommandPath}`)
@@ -134,7 +146,7 @@ async function main(): Promise<void> {
     console.log(
       `ok  admin ${adminClient.getProtocolEra() ?? 'unknown'} era`
       + ` (${adminClient.getNegotiatedProtocolVersion() ?? 'unknown'})`
-      + ` → fixed tools/list (${listed.tools.length}) → help/search → tb_call ${adminCommandPath}`,
+      + ` → fixed tools/list (${listed.tools.length}) → discover/help/search → tb_call ${adminCommandPath}`,
     )
   } finally {
     await adminClient.close()
@@ -150,6 +162,7 @@ async function main(): Promise<void> {
       arguments: { path: narrowCommandPath, args: narrowCallArguments },
     })
     assertSucceeded(narrowCalled, `narrow tb_call ${narrowCommandPath}`)
+    assert.deepEqual(await discoverAt(narrowClient, callPath), [], 'discovery must hide the forbidden target node')
     await assertDenied(narrowClient, 'tb_help', { path: adminCommandPath })
     const searched = await narrowClient.callTool({ name: 'tb_search', arguments: { query: callCommand, pathPrefix: callPath } })
     assertSucceeded(searched, 'narrow tb_search')
@@ -157,7 +170,7 @@ async function main(): Promise<void> {
     await assertDenied(narrowClient, 'tb_call', { path: adminCommandPath, args: callArguments })
     console.log(
       `ok  narrow reconnect → fixed tools/list (${listed.tools.length})`
-      + ` → tb_call ${narrowCommandPath}; help/search hidden and known forbidden path rejected`,
+      + ` → tb_call ${narrowCommandPath} → discover/help/search hidden and known forbidden path rejected`,
     )
   } finally {
     await narrowClient.close()

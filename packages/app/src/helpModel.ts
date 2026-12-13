@@ -200,8 +200,7 @@ export async function helpModelFor(
  * 取出叶子段命中的单条 cmd 单独返回。mcp/http/tool 的工具级 help 由 toolHelpModelFor 承载,
  * 不进此函数(调用点已先试过)。命中不到(节点不可调用 / 命令不存在)→ null(交调用点 404)。
  *
- * 授权:节点可见性(read)已在 handleHelp 判过;命令是节点下虚拟叶子,授权只到节点,
- * 故此处不额外判命令级 scope。
+ * 普通查询在 handleHelp 校验路径 read。仅授权父节点时，只允许查看已可见工具的静态命令。
  */
 export async function commandHelpModelFor(
   registry: NodeRegistryStore,
@@ -209,11 +208,14 @@ export async function commandHelpModelFor(
   builtins: Map<string, BuiltinModule>,
   deps: TbAppDeps,
   path: TreeNode['path'],
-  opts: { refresh: boolean, schemas?: boolean, searchSync: SearchSynchronizer | undefined },
+  opts: { refresh: boolean, schemas?: boolean, searchSync: SearchSynchronizer | undefined, visibleToolsOnly?: boolean },
 ): Promise<HelpModel | null> {
   const resolved = await registry.resolve(path).catch(() => null)
   if (resolved === null || resolved.rest === '' || resolved.rest.includes('/')) return null
   const { node, rest: command } = resolved
+  if (opts.visibleToolsOnly && (
+    (node.kind !== 'builtin' && node.kind !== 'device') || !filterListVisible([node], ctx.scopes).length
+  )) return null
   // builtin/context/skillhub 与 device shell 在此处理；mcp/http/tool（含 device 自定义
   // tool）已由 toolHelpModelFor 命中，directory/remote 没有本地命令级 help。
   if (

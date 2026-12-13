@@ -21,10 +21,12 @@ import { registerPairingReview, registerPublicPairing } from './routes/devicePai
 import { runHandler, tbErrorResponse, withSecurityHeaders } from './responses'
 import { registerDeviceMailboxRoutes } from './routes/deviceMailbox'
 import { handleAuthorize, handleRegister } from './routes/register'
+import { registerNameSuggestion } from './routes/nameSuggestion'
 import { handleDescribe, handleSkill } from './routes/describe'
 import { registerStoreCapabilityRoutes } from './routes/store'
 import { registerEventWebhooks } from './routes/eventWebhook'
 import { registerPublicRoutes } from './routes/publicRoutes'
+import { registerDiscovery } from './routes/discover'
 import { registerSearchRoute } from './routes/search'
 import { type TbAppDeps, type Vars } from './deps'
 import { registerMcpRoute } from './routes/mcp'
@@ -105,6 +107,8 @@ export function createTbApp(deps: TbAppDeps): Hono<{ Variables: Vars }> {
 
   registerPairingReview(app)
   registerMcpRoute(app, env)
+  registerNameSuggestion(app, deps)
+  registerDiscovery(app)
   registerSearchRoute(app, env)
   registerDeviceMailboxRoutes(app, env)
 
