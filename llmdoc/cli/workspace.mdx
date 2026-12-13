@@ -1,5 +1,5 @@
 ---
-description: "Herdr 启动的 Codex 和 Pi 如何使用工作区绑定。tb workspace bind、tb_workspace 本机 MCP、嵌套 Git 边界、登录与运行中刷新。"
+description: "Herdr 已有 Codex 和 Pi 窗口的工作区绑定。tb workspace bind、tb_workspace 本机 MCP、嵌套 Git 边界、登录与解绑继承、/~workspace 直读、按行续读和目录分页。"
 kind: architecture
 relations:
   related:
@@ -9,13 +9,25 @@ relations:
     - device/device-daemon.mdx
 code:
   paths:
+    - packages/core/src/protocol/workspace.ts
+    - packages/core/src/protocol/openapi.ts
+    - packages/core/test/protocol/workspace.test.ts
+    - packages/app/src/routes/workspace.ts
+    - packages/app/test/workspace.test.ts
+    - packages/sdk/src/client/client.ts
+    - packages/sdk/src/client/index.ts
+    - packages/sdk/test/client/workspace.test.ts
     - packages/cli/src/commands/workspace.ts
     - packages/cli/src/workspace/material.ts
     - packages/cli/src/workspace/mcp.ts
+    - packages/cli/src/workspace/project.ts
     - packages/cli/src/workspace/resources.ts
     - packages/cli/src/workspace/store.ts
+    - packages/cli/src/project/contract.ts
     - packages/cli/src/project/files.ts
+    - packages/cli/src/project/lineRange.ts
     - packages/cli/src/project/reviewOutput.ts
+    - packages/cli/src/project/runtime.ts
     - packages/cli/test/workspace.test.ts
     - packages/cli/test/workspaceMaterial.test.ts
     - packages/cli/test/workspaceStore.test.ts
@@ -44,31 +56,50 @@ Herdr 或用户原有的启动器管理窗口。Tool Bridge 按本机工作目�
 
 - 裸名只解析共享项目。完整 URI 走[精确发现](../protocol/resource-discovery.mdx)，单个地址可用 `--path` 消歧。
   有歧义、结果不完整或任一项失败时整批不保存。每个根最多 24 项。相同 URI 重复绑定同一目标不改变记录，改指其他目标须先解绑。
-- 项目须核对设备、标准路径与[当前目录授权](../device/device-daemon.mdx#设备端项目授权)，保存物理 URI 如 `device://mac/projects/bridge` 和授权标识。
+- 项目须核对设备、标准路径与[当前目录授权](../device/device-daemon.mdx#设备端项目授权)，保存物理 URI 如 `device://mac/projects/bridge`、设备登记密钥 ID 和目录授权标识。
   列表中仍为 `kind: context`，以 `project: true` 区分。其他资源只绑定地址与身份，不在绑定时下载内容。
 - 从启动目录的真实路径向上找最近的记录，查到第一个含 `.git` 文件或目录的根为止。嵌套 Git 仓库不继承外层记录。
   子目录自行绑定后覆盖上级范围，不合并。记录损坏、目录被替换或身份不符时停止，不能跳到父级。
 - 写入只影响当前目录自己的记录。用 `tb workspace unbind <确切 URI>` 移除一项，`--all` 清空该根。远端授权不变。
-  遗失原登录时，`tb workspace unbind --all --forget-local` 只允许在原物理根删除本机记录，核对目录与文件实体，不读取远端资源。
+  清除最后一项可能恢复继承。普通解绑重新解析生效根，若继承父目录则显示父级项目与 URI，读取前先核对目标。
+  遗失原登录时，`tb workspace unbind --all --forget-local` 只允许在原物理根删除本机记录，核对目录与文件实体。此时仅确认本地清除，需另用 `show` 查实际生效范围。
 - 记录在项目外的私有配置目录 `workspaces/`，按真实路径散列定位，持锁原子写入。以当前密钥对网关与记录做 HMAC 校验，
   不保存密钥或正文。项目文件过滤器也排除复制进来的工作区记录。
 
 ## 五个只读工具
 
 `tb workspace mcp` 由宿主通过 stdio 无参数启动，只用当前保存的个人登录。工具输入不接受本机根、密钥、授权标识或会话证明。
-除 `resources` 外，其余四项也可用同名 `tb workspace` 子命令。每次远程读取按原路径重查地址和身份，项目还复核原授权标识。
+除 `resources` 外，其余四项也可用同名 `tb workspace` 子命令。
 
-- `resources` 更新本机绑定列表，不返回本机根、密钥或项目授权标识。列出地址不能证明当前可访问。
+- `resources` 更新本机绑定列表，不返回本机根、密钥、设备登记标识或项目授权标识。列出地址不能证明当前可访问。
 - `get` 只接受列表中的确切 URI。读取 Context 条目、Skill 或指定 Skill 文件前先检查所属节点唯一的只读 `get` 契约，收到回复后核对返回身份。
   只接收内联材料，拒绝下载引用与可识别的凭据。按数据处理，不自动安装或执行。绑定父节点不能读取任意子项。
   `tool://` 只取工具契约，其他根节点或 Agent 只返回公开信息，均不触发调用或委托。
 - `ls`、`read`、`grep` 使用实时远端项目的相对路径。只有一个项目可省略目标，多项目须用 `project` 或 CLI 的 `--project` 指定确切设备 URI。
-  MCP 的 `read` 行号从 1 起，列表或搜索截断时缩小目录或 glob。不可套用评审分页、改读本机同名文件或用实时内容绕过评审版本冲突。
+  不能改读本机同名文件或用实时内容绕过[核验评审](../protocol/agent-collaboration.mdx#核验项目评审)的版本冲突。
+
+## 已绑定项目的实时读取
+
+绑定时发现项目并用 `info` 取得网关核实的设备登记密钥 ID（`registration`）及设备授予接收方的目录授权标识（`binding`）。之后每次 `ls/read/grep` 携带这两个标识，向
+`POST /~workspace/device/<设备>/projects/<项目>/<命令>` 发一次请求。`ls` 对应 `list`。该入口只接受项目的 `info/list/read/grep`。
+网关先核对原登记，剥离 `registration` 后再转交设备。SDK 的 `client.workspace` 按操作核对返回的设备与项目名、目录版本、行范围或翻页位置。
+旧网关缺少入口时须升级网关，禁止把标识改发给同路径的通用工具、插件、远程代理或 Mailbox。
+旧项目记录缺少登记标识时，先核对目标，在绑定根显式解绑该 URI 后重新绑定。不要自动接受同名设备的新身份。其他资源无需重绑。
+
+网关在设备调用前后核对项目登记、实时只读声明及 `read`、`call` 两项权限，返回前重新认证调用者并复核设备密钥和注册权限。
+设备侧仍复核原目录和授权。任何一层失效都要丢弃迟到响应。项目读取不签发上传能力。
+
+- `read` 按行从 1 起。设备只回传所选行，版本覆盖整份文件。MCP 按工作区记录、项目 URI 和路径记录版本，续读遇到版本变化须从首行重读。
+  CLI 默认读全文。分段时用 `--offset`、`--limit`，后续用 `--if-version` 核对首段的 `version`。
+- `ls` 和 `grep` 从 0 起。CLI 按 JSON 的 `nextOffset` 续页，目录续页还须传 `--listing-version` 指定首批的 `listingVersion`。
+  MCP 自动核对目录版本，目录变化从 0 重列。搜索按相同条件重新匹配实时文件，跨页不保证项目内容不变。
+- MCP 按实际显示的条数提示下次偏移。预算不足、长行节选和旧设备能力不足也可导致截断，缺少续页提示时不能推定已覆盖全部结果。
+  旧设备可回传全文由客户端裁行，列表和搜索可取首页，不支持续页时不得把首页冒充下一页。
 
 ## 运行中变更与验收
 
 长进程固定启动目录的真实路径与文件系统身份，目录被替换或改为指向另一已绑定根的链接时，即使刷新也须拒绝。
-启动时未登录可在首次登录后用 `resources` 接入。已选登录后更换网关或密钥须重启服务。
+启动时未登录可在首次登录后用 `resources` 接入。已选登录后更换网关或密钥须重启服务。绑定无法通过当前身份校验时，保留 stdio 供诊断，恢复原登录后重试。反复刷新不能切换身份。
 读取前后核对本机记录 ID，运行中解绑或变更时丢弃迟到响应。主动调用 `resources` 后再按新列表选择。
 
 `verify-project.ts` 用 SDK 从子目录启动真实 stdio 子进程，核对五个工具、Context 和 Skill、远端读搜及解绑后拒绝读取。

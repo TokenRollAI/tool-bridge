@@ -7,10 +7,12 @@ relations:
     - device/durable-mailbox.mdx
     - events/durable-topics.mdx
     - hosts-deploy/maintenance-and-keys.mdx
+    - protocol/agent-collaboration.mdx
 code:
   paths:
     - packages/core/src/store.ts
     - packages/server/src/pgStateStore.ts
+    - packages/server/test/pgStateStore.test.ts
     - packages/core/src/objectStoreService/repository.ts
     - packages/core/src/device/mailboxRepository.ts
     - packages/server/src/pgStoreRepository.ts
@@ -27,7 +29,7 @@ code:
 
 | 边界 | 权威内容 | 约束 |
 |---|---|---|
-| `PgStateStore` | 节点、SK、加密 secret、通用配置/派生进度 | JSON KV 提供原子的 putIfAbsent/CAS，Registry patch 与设备 presence 使用行级更新 |
+| `PgStateStore` | 节点、SK、加密 secret、Agent 与任务、通用配置/派生进度 | JSON KV 提供原子的 putIfAbsent/CAS，Registry patch 与设备 presence 使用行级更新 |
 | `PgStoreRepository` | 对象、上传、幂等、call reservation、share、后端引用 | 多记录转换属于命名领域操作，事务不接受网络回调 |
 | `PgMailboxRepository` | durable operation 与 lease | pending 配额与 enqueue 同事务，领取/完成按身份、revision 和租约条件更新 |
 | `PgEventRepository` | 主题代际、事件与幂等回执 | 代际与 Registry binding 同事务维护，通知仅提示查阅 PG |
@@ -41,6 +43,8 @@ Store `beginUpload` 在同一事务内绑定幂等身份、读取并锁定 activ
 
 Mailbox enqueue 用每设备 advisory transaction lock 保护准确 pending 计数及幂等插入。claim 候选先由 core 复核权限，PG 条件更新再次确认 immutable device/key 身份、revision、总 TTL 与可领取状态；renew/complete 再比较 leaseId 和未过期 lease。它不是 FIFO，也不承诺跨设备安装的 exactly-once。
 
-Schema 创建/升级使用受 advisory lock 保护的 PG 事务；失败阻止业务就绪。新部署没有旧 KV/SQLite 导入、双写或兼容 keyspace。SDK 嵌入者必须显式注入所需领域仓库；测试内存实现不是生产持久层。
+[收件箱订阅](../protocol/agent-collaboration.mdx#收件箱订阅)使用 `tb_kv` 上的局部表达式索引 `tb_pending_tasks`。它直接索引 pending 任务行，覆盖升级前的待办与旧副本的写入，随任务事务变更，无需回填或双写。首次创建索引需扫描现有表，建索引期间会阻塞该表写入，大库升级应预留时间。
+
+领域仓库的 Schema 创建和升级使用受 advisory lock 保护的 PG 事务，失败阻止业务就绪。新部署没有旧 KV/SQLite 导入、双写或兼容 keyspace。SDK 嵌入者必须显式注入所需领域仓库，测试内存实现不是生产持久层。
 
 详见 [Default Store](../store/default-store.mdx)、[Mailbox](../device/durable-mailbox.mdx)、[持久事件主题](../events/durable-topics.mdx)、[数据库维护](./maintenance-and-keys.mdx)。
