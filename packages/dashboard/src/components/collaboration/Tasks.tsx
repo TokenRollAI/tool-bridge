@@ -1,0 +1,203 @@
+import { type AgentTask, parseAgentTarget, sessionProofOf } from '@tool-bridge/sdk/client'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, Spinner } from '@tokenroll/juice/primitives'
+import { useState } from 'react'
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Textarea } from '@/components/ui/textarea'
+import { Button } from '@/components/ui/button'
+import { useConn } from '@/lib/session-context'
+import { Badge } from '@/components/ui/badge'
+import { Label } from '@/components/ui/label'
+import { useKeyBase } from '@/lib/queries'
+import { withClient } from '@/lib/api'
+import { collaborationError, localTime, useCollaborationAction } from './shared'
+import { useAgentWindow } from './agent-window-context'
+import { Address } from './Address'
+
+const states: Record<AgentTask['state'], string> = {
+  pending: '待领取', claimed: '进行中', completed: '已交付', declined: '已拒绝',
+  cancelled: '已取消', expired: '已失效', needs_review: '待核查',
+}
+
+function taskHint(task: AgentTask | undefined, inbox: boolean) {
+  switch (task?.state) {
+    case 'pending': return inbox ? '领取前请核实发送方、任务与资源版本。' : '等待接收方领取，领取前可以取消。'
+    case 'claimed': return inbox ? '任务需自行完成，报告由领取会话提交。' : '接收方已领取，正在等待报告。'
+    case 'completed': return '任务已交付，可对照任务说明核查报告。'
+    case 'declined': return '接收方已拒绝任务，可查看原因。'
+    case 'cancelled': return '委托已取消，无法再领取。'
+    case 'expired': return '委托已失效，无法再领取。'
+    case 'needs_review': return '任务尚未交付，系统不会自动重派。'
+    default: return '查看任务说明和最新进展。'
+  }
+}
+
+function StateBadge({ state }: { state: AgentTask['state'] }) {
+  return (
+    <Badge variant={state === 'completed' ? 'ok' : state === 'needs_review' ? 'warn' : 'secondary'}>
+      {states[state]}
+    </Badge>
+  )
+}
+
+export function TaskRow({ task, view }: { task: AgentTask, view: () => void }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+      <div className="min-w-0 flex-1 basis-60 space-y-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <StateBadge state={task.state} />
+          <code className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.to}</code>
+        </div>
+        <p className="line-clamp-2 text-sm [overflow-wrap:anywhere]">{task.instruction}</p>
+        <p className="text-xs text-muted-foreground">
+          {localTime(task.updatedAt)}
+          {' '}
+          更新
+        </p>
+      </div>
+      <Button className="min-h-9" onClick={view} size="sm" variant="outline">{task.report ? '查看报告' : '查看委托'}</Button>
+    </li>
+  )
+}
+
+export function TaskSheet({ id, inbox, close, refresh, openSession }: {
+  close: () => void
+  id: string
+  inbox: boolean
+  openSession: (name: string) => void
+  refresh: () => void
+}) {
+  const conn = useConn()
+  const { session } = useAgentWindow()
+  const { busy, run, error } = useCollaborationAction()
+  const [report, setReport] = useState('')
+  const [confirm, setConfirm] = useState<'cancel' | 'decline'>()
+  const cache = useQueryClient()
+  const queryKey = [...useKeyBase(), 'collaboration-task', id, session?.sessionId]
+  const detail = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => withClient(conn, client => client.tasks.get({ id }, { signal })),
+    gcTime: 0, retry: false, staleTime: 0, refetchOnWindowFocus: false,
+  })
+  const task = detail.isError ? undefined : detail.data
+  const target = task && parseAgentTarget(task.to)
+  const matching = session && target && session.name === target.name && (!target.sessionId || session.sessionId === target.sessionId)
+  const canReport = inbox && matching && task?.state === 'claimed' && task.claimantId === session.sessionId
+  const disabled = busy || detail.isFetching
+  const update = (result: AgentTask) => {
+    cache.setQueryData(queryKey, result)
+    refresh()
+  }
+
+  function finish(action: 'complete' | 'decline') {
+    if (!session || !canReport || !report.trim()) return
+    void run((client, options) => client.tasks[action]({ id, session: sessionProofOf(session), report: report.trim() }, options), update)
+  }
+
+  function confirmEnd() {
+    setConfirm(undefined)
+    if (confirm === 'decline') finish('decline')
+    if (confirm === 'cancel' && task?.state === 'pending' && !inbox) {
+      void run((client, options) => client.tasks.cancel({ id }, options), update)
+    }
+  }
+
+  return (
+    <Sheet onOpenChange={next => !next && !busy && close()} open side="right">
+      <SheetContent className="bg-panel" showCloseButton={!busy}>
+        <SheetHeader>
+          <SheetTitle>委托详情</SheetTitle>
+          <SheetDescription>{taskHint(task, inbox)}</SheetDescription>
+        </SheetHeader>
+        <SheetBody className="space-y-5 text-sm [overflow-wrap:anywhere]">
+          {detail.isPending && <Spinner size="xs" />}
+          {detail.isError && <Alert role="alert" tone="danger">{collaborationError(detail.error)}</Alert>}
+          {task && (
+            <>
+              <div className="flex flex-wrap items-center gap-3">
+                <StateBadge state={task.state} />
+                <span className="text-xs text-muted-foreground">
+                  {task.state === 'pending' || task.state === 'claimed'
+                    ? localTime(task.expiresAt) + ' 到期'
+                    : localTime(task.updatedAt) + ' 更新'}
+                </span>
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-medium">接收方</h3>
+                <Address value={task.to} />
+                <p className="text-xs text-muted-foreground">{'发送方密钥 ID · ' + task.senderId}</p>
+              </div>
+              <div className="space-y-2">
+                <h3 className="font-medium">任务说明</h3>
+                <p className="whitespace-pre-wrap leading-relaxed">{task.instruction}</p>
+              </div>
+              {task.reference && (
+                <div className="space-y-1">
+                  <h3 className="font-medium">资源引用</h3>
+                  <Address value={task.reference} />
+                  <p className="text-xs text-muted-foreground">{'版本 · ' + task.version}</p>
+                </div>
+              )}
+              {task.report && (
+                <div className="space-y-2 border-t border-border/60 pt-4">
+                  <h3 className="font-medium">{task.state === 'declined' ? '拒绝原因' : '交付报告'}</h3>
+                  <p className="whitespace-pre-wrap leading-relaxed">{task.report}</p>
+                </div>
+              )}
+              {task.state === 'needs_review' && <Alert tone="warn">任务未交付，请先与领取方核实执行情况，再决定是否发起新委托。</Alert>}
+              {inbox && task.state === 'pending' && !matching && (
+                <p className="text-muted-foreground">
+                  {target?.sessionId ? '仅指定的会话可以领取。' : '需要打开 ' + target?.name + ' 的会话才能领取。'}
+                </p>
+              )}
+              {inbox && task.state === 'claimed' && !canReport && <p className="text-muted-foreground">只有领取任务的会话可以提交报告。</p>}
+              {canReport && (
+                <div className="space-y-2">
+                  <Label htmlFor="task-report">报告或拒绝原因</Label>
+                  <Textarea autoComplete="off" disabled={busy || !!confirm} id="task-report" maxLength={8000} onChange={e => setReport(e.target.value)} rows={6} value={report} />
+                </div>
+              )}
+              <div className="text-xs text-muted-foreground">
+                委托 ID
+                <Address label="复制委托 ID" value={task.id} />
+              </div>
+            </>
+          )}
+          {error && <Alert role="alert" tone="danger">{error}</Alert>}
+        </SheetBody>
+        {confirm
+          ? (
+              <SheetFooter className="sm:flex-col">
+                <Alert role="alert" tone="warn">
+                  {confirm === 'cancel' ? '取消后接收方将无法领取这项委托。' : '将把填写的原因发给委托方，并结束这项任务。'}
+                </Alert>
+                <div className="flex justify-end gap-2">
+                  <Button onClick={() => setConfirm(undefined)} variant="ghost">返回</Button>
+                  <Button disabled={disabled} onClick={confirmEnd} variant="destructive">{confirm === 'cancel' ? '确认取消' : '确认拒绝'}</Button>
+                </div>
+              </SheetFooter>
+            )
+          : (
+              <SheetFooter>
+                <Button disabled={disabled} onClick={() => void detail.refetch()} variant="ghost">刷新状态</Button>
+                {task?.state === 'pending' && !inbox && (
+                  <Button disabled={disabled} onClick={() => setConfirm('cancel')} variant="outline">取消委托</Button>
+                )}
+                {inbox && task?.state === 'pending' && !session && target && !target.sessionId && (
+                  <Button disabled={disabled} onClick={() => openSession(target.name)}>打开会话</Button>
+                )}
+                {inbox && task?.state === 'pending' && matching && session && (
+                  <Button disabled={disabled} onClick={() => void run((client, options) => client.tasks.claim({ id, session: sessionProofOf(session) }, options), update)}>领取任务</Button>
+                )}
+                {canReport && (
+                  <>
+                    <Button disabled={disabled || !report.trim()} onClick={() => setConfirm('decline')} variant="outline">拒绝任务</Button>
+                    <Button disabled={disabled || !report.trim()} onClick={() => finish('complete')}>提交报告</Button>
+                  </>
+                )}
+              </SheetFooter>
+            )}
+      </SheetContent>
+    </Sheet>
+  )
+}
