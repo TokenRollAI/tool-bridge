@@ -130,10 +130,15 @@ export function ToolsPage() {
             </InputGroupAddon>
           )}
         </InputGroup>
-        <Button className="h-10 shrink-0 px-5" disabled={!draft.trim()} type="submit">
-          <Search />
-          全局搜索
-        </Button>
+        <div className="grid shrink-0 grid-cols-2 gap-2">
+          <Button className="h-10" disabled={!draft.trim()} type="submit">
+            <Search />
+            全局搜索
+          </Button>
+          <Button asChild className="h-10" variant="outline">
+            <Link to="/search?scope=resources">查找资源</Link>
+          </Button>
+        </div>
       </form>
 
       <div className="mt-6">
