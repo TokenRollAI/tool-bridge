@@ -5,9 +5,10 @@ const sdkDeviceSource = fileURLToPath(new URL('../sdk/src/device/index.ts', impo
 const sdkClientSource = fileURLToPath(new URL('../sdk/src/client/index.ts', import.meta.url))
 const sdkStoreSource = fileURLToPath(new URL('../sdk/src/store/index.ts', import.meta.url))
 
-// 打包为单文件 ESM bin(node22 目标);banner 注入 shebang 使 dist/index.js 可直接执行。
+// 分别打包 ESM bin 和可选 Pi 扩展(node22 目标);banner 注入 shebang 使 dist/index.js 可直接执行。
 export default defineConfig({
-  entry: { index: 'src/index.ts' },
+  entry: { 'index': 'src/index.ts', 'project-pi': 'src/project/pi.ts' },
+  external: ['@earendil-works/pi-coding-agent'],
   format: ['esm'],
   target: 'node22',
   clean: true,
@@ -23,7 +24,7 @@ export default defineConfig({
     '@tool-bridge/sdk/store',
     'chokidar',
   ],
-  // CLI 是单文件产物。workspace 内直接从 SDK 源入口打包，避免把 SDK
+  // 每个入口是单文件产物。workspace 内直接从 SDK 源入口打包，避免把 SDK
   // 已内联的 core/zod 产物再嵌一遍；源码仍只能通过同一公开子入口导入。
   esbuildOptions(options) {
     options.alias = {

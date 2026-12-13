@@ -1,18 +1,16 @@
-import { createInterface } from 'node:readline/promises'
+import { isCancel, password, text } from '@clack/prompts'
 import { Command } from 'commander'
 import { resolveTarget, withGlobalOpts } from '../args'
 import { readConfig, writeConfig } from '../config'
 import { printJson, printLine } from '../output'
 import { apiFetch, CliError } from '../http'
 
-/** 交互式读取一行(仅在缺 flag 且为 TTY 时用;SK 明文回显,见交付说明的偏差项)。 */
-async function prompt(question: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  try {
-    return (await rl.question(question)).trim()
-  } finally {
-    rl.close()
-  }
+/** Keep prompts out of JSON output and never echo a pasted credential. */
+async function prompt(message: string, secret = false): Promise<string> {
+  const ask = secret ? password : text
+  const value = await ask({ message, output: process.stderr })
+  if (isCancel(value)) throw new CliError('Login cancelled')
+  return value.trim()
 }
 
 /**
@@ -32,7 +30,7 @@ export function loginCommand() {
       let baseUrl = opts.baseUrl ?? process.env.TB_BASE_URL
       let sk = opts.sk ?? process.env.TB_SK
       if (!baseUrl && process.stdin.isTTY) baseUrl = await prompt('Gateway base URL: ')
-      if (!sk && process.stdin.isTTY) sk = await prompt('Secret Key (SK): ')
+      if (!sk && process.stdin.isTTY) sk = await prompt('Secret Key (SK)', true)
       if (!baseUrl)
         throw new CliError('base URL is required (pass --base-url or set TB_BASE_URL)')
       if (!sk) throw new CliError('SK is required (pass --sk or set TB_SK)')

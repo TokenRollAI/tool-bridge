@@ -1,0 +1,136 @@
+import type { DeviceCallContext } from '@tool-bridge/sdk/device'
+import {
+  type DeviceAbortSignal,
+  type DeviceExpose,
+  isTBError,
+  OperationRegistry,
+  TBError,
+} from '@tool-bridge/core'
+import { createStructuredCommandRuntime } from '@tool-bridge/core/node'
+import { listProjectGrants, type ProjectGrant, requireProjectGrant } from './grants'
+import { projectInputs } from './contract'
+import { projectOrigin } from './address'
+import { ProjectFiles } from './files'
+
+interface Invocation {
+  authorize: () => void
+  grant: ProjectGrant
+  signal: DeviceAbortSignal
+}
+
+function projectOperations(first: ProjectGrant) {
+  const files = new ProjectFiles(first.root)
+  // These are literal, operator-approved presets. Neither the client nor the model supplies argv or cwd.
+  const runner = createStructuredCommandRuntime({
+    path: 'project',
+    version: 1,
+    description: 'Bound project commands',
+    commands: [
+      {
+        name: 'diff',
+        description: 'Summarize unstaged changes',
+        executable: 'git',
+        argv: ['--no-pager', '-c', 'core.fsmonitor=false', 'diff', '--no-ext-diff', '--no-textconv', '--stat', '--', '.'],
+        cwd: first.root,
+        effect: 'read',
+      },
+      {
+        name: 'test',
+        description: 'Execute project code locally as the device user',
+        // A standalone Bun build's execPath is tb itself, not a Node test runner.
+        executable: process.versions.bun ? 'node' : process.execPath,
+        argv: ['--test'],
+        cwd: first.root,
+        effect: 'write',
+      },
+    ],
+  })
+
+  return new OperationRegistry<Invocation>()
+    .register('info', {
+      description: 'Get your current project binding and granted operations. No local paths.',
+      effect: 'read', confirm: false, inputSchema: projectInputs.info,
+    }, (_, { grant }) => ({
+      name: grant.name, deviceId: grant.deviceId, binding: grant.binding, editable: grant.editable,
+      commands: grant.commands, ...(grant.expiresAt ? { expiresAt: grant.expiresAt } : {}),
+    }))
+    .register('list', {
+      description: 'List one directory in this project',
+      effect: 'read', confirm: false, inputSchema: projectInputs.list,
+    }, ({ path }) => files.list(path))
+    .register('read', {
+      description: 'Read a visible UTF-8 project file with its content version',
+      effect: 'read', confirm: false, inputSchema: projectInputs.read,
+    }, ({ path }) => files.read(path))
+    .register('grep', {
+      description: 'Search visible project file contents on the device',
+      effect: 'read', confirm: false, inputSchema: projectInputs.grep,
+    }, ({ pattern, path, glob, literal, ignoreCase, limit }) =>
+      files.grep(pattern, path, { glob, literal, ignoreCase, limit }))
+    .register('edit', {
+      description: 'Apply exact edits to an existing file at its last read version, if granted',
+      effect: 'write', inputSchema: projectInputs.edit,
+    }, ({ path, version, edits }, { grant, authorize }) => {
+      if (!grant.editable) throw new TBError('permission_denied', 'This project grant is read-only')
+      return files.edit(path, version, edits, authorize)
+    })
+    .register('run', {
+      description: 'Run a preset listed in info in the project directory. Tests execute project code.',
+      effect: 'destructive', confirm: true, inputSchema: projectInputs.run,
+    }, ({ command }, { grant, signal }) => {
+      if (!grant.commands.includes(command)) throw new TBError('permission_denied', 'Command not granted for this project')
+      return runner.invoke(command === 'node --test' ? 'test' : 'diff', {}, { signal })
+    })
+}
+
+export function createProjectRuntime(baseUrl: string, deviceId: string) {
+  const origin = projectOrigin(baseUrl)
+  const grants = listProjectGrants(origin, deviceId)
+  if (!grants.length) throw new TBError('not_found', 'No active shares for this gateway and device. Run tb share first.')
+  const projects = new Map<string, { first: ProjectGrant, name: string, ops: ReturnType<typeof projectOperations> }>()
+  const nodes: NonNullable<DeviceExpose['nodes']> = []
+  for (const grant of grants) {
+    const path = `projects/${grant.name}`
+    if (projects.has(path)) continue
+    const ops = projectOperations(grant)
+    projects.set(path, { first: grant, ops, name: grant.name })
+    nodes.push({
+      path, kind: 'tool', description: `Remote project ${grant.name}. Call info to check your grant.`,
+      cmds: ops.list(),
+    })
+  }
+
+  return {
+    nodes,
+    async invoke(
+      mount: string,
+      command: string,
+      call: { arguments: Record<string, unknown>, context?: DeviceCallContext, signal: DeviceAbortSignal },
+    ) {
+      const project = projects.get(mount)
+      if (!project) throw TBError.notFound('Project is not available')
+      // Check the trusted caller both on entry and after any wait for an edit lock.
+      const authorize = () => {
+        const ctx = call.context
+        if (call.signal.aborted || !ctx?.caller.keyId || !(Date.parse(ctx.expiresAt) > Date.now())) {
+          throw new TBError('permission_denied', 'A current authenticated device call is required')
+        }
+        const grant = requireProjectGrant(origin, deviceId, project.name, ctx.caller.keyId)
+        const { first } = project
+        if (grant.root !== first.root || grant.ino !== first.ino || grant.dev !== first.dev
+          || grant.birthtimeNs !== first.birthtimeNs || (command !== 'info' && grant.binding !== call.arguments.binding)) {
+          throw new TBError('conflict', 'Project binding changed. Inspect the project and reopen it.')
+        }
+        return grant
+      }
+      try {
+        const result = await project.ops.invoke(command, call.arguments, { grant: authorize(), signal: call.signal, authorize })
+        if (command !== 'edit' && command !== 'run') authorize()
+        return result
+      } catch (error) {
+        if (isTBError(error)) throw error
+        throw new TBError('unavailable', 'Project operation failed on the device')
+      }
+    },
+  }
+}

@@ -1,4 +1,5 @@
 import { CommanderError, type CommandUnknownOpts } from 'commander'
+import { isTBError } from '@tool-bridge/core'
 import { buildProgram } from './program'
 import { reportError } from './output'
 import { CliError } from './http'
@@ -56,11 +57,12 @@ export async function runMain(
       )
       return { ok: false, kind: 'commander', code: error.code }
     }
-    reportError(parsedJsonMode(program), error, 1, program.args[0] === 'sub' ? process.stderr : process.stdout)
+    const failure = isTBError(error) ? new CliError(error.message, error.code, error.retryable) : error
+    reportError(parsedJsonMode(program), failure, 1, program.args[0] === 'sub' ? process.stderr : process.stdout)
     return {
       ok: false,
       kind: 'action',
-      ...(error instanceof CliError && error.code !== undefined ? { code: error.code } : {}),
+      ...(failure instanceof CliError && failure.code !== undefined ? { code: failure.code } : {}),
     }
   }
 }

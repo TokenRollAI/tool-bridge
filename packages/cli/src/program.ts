@@ -8,6 +8,7 @@ import { deploymentCommand } from './commands/deployment'
 import pkg from '../package.json' with { type: 'json' }
 import { feedbackCommand } from './commands/feedback'
 import { connectCommand } from './commands/connect'
+import { projectCommand } from './commands/project'
 import { skillCommand } from './commands/skillhub'
 import { daemonCommand } from './commands/daemon'
 import { deviceCommand } from './commands/device'
@@ -20,6 +21,7 @@ import { whoamiCommand } from './commands/whoami'
 import { loginCommand } from './commands/login'
 import { mountCommand } from './commands/mount'
 import { storeCommand } from './commands/store'
+import { shareCommand } from './commands/share'
 import { callCommand } from './commands/call'
 import { helpCommand } from './commands/help'
 import { noteCommand } from './commands/note'
@@ -107,6 +109,8 @@ Operational feedback (when troubleshooting):
   program.addCommand(ctxCommand())
   program.addCommand(storeCommand())
   program.addCommand(skillCommand())
+  program.addCommand(shareCommand())
+  program.addCommand(projectCommand())
   program.addCommand(connectCommand())
   program.addCommand(daemonCommand())
   program.addCommand(deviceCommand())

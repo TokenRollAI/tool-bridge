@@ -69,6 +69,7 @@ function daemonInstallCommand() {
   return withDeviceConnectionGlobalOpts(new Command('install'))
     .description('Install or update the local device as a persistent systemd user service')
     .argument('[url]', 'Gateway base URL (mutually exclusive with --base-url)')
+    .option('--projects', 'Serve approved projects only (tb share). No general shell or fs.')
     .option('--device-id <id>', 'Override stable local device id')
     .option('--path <path>', 'Mount path (default: device/<device-id>)')
     .option(
