@@ -112,6 +112,25 @@ describe('Pi project adapter', () => {
     expect(project.edit).not.toHaveBeenCalled()
   })
 
+  it('exposes zero-based pagination on a review and preserves its continuation', async () => {
+    vi.stubEnv('TB_PROJECT_REVIEW', '1')
+    try {
+      const { project, emit, run, tools } = fixture()
+      open.mockResolvedValue({ ...project, review: { revision: 'tb-project-v1:' + 'a'.repeat(64) } })
+      await emit('session_start')
+      for (const name of ['ls', 'grep']) {
+        expect(tools.get(name)?.parameters).toMatchObject({ properties: { offset: { minimum: 0 } } })
+      }
+      project.list.mockResolvedValue({ entries: [{ name: 'a.ts', kind: 'file' }], truncated: true, nextOffset: 501 })
+      expect(await run('ls', { path: 'src', offset: 500, limit: 1 })).toContain('offset=501')
+      expect(project.list).toHaveBeenCalledWith('src', { offset: 500, limit: 1 })
+      await run('grep', { pattern: 'fee', offset: 210, literal: true })
+      expect(project.grep).toHaveBeenCalledWith('fee', '.', expect.objectContaining({ offset: 210, literal: true }))
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('requires a prior read, checks versions and rejects stale edits until a new read', async () => {
     const { project, emit, run } = fixture()
     await emit('session_start')

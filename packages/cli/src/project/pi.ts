@@ -4,6 +4,7 @@ import {
 } from '@earendil-works/pi-coding-agent'
 import { writeSync } from 'node:fs'
 import type { ProjectClient } from './client'
+import { renderReviewRows } from './reviewOutput'
 
 type NativeTool = ReturnType<typeof createReadTool>
 
@@ -54,6 +55,24 @@ function listing(text: string, partial: boolean, empty: string) {
   const head = truncateHead(text)
   if (head.truncated || partial) return textResult(`${head.content}\n[Partial result. Narrow the path or search.]`)
   return textResult(text || empty)
+}
+
+// Pi keeps the native parameter names. Only task launches need an offset
+// for directory entries and search results. Authorization comes from the
+// descriptor and the gateway, never from this schema hint.
+function reviewPaging(tool: NativeTool) {
+  if (process.env.TB_PROJECT_REVIEW !== '1') return tool
+  const shape = tool.parameters as { properties: Record<string, unknown> }
+  return {
+    ...tool,
+    parameters: {
+      ...shape,
+      properties: {
+        ...shape.properties,
+        offset: { type: 'integer', minimum: 0, description: 'Zero-based result offset. Use the continuation returned by this tool.' },
+      },
+    },
+  }
 }
 
 function reportStartup(message: 'ready' | 'failed'): void {
@@ -151,19 +170,31 @@ export default function projectPi(pi: Pi, open: () => Promise<ProjectClient> = a
     return textResult(`Edited ${path} on the remote device.`, { version: updated.version })
   })
 
-  register<{ limit?: number, path?: string }>(createLsTool(cwd), 'List a project-relative directory.', async (project, input) => {
+  register<{ limit?: number, offset?: number, path?: string }>(reviewPaging(createLsTool(cwd)), 'List a project-relative directory.', async (project, input) => {
     const limit = positive(input.limit ?? 500)
-    const { entries, truncated } = await project.list(pathOf(input.path ?? '.'))
+    const path = pathOf(input.path ?? '.')
+    const offset = input.offset ?? 0
+    if (!project.review && input.offset !== undefined) throw new Error('Paging requires a verified project review')
+    const { entries, truncated, nextOffset } = project.review
+      ? await project.list(path, { limit, offset })
+      : await project.list(path)
     const lines = entries.slice(0, limit).map(e => e.kind === 'directory' ? e.name + '/' : e.name)
+    if (project.review) return textResult(renderReviewRows(lines, '(empty directory)', offset, nextOffset !== undefined))
     return listing(lines.join('\n'), truncated || entries.length > limit, '(empty directory)')
   })
 
-  type GrepInput = { context?: number, glob?: string, ignoreCase?: boolean, limit?: number, literal?: boolean, path?: string, pattern: string }
-  register<GrepInput>(createGrepTool(cwd), 'Search remote file content. Use read for surrounding lines.', async (project, input) => {
+  type GrepInput = { context?: number, glob?: string, ignoreCase?: boolean, limit?: number, literal?: boolean, offset?: number, path?: string, pattern: string }
+  register<GrepInput>(reviewPaging(createGrepTool(cwd)), 'Search remote file content. Use read for surrounding lines.', async (project, input) => {
     const { pattern, path = '.', context = 0, glob, literal, ignoreCase, limit } = input
     if (context !== 0) throw new Error('Remote grep does not support context lines. Use read with offset and limit.')
-    const { matches, truncated } = await project.grep(pattern, pathOf(path), { glob, literal, ignoreCase, limit })
-    return listing(matches.map(m => `${m.path}:${m.line}: ${m.text}`).join('\n'), truncated, 'No matches found')
+    const offset = input.offset ?? 0
+    if (!project.review && input.offset !== undefined) throw new Error('Paging requires a verified project review')
+    const { matches, truncated, nextOffset } = await project.grep(pattern, pathOf(path), {
+      glob, literal, ignoreCase, limit, ...(project.review && { offset }),
+    })
+    const rows = matches.map(m => `${m.path}:${m.line}: ${m.text}`)
+    if (project.review) return textResult(renderReviewRows(rows, 'No matches found', offset, nextOffset !== undefined, truncated))
+    return listing(rows.join('\n'), truncated, 'No matches found')
   })
 
   register<{ command: string, timeout?: number }>(createBashTool(cwd), 'Run an exact approved remote project command. No local shell.', async (project, input) => {

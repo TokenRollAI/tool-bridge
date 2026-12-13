@@ -25,6 +25,7 @@ export async function startPi(path: string, target: Target, access: ProjectAcces
     for (const key of Object.keys(process.env)) {
       if (key.startsWith('TB_') && key !== 'TB_PROJECT_PATH' && key !== 'TB_PROJECT_READY_FD') delete env[key]
     }
+    if ('review' in access) env.TB_PROJECT_REVIEW = '1'
     const child = spawn('pi', [
       '--no-builtin-tools', '--no-extensions', '--no-mcp', '--no-skills', '--no-prompt-templates',
       '--no-themes', '--no-context-files', '--no-approve', '--no-session', '-e', extension,
