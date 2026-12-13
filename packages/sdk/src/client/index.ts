@@ -2,7 +2,9 @@
 export {
   createToolBridgeClient,
   pairingOrigin,
+  parseAgentSession,
   parseNameSuggestionInput,
+  sessionProofOf,
   ToolBridgeClientError,
 } from './client'
 export type {
@@ -117,6 +119,10 @@ export type {
 } from '@tool-bridge/core/device'
 export { fixedControlPlaneOpenApi, formatResourceUri, parseResourceUri, RESOURCE_KINDS } from '@tool-bridge/core/protocol'
 export type { DiscoverInput, DiscoverResult, ResourceHit, ResourceKind, ResourceUri } from '@tool-bridge/core/protocol'
+export { parseAgentTarget } from '@tool-bridge/core/protocol'
+export type {
+  AgentListInput, AgentProfile, AgentRegisterInput, AgentSession, AgentTask, SessionProof, TaskCreateInput, TaskListInput,
+} from '@tool-bridge/core/protocol'
 
 export type { FixedControlPlaneOpenApi, NameSuggestion, NameSuggestionInput } from '@tool-bridge/core/protocol'
 

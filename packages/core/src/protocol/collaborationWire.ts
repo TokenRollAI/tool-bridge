@@ -1,0 +1,170 @@
+import { z } from 'zod/v4'
+import { parseResourceUri } from './discoverWire'
+import { TBError } from '../errors'
+
+// Keep the public types independent of Zod for neutral SDK consumers.
+export interface AgentProfile {
+  description: string
+  id: string
+  keyId: string
+  name: string
+  presence: 'offline' | 'online'
+  sessions: { expiresAt: string, id: string, uri: string }[]
+  uri: string
+}
+
+export interface SessionProof {
+  name: string
+  sessionId: string
+  /** Private proof, never part of a public session URI or task. */
+  token: string
+}
+
+export interface AgentSession extends SessionProof {
+  expiresAt: string
+}
+
+export interface AgentRegisterInput {
+  description?: string
+  name: string
+}
+
+export interface AgentListInput {
+  cursor?: string
+  limit?: number
+  name?: string
+}
+
+export interface TaskCreateInput {
+  instruction: string
+  /** A versioned reference carries no credentials or access grants. */
+  reference?: string
+  /** Reuse this caller-generated UUID when recovering a lost create response. */
+  requestId: string
+  to: string
+  version?: string
+}
+
+export interface TaskListInput {
+  box: 'inbox' | 'sent'
+  cursor?: string
+  limit?: number
+}
+
+export interface AgentTask extends TaskCreateInput {
+  claimantId?: string
+  createdAt: string
+  expiresAt: string
+  id: string
+  /** Stable recipient profile ID, distinct from the underlying key. */
+  recipientId: string
+  report?: string
+  /** Public sender key ID. */
+  senderId: string
+  state: 'cancelled' | 'claimed' | 'completed' | 'declined' | 'expired' | 'needs_review' | 'pending'
+  updatedAt: string
+}
+
+const namePattern = '[a-z][a-z0-9-]{0,47}'
+const name = z.string().regex(new RegExp('^' + namePattern + '$'))
+// Storage and idempotency keys are case-sensitive. A fresh serialization of
+// the same UUID (for example on a different host) must address the same task.
+const id = z.uuid().toLowerCase()
+const expiresAt = z.iso.datetime({ offset: true })
+// NUL and unpaired surrogates cannot round-trip through PostgreSQL jsonb.
+const storable = (value: string) => !value.includes('\0') && !/\p{Cs}/u.test(value)
+const description = z.string().max(200).refine(storable)
+const cursor = z.string().min(1).max(512).refine(storable).optional()
+const page = { cursor, limit: z.int().min(1).max(100).optional() }
+const agentUri = z.string().regex(new RegExp('^agent://' + namePattern + '$'))
+const sessionUri = z.string().regex(new RegExp('^session://' + namePattern + '/[0-9a-fA-F-]{36}$'))
+  .toLowerCase()
+  .refine(uri => id.safeParse(uri.split('/')[3]).success)
+const to = z.union([agentUri, sessionUri])
+
+/** Session destinations are scoped to collaboration. They are not catalog resources. */
+export function parseAgentTarget(value: string): { name: string, sessionId?: string } {
+  const parsed = to.safeParse(value)
+  if (!parsed.success) throw new TBError('invalid_argument', 'Invalid agent or session URI')
+  const [, , target, sessionId] = parsed.data.split('/')
+  return sessionId ? { name: target!, sessionId } : { name: target! }
+}
+
+const proof = z.strictObject({ name, sessionId: id, token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
+const session = proof.extend({ expiresAt })
+export const agentProfileSchema = z.strictObject({
+  id, keyId: id, name, description, uri: agentUri, presence: z.enum(['online', 'offline']),
+  sessions: z.array(z.strictObject({ id, expiresAt, uri: sessionUri })),
+}).refine(profile => profile.uri === 'agent://' + profile.name
+  && (profile.presence === 'online') === (profile.sessions.length > 0)
+  && profile.sessions.every(item => item.uri === 'session://' + profile.name + '/' + item.id)
+  && new Set(profile.sessions.map(item => item.id)).size === profile.sessions.length,
+'Inconsistent agent profile')
+
+export const agentInputs = {
+  register: z.strictObject({ name, description: description.optional() }),
+  list: z.strictObject({ ...page, name: name.optional() }),
+  open: z.strictObject({ name }),
+  heartbeat: proof,
+  close: proof,
+} as const
+
+export const agentResults = {
+  register: agentProfileSchema,
+  list: z.strictObject({ items: z.array(agentProfileSchema).max(100), cursor }),
+  open: session,
+  heartbeat: session,
+  close: z.strictObject({ closed: z.literal(true) }),
+} as const
+
+const nonblank = (max: number) => z.string().min(1).max(max).regex(/\S/).refine(storable)
+const report = nonblank(8000)
+const reference = z.string().min(1).max(512).refine((value) => {
+  try {
+    return parseResourceUri(value) !== null
+  } catch {
+    return false
+  }
+}, 'Invalid resource URI')
+const createFields = {
+  to, requestId: id, instruction: nonblank(4000),
+  reference: reference.optional().describe('Resource URI. Only send when a version is supplied.'),
+  version: nonblank(128).optional().describe('Referenced revision. Only send with reference.'),
+}
+const hasReferencePair = (value: TaskCreateInput) => (value.reference === undefined) === (value.version === undefined)
+const identity = z.strictObject({ id })
+const claim = identity.extend({ session: proof })
+const finish = claim.extend({ report })
+
+export const taskInputs = {
+  create: z.strictObject(createFields).refine(hasReferencePair, 'Supply both reference and version'),
+  list: z.strictObject({ box: z.enum(['inbox', 'sent']), ...page }),
+  get: identity,
+  cancel: identity,
+  claim,
+  complete: finish,
+  decline: finish,
+} as const
+
+export const agentTaskSchema = z.strictObject({
+  ...createFields, id, senderId: id, recipientId: id, createdAt: expiresAt, updatedAt: expiresAt, expiresAt,
+  state: z.enum(['pending', 'claimed', 'completed', 'declined', 'cancelled', 'expired', 'needs_review']),
+  claimantId: id.optional(), report: report.optional(),
+}).refine(hasReferencePair, 'Supply both reference and version').refine((task) => {
+  const finished = task.state === 'completed' || task.state === 'declined'
+  const claimed = finished || task.state === 'claimed' || task.state === 'needs_review'
+  if (finished !== (task.report !== undefined) || claimed !== (task.claimantId !== undefined)) return false
+  // Zod can run refinements even after a non-fatal field error.
+  const sessionId = task.to.split('/')[3]
+  return !sessionId || !claimed || task.claimantId === sessionId
+}, 'Inconsistent task state')
+
+export const taskResults = {
+  create: agentTaskSchema,
+  list: z.strictObject({ items: z.array(agentTaskSchema).max(100), cursor }),
+  get: agentTaskSchema,
+  cancel: agentTaskSchema.refine(task => task.state === 'cancelled'),
+  claim: agentTaskSchema.refine(task => task.state === 'claimed'),
+  complete: agentTaskSchema.refine(task => task.state === 'completed'),
+  decline: agentTaskSchema.refine(task => task.state === 'declined'),
+} as const
