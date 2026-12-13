@@ -363,10 +363,26 @@ describe('device-verified reviews', () => {
     expect(await json('task', 'grep', task.id, 'x', '--limit', '201')).toMatchObject({ code: 'invalid_argument' })
     expect(await json('task', 'read', task.id, '../other')).toMatchObject({ ok: false })
     expect(requests(fetcher).slice(1)).toEqual([
-      { action: 'check' }, { action: 'list' },
-      { action: 'grep', pattern: 'ok', path: 'src', literal: true, ignoreCase: true, limit: 5, glob: '*.ts' },
+      { action: 'check' }, { action: 'list', offset: 0 },
+      { action: 'grep', offset: 0, pattern: 'ok', path: 'src', literal: true, ignoreCase: true, limit: 5, glob: '*.ts' },
       ...Array.from({ length: 3 }, () => ({ action: 'read', path })),
     ].map(action => ['/~tasks/review', { ...action, id: task.id, session: proof }]))
+  })
+
+  it('continues exact directory and search requests and rejects invalid offsets before dispatch', async () => {
+    const fetcher = mock(session, { ...list, truncated: true, nextOffset: 501 }, { ...grep, truncated: true, nextOffset: 124 })
+    vi.stubEnv('TB_AGENT_SESSION_FILE', file)
+    await json('agent', 'open', name)
+    expect((await invoke('task', 'ls-files', task.id, 'src', '--offset', '500', '--limit', '1')).stdout).toContain('--offset 501')
+    expect(await json('task', 'grep', task.id, 'ok', 'src', '--offset', '123', '--literal')).toMatchObject({ nextOffset: 124 })
+    for (const offset of ['-1', '2.1', '1e3', '9007199254740992']) {
+      expect(await json('task', 'ls-files', task.id, '--offset', offset)).toMatchObject({ code: 'invalid_argument' })
+    }
+    expect(await json('task', 'ls-files', task.id, '--limit', '501')).toMatchObject({ code: 'invalid_argument' })
+    expect(requests(fetcher).slice(1)).toEqual([
+      ['/~tasks/review', { session: proof, id: task.id, action: 'list', path: 'src', offset: 500, limit: 1 }],
+      ['/~tasks/review', { session: proof, id: task.id, action: 'grep', path: 'src', offset: 123, pattern: 'ok', literal: true }],
+    ])
   })
 
   it('refuses a changed device, stale response or write in the Pi extension with no fallback', async () => {

@@ -59,19 +59,36 @@ describe('read-only Codex project review', () => {
       expect(tool.inputSchema.additionalProperties).toBe(false)
     }
     expect((await call('ls')).content).toEqual([{ type: 'text', text: 'src/' }])
-    expect(project.list).toHaveBeenCalledWith('.')
+    expect(project.list).toHaveBeenCalledWith('.', { offset: 0, limit: undefined })
     expect((await call('read', { path, offset: 2, limit: 1 })).content).toEqual([
       { type: 'text', text: '2\tb\n[Truncated. Continue with offset=3.]' },
     ])
     const options = { literal: true, ignoreCase: true, glob: '*.ts', limit: 5 }
     expect((await call('grep', { pattern: 'b', ...options })).content).toEqual([{ type: 'text', text: path + ':2:b' }])
-    expect(project.grep).toHaveBeenCalledWith('b', '.', options)
+    expect(project.grep).toHaveBeenCalledWith('b', '.', { ...options, offset: 0 })
     for (const args of [{ id: 'other' }, { session: {} }, { revision }, { offset: 0 }, { path: '../outside' }]) {
       expect((await call('read', { path, ...args })).isError).toBe(true)
     }
     expect(project.read).toHaveBeenCalledTimes(1)
     expect(project.edit).not.toHaveBeenCalled()
     expect(project.run).not.toHaveBeenCalled()
+  })
+
+  it('continues listings at the first unseen entry even when the host cuts a page short', async () => {
+    const { call, project } = await connect()
+    project.list.mockResolvedValue({
+      revision, entries: Array.from({ length: 300 }, (_, i) => ({ name: 'a'.repeat(190) + i, kind: 'file' })),
+      nextOffset: 800, truncated: true,
+    })
+    const response = await call('ls', { path: 'src', offset: 500, limit: 300 })
+    expect(project.list).toHaveBeenCalledWith('src', { offset: 500, limit: 300 })
+    const row = response.content[0]
+    if (row?.type !== 'text') throw new Error('Expected text')
+    const shown = row.text.split('\n').length - 1
+    expect(shown).toBeLessThan(300)
+    expect(row.text).toContain('offset=' + (500 + shown))
+    expect((await call('grep', { pattern: 'fee', offset: -1 })).isError).toBe(true)
+    expect(project.grep).not.toHaveBeenCalled()
   })
 
   it('redacts upstream failures and rejects a missing or conflicting revision before formatting', async () => {

@@ -2,7 +2,7 @@ import { type ProjectReview, type TaskReviewInput } from '@tool-bridge/sdk/clien
 import { agentInputs } from '@tool-bridge/core/protocol'
 import { createReadStream } from 'node:fs'
 import { z } from 'zod/v4'
-import { type GrepOptions, type ProjectEdit, projectResults, projectRevisionSchema } from './contract'
+import { type GrepOptions, type ListOptions, type ProjectEdit, projectResults, projectRevisionSchema } from './contract'
 import { deviceNameSchema, projectNameSchema, projectOrigin } from './address'
 import { callDirect, CliError, type Target, withClient } from '../http'
 
@@ -48,8 +48,9 @@ export async function openProject(target: Target, input: string, expectedBinding
 const reviewAccess = z.strictObject({ id: z.uuid(), session: agentInputs.heartbeat, revision: projectRevisionSchema })
 export type ProjectAccess = { binding: string } | { review: z.infer<typeof reviewAccess> }
 type DirectClient = Awaited<ReturnType<typeof openProject>>
-export type ProjectClient = Omit<DirectClient, 'info'> & {
+export type ProjectClient = Omit<DirectClient, 'info' | 'list'> & {
   info: Omit<DirectClient['info'], 'binding'>
+  list: (path: string, options?: ListOptions) => ReturnType<DirectClient['list']>
   review?: ProjectReview
 }
 
@@ -86,7 +87,7 @@ export async function openTaskProject(
   return {
     info: { name: name!, deviceId: deviceId!, editable: false, commands: [] },
     review: project,
-    list: path => reviewRequest(target, { id, session, action: 'list', path }).then(checked),
+    list: (path, options) => reviewRequest(target, { ...options, id, session, action: 'list', path }).then(checked),
     read: path => reviewRequest(target, { id, session, action: 'read', path }).then(checked),
     grep: (pattern, path, options) => reviewRequest(target, { ...options, id, session, action: 'grep', pattern, path }).then(checked),
     edit: denied,

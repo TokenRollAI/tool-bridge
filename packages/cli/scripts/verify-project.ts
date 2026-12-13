@@ -3,10 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { getRequestListener } from '@hono/node-server'
 import { Client } from '@modelcontextprotocol/client'
 import { execFile, spawn } from 'node:child_process'
+import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 /** Local only: use the built CLI, loopback HTTPS gateway, WSS and a real Pi extension. No model turn. */
 import { createServer } from 'node:https'
-import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { promisify } from 'node:util'
@@ -215,6 +215,27 @@ try {
       matches: [{ path: file, line: 1, text: content.trimEnd() }],
     })
 
+    // Both the edited formula and its test input contain 2. Each page must
+    // return exactly one of them, in the same revision, without repeating it.
+    const pattern = '2'
+    const original = await readFile(testFile, 'utf8')
+    const names = [file, basename(testFile)]
+    const hits = [
+      { path: file, line: 1, text: content.trimEnd() },
+      { path: basename(testFile), line: 1, text: original.trimEnd() },
+    ]
+    for (const [args, action, field, rows] of [
+      [task('ls-files'), 'list', 'entries', names.map(name => ({ name, kind: 'file' }))],
+      [task('grep', pattern, '--literal'), 'grep', 'matches', hits],
+    ] as const) {
+      const first = await run([...args, '--limit', '1'])
+      assert.deepEqual(first, {
+        action, revision: pinned.project.revision, [field]: [rows[0]], truncated: true, nextOffset: 1,
+      })
+      const last = await run([...args, '--limit', '1', '--offset', String(first.nextOffset)])
+      assert.deepEqual(last, { action, revision: pinned.project.revision, [field]: [rows[1]], truncated: false })
+    }
+
     // Exercise the same stdio child Codex starts, without requiring a model
     // or giving the host the gateway key. The child uses the saved login.
     const stdio = new Client({ name: 'review-check', version: '1.0' })
@@ -226,12 +247,22 @@ try {
       assert.deepEqual((await stdio.listTools()).tools.map(t => t.name).sort(), ['grep', 'ls', 'read'])
       const result = await stdio.callTool({ name: 'read', arguments: { path: file } })
       assert.deepEqual(result.content, [{ type: 'text', text: '1\t' + content.trimEnd() }])
+      for (const [name, query, rows] of [
+        ['ls', { limit: 1 }, names],
+        ['grep', { limit: 1, pattern, literal: true }, hits.map(m => m.path + ':' + m.line + ':' + m.text)],
+      ] as const) {
+        const first = await stdio.callTool({ name, arguments: query })
+        assert(Array.isArray(first.content) && first.content.length === 1 && first.content[0]?.type === 'text')
+        assert.equal(first.content[0].text.split('\n')[0], rows[0])
+        assert.match(first.content[0].text, /Continue with offset=1\b/)
+        const last = await stdio.callTool({ name, arguments: { ...query, offset: 1 } })
+        assert.deepEqual(last.content, [{ type: 'text', text: rows[1] }])
+      }
     } finally {
       await stdio.close()
     }
 
     // A different file changes the reviewed tree, even if the requested file is unchanged.
-    const original = await readFile(testFile, 'utf8')
     await writeFile(testFile, original + '// changed during review\n')
     const beforeReplay = revisionCalls
     const replay = await run([...request, '--request-id', pinned.requestId], author.secret)
@@ -303,7 +334,7 @@ try {
     await admin(['sk', 'disable', pairedKey.id])
     assert.equal((await closed)[0], 1)
     device = undefined
-    console.log('PASS: discovery, agent URI, short project name, local naming, pairing, HTTPS/WSS, Pi, read/grep/edit, Git, test, delegated report, verified project review, Codex stdio, replay, revision conflict, revoke, idle disconnect')
+    console.log('PASS: discovery, agent URI, short project name, local naming, pairing, HTTPS/WSS, Pi, read/grep/edit, Git, test, delegated report, verified project review, CLI and MCP pagination, Codex stdio, replay, revision conflict, revoke, idle disconnect')
   } finally {
     device?.kill()
     await hub.close()

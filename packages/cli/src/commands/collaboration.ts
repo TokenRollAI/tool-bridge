@@ -189,7 +189,18 @@ function showReview(result: TaskReviewResult, json: boolean) {
   } else {
     for (const match of result.matches) printLine(`${cell(match.path)}:${match.line}: ${plain(match.text)}`)
   }
-  if (result.truncated) printLine('[Partial result. Narrow the path or search.]')
+  if (result.nextOffset !== undefined) printLine(`[Next page: repeat with --offset ${result.nextOffset}]`)
+  else if (result.truncated) printLine('[Partial result. Read matching files for full lines.]')
+}
+
+function reviewPage(opts: { limit?: string, offset?: string }, max: number) {
+  const offset = Number(opts.offset ?? 0)
+  if ((opts.offset !== undefined && !/^\d+$/.test(opts.offset)) || !Number.isSafeInteger(offset)) {
+    throw new CliError('--offset must be a nonnegative integer.', 'invalid_argument')
+  }
+  const limit = parsePositiveInt(opts.limit, '--limit')
+  if (limit && limit > max) throw new CliError(`--limit must be between 1 and ${max}.`, 'invalid_argument')
+  return { offset, limit }
 }
 
 function addReviewCommands(group: Command) {
@@ -238,9 +249,12 @@ function addReviewCommands(group: Command) {
     }))
   group.addCommand(command('ls-files', 'List the visible files and directories in a verified review')
     .argument('[path]', 'Project-relative directory (default: root)')
+    .option('--limit <n>', 'Maximum entries (1–500)')
+    .option('--offset <n>', 'Zero-based entry offset (default: 0). Continue with nextOffset.')
     .action(async (id, path, opts) => {
+      const page = reviewPage(opts, 500)
       const { target, input } = await windowFor(id, opts)
-      showReview(await reviewRequest(target, { ...input, action: 'list', path }), opts.json)
+      showReview(await reviewRequest(target, { ...input, action: 'list', path, ...page }), opts.json)
     }))
   group.addCommand(command('read', 'Read a verified text file')
     .argument('<path>', 'Project-relative file')
@@ -254,13 +268,13 @@ function addReviewCommands(group: Command) {
     .option('--literal', 'Treat the pattern as literal text')
     .option('--ignore-case', 'Match case-insensitively')
     .option('--limit <n>', 'Maximum matches (1–200)')
+    .option('--offset <n>', 'Zero-based match offset (default: 0). Continue with nextOffset.')
     .option('--glob <pattern>', 'Restrict matching paths')
     .action(async (id, pattern, path, opts) => {
-      const limit = parsePositiveInt(opts.limit, '--limit')
-      if (limit && limit > 200) throw new CliError('--limit must be between 1 and 200.', 'invalid_argument')
+      const page = reviewPage(opts, 200)
       const { target, input } = await windowFor(id, opts)
       showReview(await reviewRequest(target, {
-        ...input, action: 'grep', pattern, path, limit, glob: opts.glob,
+        ...input, action: 'grep', pattern, path, ...page, glob: opts.glob,
         literal: opts.literal, ignoreCase: opts.ignoreCase,
       }), opts.json)
     }))
