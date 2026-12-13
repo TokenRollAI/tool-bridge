@@ -21,6 +21,7 @@
  */
 
 import type { SecretKey, TreeNode } from './types'
+import { AGENT_PREFIX, agentPrincipalActive, type AgentProfileCommit, type AgentTaskCommit, TASK_PREFIX, taskIndexKeys, taskPrincipalsActive } from './agentState'
 import { isKeyActive } from './auth/keyValidity'
 import { checkScopes } from './auth/scope'
 import { TBError } from './errors'
@@ -48,6 +49,9 @@ export function canIssueDeviceKey(key: SecretKey | undefined, id: string): boole
 }
 
 export interface StateStore {
+  commitAgentProfile?(change: AgentProfileCommit): Promise<boolean | 'denied'>
+  /** Atomically check principals, session revision and lease, then write task and indexes. */
+  commitAgentTask?(change: AgentTaskCommit): Promise<boolean | 'denied'>
   /** Atomic together with the pairing revision. No fallback to multiple independent puts. */
   commitDevicePairing?(change: PairingCommit): Promise<boolean | 'denied'>
   /**
@@ -130,6 +134,38 @@ export function prefixUpperBound(prefix: string): string | undefined {
 /** 进程内存实现:单测与 SDK 内嵌宿主用。 */
 export class MemoryStateStore implements StateStore {
   private m = new Map<string, unknown>()
+
+  async commitAgentProfile(change: AgentProfileCommit): Promise<boolean | 'denied'> {
+    const { before, next } = change
+    const id = AGENT_PREFIX + next.name
+    const hash = this.m.get(KEY_SK_ID + next.keyId)
+    const key = typeof hash === 'string' ? this.m.get(KEY_SK_HASH + hash) as SecretKey | undefined : undefined
+    if (!agentPrincipalActive(change, key, new Date().toISOString())) return 'denied'
+    if (before && Date.now() >= Date.parse(before)) return false
+    return this.compareAndSwap(id, next.revision === 1 ? null : next.revision - 1, next)
+  }
+
+  async commitAgentTask(change: AgentTaskCommit): Promise<boolean | 'denied'> {
+    const { agentName, agentRevision, before, next } = change
+    const { task, recipientKeyId, revision } = next
+    const keys = [task.senderId, recipientKeyId].flatMap((id) => {
+      const hash = this.m.get(KEY_SK_ID + id)
+      const sk = typeof hash === 'string' ? this.m.get(KEY_SK_HASH + hash) : undefined
+      return sk ? [sk as SecretKey] : []
+    })
+    if (!taskPrincipalsActive(change, keys, new Date().toISOString())) return 'denied'
+    const agent = this.m.get(AGENT_PREFIX + agentName) as { revision: number } | undefined
+    if (agent?.revision !== agentRevision || Date.now() >= Date.parse(before)) return false
+    const key = TASK_PREFIX + task.id
+    const current = this.m.get(key) as { revision: number } | undefined
+    if (revision === 1) {
+      const indexes = taskIndexKeys(next)
+      if (current || indexes.some(index => this.m.has(index))) return false
+      for (const index of indexes) this.m.set(index, task.id)
+    } else if (current?.revision !== revision - 1) return false
+    this.m.set(key, next)
+    return true
+  }
 
   async commitDevicePairing(change: PairingCommit): Promise<boolean | 'denied'> {
     const { deviceId, expectedRevision, expiresAt, key, next } = change
