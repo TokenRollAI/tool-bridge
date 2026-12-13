@@ -122,6 +122,7 @@ export type { DiscoverInput, DiscoverResult, ResourceHit, ResourceKind, Resource
 export { parseAgentTarget } from '@tool-bridge/core/protocol'
 export type {
   AgentListInput, AgentProfile, AgentRegisterInput, AgentSession, AgentTask, SessionProof, TaskCreateInput, TaskListInput,
+  TaskWatchInput, TaskWatchResult,
 } from '@tool-bridge/core/protocol'
 
 export type { FixedControlPlaneOpenApi, NameSuggestion, NameSuggestionInput } from '@tool-bridge/core/protocol'

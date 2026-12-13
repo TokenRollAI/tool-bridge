@@ -100,6 +100,8 @@ const schemas = {
   TaskIdentity: taskInputs.get,
   TaskListInput: taskInputs.list,
   TaskListResult: taskResults.list,
+  TaskWatchInput: taskInputs.watch,
+  TaskWatchResult: taskResults.watch,
   Tree: treeJsonSchema,
 } as const
 
@@ -258,6 +260,7 @@ export const fixedControlPlaneOpenApi = {
     '/~agents/close': collaborationPost('closeAgentSession', 'SessionProof', 'AgentCloseResult', 'Closed agent session'),
     '/~tasks/create': collaborationPost('createTask', 'TaskCreateInput', 'AgentTask', 'New or previously accepted task for this request ID'),
     '/~tasks/list': collaborationPost('listTasks', 'TaskListInput', 'TaskListResult', 'Inbox or sent tasks'),
+    '/~tasks/watch': collaborationPost('watchTasks', 'TaskWatchInput', 'TaskWatchResult', 'Pending task IDs and inbox snapshot cursor. Does not claim tasks.'),
     '/~tasks/get': collaborationPost('getTask', 'TaskIdentity', 'AgentTask', 'Current task'),
     '/~tasks/cancel': collaborationPost('cancelTask', 'TaskIdentity', 'AgentTask', 'Cancelled pending task'),
     '/~tasks/claim': collaborationPost('claimTask', 'TaskClaimInput', 'AgentTask', 'Task claimed by this session'),

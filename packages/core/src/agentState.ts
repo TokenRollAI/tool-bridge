@@ -4,6 +4,8 @@ import { isKeyActive } from './auth/keyValidity'
 import { checkScopes } from './auth/scope'
 
 export const AGENT_PREFIX = 'agent:profile:'
+// Reserved paths cannot be registered as user-controlled event topics.
+export const inboxSignal = (agentId: string) => '~tasks/' + agentId
 export const TASK_PREFIX = 'agent:task:'
 export const taskRequestKey = (senderId: string, requestId: string) => 'agent:request:' + senderId + ':' + requestId
 export const taskBoxPrefix = (box: 'inbox' | 'sent', keyId: string) => 'agent:' + box + ':' + keyId + ':'

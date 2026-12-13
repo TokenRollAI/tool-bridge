@@ -56,6 +56,8 @@ import {
   taskInputs,
   type TaskListInput,
   taskResults,
+  type TaskWatchInput,
+  type TaskWatchResult,
   tbErrorBodySchema,
   toolSearchPageSchema,
   toolSearchRequestSchema,
@@ -295,6 +297,8 @@ export interface ToolBridgeClient {
     decline(input: { id: string, report: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     get(input: { id: string }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     list(input: TaskListInput, opts?: { signal?: AbortSignal }): Promise<WirePage<AgentTask>>
+    /** One read or long poll. Pass the previous cursor as after to wait for a changed inbox. */
+    watch(input: TaskWatchInput, opts?: { signal?: AbortSignal }): Promise<TaskWatchResult>
   }
   text(opts: ClientRequestOptions): Promise<string>
   validateConnection(opts?: { signal?: AbortSignal }): Promise<void>
@@ -956,6 +960,10 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
       },
       async list(input, opts) {
         return collaborate('/~tasks/list', parseRequest(input, taskInputs.list), taskResults.list, opts?.signal)
+      },
+      async watch(input, opts) {
+        const projected = input?.session ? { ...input, session: sessionProofOf(input.session) } : input
+        return collaborate('/~tasks/watch', parseRequest(projected, taskInputs.watch), taskResults.watch, opts?.signal)
       },
       get: (input, opts) => taskAction('get', input, opts?.signal),
       cancel: (input, opts) => taskAction('cancel', input, opts?.signal),

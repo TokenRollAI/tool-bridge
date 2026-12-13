@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   type AgentProfile, type AgentSession, type AgentTask, createToolBridgeClient, parseAgentSession,
-  parseAgentTarget, type SessionProof, sessionProofOf, type TaskCreateInput,
+  parseAgentTarget, type SessionProof, sessionProofOf, type TaskCreateInput, type TaskWatchInput, type TaskWatchResult,
 } from '../../src/client/index'
 
 const baseUrl = 'https://bridge.example'
@@ -77,6 +77,42 @@ describe('neutral collaboration client', () => {
     expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
       task, { box: 'inbox', limit: 1 }, { id }, { id, session: proof }, finish, finish, { id },
     ])
+  })
+
+  it('reads ID-only inbox snapshots with optional proof and validates each response', async () => {
+    const cursor = 'a'.repeat(64)
+    const page: TaskWatchResult = { ids: [id], more: false, cursor }
+    const input: TaskWatchInput = { name, session, after: cursor, waitMs: 2000 }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(Response.json({ ...page, token }))
+    const { tasks } = createToolBridgeClient({ baseUrl, sk, fetcher })
+    expect(await tasks.watch({ name })).toEqual(page)
+    expect(await tasks.watch(input)).toEqual(page)
+    const [url, init] = fetcher.mock.calls[1]!
+    expect(url).toBe(baseUrl + '/~tasks/watch')
+    expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' })
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ' + sk)
+    expect(JSON.parse(String(init?.body))).toEqual({ ...input, session: proof })
+    await expect(tasks.watch(input)).rejects.toMatchObject({ kind: 'protocol', message: expect.not.stringContaining(token) })
+    await expect(tasks.watch({ ...input, name: 'other' })).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(createToolBridgeClient({ baseUrl: 'http://untrusted.test', sk, fetcher }).tasks.watch(input))
+      .rejects.toMatchObject({ kind: 'invalid' })
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('cancels a pending inbox wait without retrying it', async () => {
+    const controller = new AbortController()
+    const fetcher = vi.fn<typeof fetch>(async (_, init) => {
+      controller.abort()
+      init?.signal?.throwIfAborted()
+      throw new Error('Signal was not forwarded')
+    })
+    const { tasks } = createToolBridgeClient({ baseUrl, sk, fetcher })
+    await expect(tasks.watch({ name, after: 'a'.repeat(64), waitMs: 30_000 }, { signal: controller.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
   it('validates identity, origin and request shape before touching the network', async () => {

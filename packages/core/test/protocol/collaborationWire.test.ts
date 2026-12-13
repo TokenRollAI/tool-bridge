@@ -3,7 +3,7 @@ import { z } from 'zod/v4'
 import {
   agentInputs, type AgentListInput, type AgentProfile, type AgentRegisterInput, agentResults, type AgentSession,
   type AgentTask, fixedControlPlaneOpenApi, parseAgentTarget, type SessionProof, type TaskCreateInput,
-  taskInputs, type TaskListInput, taskResults,
+  taskInputs, type TaskListInput, taskResults, type TaskWatchInput, type TaskWatchResult,
 } from '../../src/protocol/public'
 
 const name = 'reviewer'
@@ -27,6 +27,8 @@ describe('collaboration wire', () => {
     expectTypeOf(agentResults.open.parse).returns.toEqualTypeOf<AgentSession>()
     expectTypeOf(agentResults.register.parse).returns.toEqualTypeOf<AgentProfile>()
     expectTypeOf(taskInputs.list.parse).returns.toEqualTypeOf<TaskListInput>()
+    expectTypeOf(taskInputs.watch.parse).returns.toEqualTypeOf<TaskWatchInput>()
+    expectTypeOf(taskResults.watch.parse).returns.toEqualTypeOf<TaskWatchResult>()
     expectTypeOf(taskInputs.create.parse).returns.toEqualTypeOf<TaskCreateInput>()
     expectTypeOf(taskResults.create.parse).returns.toEqualTypeOf<AgentTask>()
   })
@@ -97,6 +99,29 @@ describe('collaboration wire', () => {
       expect(taskInputs.create.safeParse({ ...input, reference: to, version: value }).success).toBe(false)
       expect(taskInputs.complete.safeParse({ id, session: proof, report: value }).success).toBe(false)
     }
+  })
+
+  it('bounds inbox waits and keeps the private session out of task hints', () => {
+    const cursor = 'ab'.repeat(32)
+    const watch = { name, session: proof, after: cursor, waitMs: 30_000 }
+    expect(taskInputs.watch.parse(watch)).toEqual(watch)
+    expect(taskInputs.watch.parse({ name, waitMs: 0 })).toEqual({ name, waitMs: 0 })
+    for (const change of [
+      { after: cursor.toUpperCase() }, { after: 'a'.repeat(63) }, { waitMs: 30_001 }, { waitMs: -1 }, { waitMs: 0.5 },
+      { name: 'other' }, { session: { sessionId } }, { session: { ...proof, expiresAt } }, { keyId: id },
+    ]) expect(taskInputs.watch.safeParse({ ...watch, ...change }).success).toBe(false)
+    const result = { ids: [id], more: false, cursor }
+    expect(taskResults.watch.parse(result)).toEqual(result)
+    expect(taskResults.watch.parse({ ...result, ids: [] }).ids).toEqual([])
+    const ids = Array.from({ length: 101 }, (_, i) => id.slice(0, -3) + String(i).padStart(3, '0'))
+    expect(taskResults.watch.parse({ cursor, ids: ids.slice(0, 100), more: true }).ids).toHaveLength(100)
+    expect(fixedControlPlaneOpenApi.components.schemas.TaskWatchResult).toMatchObject({
+      properties: { ids: { type: 'array', maxItems: 100, uniqueItems: true } },
+    })
+    for (const change of [
+      { ids }, { ids: [id, id.toUpperCase()] }, { ids: [to] }, { token }, { instruction: 'text' },
+      { more: 1 }, { cursor: 'not a digest' },
+    ]) expect(taskResults.watch.safeParse({ ...result, ...change }).success).toBe(false)
   })
 
   it('requires consistent claimant and report fields without leaking proof', () => {
