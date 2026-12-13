@@ -18,6 +18,7 @@ export interface WorkspaceEntry {
   keyId?: string
   kind: ResourceHit['kind']
   path?: string
+  registration?: string
   uri: string
 }
 
@@ -32,9 +33,10 @@ const maxBytes = 128 * 1024
 const text = z.string().min(1).max(512).regex(/^[^\p{Cc}\p{Cs}]+$/u)
 const entry = z.strictObject({
   uri: text, kind: z.enum(RESOURCE_KINDS), path: text.optional(), deviceId: text.optional(),
-  keyId: z.uuid().optional(), agentId: z.uuid().optional(), binding: z.uuid().optional(),
+  keyId: z.uuid().optional(), agentId: z.uuid().optional(), binding: z.uuid().optional(), registration: z.uuid().optional(),
 }).refine((value) => {
   try {
+    if (value.registration && !value.binding) return false
     const ref = parseResourceUri(value.uri)
     if (!ref || formatResourceUri(ref.kind, ref.name, ref.selector) !== value.uri) return false
     if (value.kind === 'agent') return ref.kind === 'agent' && !!value.keyId && !value.binding && !value.path && !value.deviceId

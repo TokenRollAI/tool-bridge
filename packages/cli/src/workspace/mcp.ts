@@ -2,8 +2,8 @@ import { type CallToolResult, McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { taskInputs } from '@tool-bridge/core/protocol'
 import { z } from 'zod/v4'
-import type { WorkspaceReader } from './resources'
-import { renderNumberedText } from '../project/reviewOutput'
+import { renderLegacyListing, renderNumberedText, renderReviewRows } from '../project/reviewOutput'
+import { WorkspaceNotice, type WorkspaceReader } from './resources'
 import pkg from '../../package.json' with { type: 'json' }
 import { CliError } from '../http'
 
@@ -15,7 +15,12 @@ const project = uri.optional().describe('Bound device URI from resources. Omit w
 const [, list, read, grep] = taskInputs.review.options
 const maxOutput = 48 * 1024
 
+function versionKey(id: string, kind: 'ls' | 'read', path: string) {
+  return JSON.stringify([id, kind, path.split('/').filter(part => part && part !== '.')])
+}
+
 function failure(error: unknown) {
+  if (error instanceof WorkspaceNotice) return error.message
   switch (error instanceof CliError ? error.code : '') {
     case 'conflict': return 'Workspace changed or selection is ambiguous. Check resources and specify an exact bound URI.'
     case 'permission_denied': return 'Check the saved login and resource grant. Do not switch identities.'
@@ -40,6 +45,14 @@ async function reply(run: () => Promise<string> | string): Promise<CallToolResul
 
 export function workspaceServer(reader: WorkspaceReader) {
   const server = new McpServer({ name: 'tool-bridge-workspace', version: pkg.version })
+  // Tokens only, never cache file data or authorization. Key by the physical
+  // workspace generation and canonical URI even if the caller omits project.
+  const versions = new Map<string, string>()
+  function remember(key: string, version: string) {
+    versions.delete(key)
+    if (versions.size >= 256) versions.delete(versions.keys().next().value!)
+    versions.set(key, version)
+  }
   server.registerTool('resources', {
     annotations, description: 'List local Tool Bridge bindings for this working directory. Does not fetch content or grant access.',
     inputSchema: z.strictObject({}),
@@ -50,28 +63,49 @@ export function workspaceServer(reader: WorkspaceReader) {
   }, ({ uri }) => reply(async () => JSON.stringify(await reader.get(uri))))
   server.registerTool('ls', {
     annotations, description: 'List a directory on a live, shared device project. Paths are relative to the remote project.',
-    inputSchema: list.pick({ path: true }).extend({ project }),
-  }, ({ project, path = '.' }) => reply(() => reader.project(project, async (client) => {
-    const { entries, truncated } = await client.list(path)
-    return entries.map(e => e.name + (e.kind === 'directory' ? '/' : '')).join('\n')
-      + (truncated ? '\n[Partial directory listing.]' : entries.length ? '' : '[Empty directory]')
+    inputSchema: list.pick({ path: true, offset: true, limit: true }).extend({ project }),
+  }, ({ project, path = '.', offset = 0, limit }) => reply(() => reader.project(project, async (client, id) => {
+    const key = versionKey(id, 'ls', path)
+    const version = offset ? versions.get(key) : undefined
+    const restart = () => new WorkspaceNotice('Directory changed or the listing expired. Restart ls at offset=0.', 'conflict')
+    if (offset && !version) throw restart()
+    const page = await client.list(path, { offset, limit, listingVersion: version }).catch((error) => {
+      if (version && error instanceof CliError && error.code === 'conflict') throw restart()
+      throw error
+    })
+    if (version && versions.get(key) !== version) throw restart()
+    if (page.listingVersion) remember(key, page.listingVersion)
+    else versions.delete(key)
+    const rows = page.entries.map(e => e.name + (e.kind === 'directory' ? '/' : ''))
+    if (!page.listingVersion) return renderLegacyListing(rows, page.truncated)
+    return renderReviewRows(rows, '[Empty directory]', offset, page.nextOffset !== undefined)
+      + (page.truncated && page.nextOffset === undefined ? '\n[Partial listing. Device limit reached.]' : '')
   })))
   server.registerTool('read', {
     annotations, description: 'Read a live remote project file by relative path. Line offsets start at 1.',
     inputSchema: read.pick({ path: true }).extend({
       project, offset: z.int().positive().default(1), limit: z.int().min(1).max(500).default(200),
     }),
-  }, ({ project, path, offset, limit }) => reply(() => reader.project(project, async (client) => {
-    const { content } = await client.read(path)
-    return renderNumberedText(content, offset, limit)
+  }, ({ project, path, offset, limit }) => reply(() => reader.project(project, async (client, id) => {
+    const key = versionKey(id, 'read', path)
+    const before = versions.get(key)
+    const result = await client.read(path, { offset, limit })
+    const current = versions.get(key)
+    if ((offset > 1 && before && before !== result.version)
+      || (current !== before && current !== result.version)) {
+      throw new WorkspaceNotice('File changed during read. Restart read at offset=1.', 'conflict')
+    }
+    remember(key, result.version)
+    return renderNumberedText(result.content, offset, limit, result)
   })))
   server.registerTool('grep', {
     annotations, description: 'Search live remote project text. Narrow by path or glob if the search is partial.',
-    inputSchema: grep.pick({ pattern: true, path: true, glob: true, literal: true, ignoreCase: true, limit: true }).extend({ project }),
-  }, ({ project, pattern, path = '.', ...options }) => reply(() => reader.project(project, async (client) => {
-    const { matches, truncated } = await client.grep(pattern, path, options)
-    return matches.map(m => `${m.path}:${m.line}:${m.text}`).join('\n')
-      + (truncated ? '\n[Partial search. Narrow the path or glob.]' : matches.length ? '' : '[No matches]')
+    inputSchema: grep.pick({ pattern: true, path: true, glob: true, literal: true, ignoreCase: true, limit: true, offset: true }).extend({ project }),
+  }, ({ project, pattern, path = '.', offset = 0, ...options }) => reply(() => reader.project(project, async (client) => {
+    const { matches, truncated, nextOffset } = await client.grep(pattern, path, { ...options, offset })
+    const rows = matches.map(m => `${m.path}:${m.line}:${m.text}`)
+    return renderReviewRows(rows, '[No matches]', offset, nextOffset !== undefined)
+      + (truncated && nextOffset === undefined ? '\n[Partial search. Narrow the path or glob. Use read for complete lines.]' : '')
   })))
   return server
 }

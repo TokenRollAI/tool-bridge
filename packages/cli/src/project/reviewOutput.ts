@@ -1,6 +1,6 @@
 // Device pages may exceed the host's output budget. Count only the rows
 // actually displayed when continuing, including on the zero-based first page.
-export function renderReviewRows(rows: string[], empty: string, offset: number, more: boolean, partial = false): string {
+function visibleRows(rows: string[]) {
   const output: string[] = []
   let remaining = 32 * 1024 - 128 // Leave room for the continuation hint.
   for (const row of rows) {
@@ -9,6 +9,19 @@ export function renderReviewRows(rows: string[], empty: string, offset: number, 
     if (remaining < 0) break
     output.push(line)
   }
+  return output
+}
+
+export function renderLegacyListing(rows: string[], truncated: boolean) {
+  const output = visibleRows(rows)
+  if (truncated || output.length < rows.length) {
+    output.push('[Partial listing. Use tb workspace ls or upgrade the device.]')
+  }
+  return output.join('\n') || '[Empty directory]'
+}
+
+export function renderReviewRows(rows: string[], empty: string, offset: number, more: boolean, partial = false): string {
+  const output = visibleRows(rows)
   if (more || output.length < rows.length) {
     output.push(`[Truncated. Continue with offset=${offset + output.length}.${partial ? ' Matches may be excerpts.' : ''}]`)
   } else if (partial) {
@@ -17,10 +30,10 @@ export function renderReviewRows(rows: string[], empty: string, offset: number, 
   return output.join('\n') || empty
 }
 
-export function renderNumberedText(content: string, offset: number, limit: number) {
+export function renderNumberedText(content: string, offset: number, limit: number, range?: { nextOffset?: number }) {
   const lines = content.split(/\r?\n/)
   if (lines.at(-1) === '') lines.pop()
-  const start = offset - 1
+  const start = range ? 0 : offset - 1
   const rows = lines.slice(start, start + limit).map((line, i) => `${offset + i}\t${line}`)
-  return renderReviewRows(rows, '[End of file]', offset, start + limit < lines.length)
+  return renderReviewRows(rows, '[End of file]', offset, range?.nextOffset !== undefined || start + limit < lines.length)
 }

@@ -134,7 +134,9 @@ function addShareCommand() {
       }, input => approve(input, opts, uri))
       const hint = [
         `Device: tb connect --projects --device-id ${deviceId} --base-url '${origin}' (or on Linux: tb daemon install --projects --device-id ${deviceId} --base-url '${origin}')`,
-        `Recipient: tb project open device/${deviceId}/projects/${name} --base-url '${origin}'`,
+        `Recipient (read-only): in the local project directory, run tb workspace bind device://${deviceId}/projects/${name} --base-url '${origin}'`,
+        `Then refresh tb_workspace resources in the existing Codex or Pi window, or run tb workspace show --base-url '${origin}'`,
+        `Optional separate Pi: tb project open device/${deviceId}/projects/${name} --base-url '${origin}'`,
       ].join('\n')
       if (opts.json) printJson({ grant, hint })
       else printLine(`Approved locally: ${summary(grant)}\n${hint}`)

@@ -18,9 +18,10 @@ const target = { baseUrl: 'https://tb.test', sk: TEST_ADMIN_SK }
 const path = 'device/mac/projects/bridge'
 const uri = 'device://mac/projects/bridge'
 const binding = randomUUID()
-const project = { uri, kind: 'context', binding, deviceId: 'mac', path } as const
+const registration = randomUUID()
+const project = { uri, kind: 'context', binding, registration, deviceId: 'mac', path } as const
 const hit = { kind: 'context', deviceId: 'mac', name: 'bridge', project: true, path, uri: 'context://bridge', presence: 'online' }
-const info = { deviceId: 'mac', name: 'bridge', binding, commands: ['node --test'], editable: true }
+const info = { deviceId: 'mac', name: 'bridge', binding, registration, commands: ['node --test'], editable: true }
 const found = (...items: unknown[]) => ({ items, partial: false, state: items.length > 1 ? 'ambiguous' : 'found' })
 let dir: string
 let root: string
@@ -60,24 +61,24 @@ async function json(...args: string[]) {
   const text = log.mock.calls.map(([s]) => String(s)).join('')
   expect(text).not.toContain(target.sk)
   expect(text).not.toContain(binding)
+  expect(text).not.toContain(registration)
   return JSON.parse(text)
 }
 
 describe('directory workspace CLI', () => {
   it('binds once, uses the pinned device without registering an agent and removes only the local association', async () => {
-    const request = mock(found(hit), info, found(hit), info, { content: 'REMOTE', version: 'v1' })
+    const request = mock(found(hit), info, { content: 'REMOTE', version: 'v1' })
     expect(await json('bind', 'bridge')).toMatchObject({ state: 'bound', items: [{ uri, project: true, path }] })
     expect(await json('show')).toMatchObject({ state: 'bound', root })
     writeFileSync(join(root, 'file'), 'LOCAL')
     expect(await json('read', 'file')).toEqual({ content: 'REMOTE', version: 'v1' })
     expect(request.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
-      '/~discover', '/' + path + '/info', '/~discover', '/' + path + '/info', '/' + path + '/read',
+      '/~discover', '/~workspace/' + path + '/info', '/~workspace/' + path + '/read',
     ])
-    expect(JSON.parse(String(request.mock.calls[2]![1]?.body))).toMatchObject({ path, query: uri, exact: true, project: true })
-    expect(JSON.parse(String(request.mock.calls[4]![1]?.body))).toEqual({ binding, path: 'file' })
+    expect(JSON.parse(String(request.mock.calls[2]![1]?.body))).toEqual({ binding, registration, path: 'file' })
     expect(await json('unbind', uri)).toEqual({ state: 'unbound', items: [] })
     expect(await json('read', 'file')).toMatchObject({ code: 'not_found' })
-    expect(request).toHaveBeenCalledTimes(5)
+    expect(request).toHaveBeenCalledTimes(3)
   })
 
   it('never saves a partial batch or assumes a winner for ambiguous or incomplete discovery', async () => {
@@ -98,11 +99,57 @@ describe('directory workspace CLI', () => {
 
   it('never silently picks one of two projects or follows a new directory grant', async () => {
     saveWorkspace(target, [project, { ...project, deviceId: 'pc', uri: 'device://pc/projects/bridge', path: 'device/pc/projects/bridge' }])
-    const fetcher = mock(found(hit), { ...info, binding: randomUUID() })
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+      code: 'conflict', message: 'Grant changed', retryable: false,
+    }, { status: 409 }))
+    setFetch(fetcher)
     expect(await json('read', 'file')).toMatchObject({ code: 'conflict' })
     expect(fetcher).not.toHaveBeenCalled()
     expect(await json('read', 'file', '--project', uri)).toMatchObject({ code: 'conflict' })
-    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ binding, registration, path: 'file' })
+  })
+
+  it('requires explicit confirmation of old bindings without a pinned device registration', async () => {
+    saveWorkspace(target, [{ ...project, registration: undefined }])
+    const fetcher = mock()
+    expect(await json('read', 'file')).toMatchObject({ code: 'conflict', error: expect.stringContaining('verify the device') })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(await json('unbind', uri)).toMatchObject({ state: 'unbound' })
+  })
+
+  it('reports the effective inherited root and limits lost-login recovery to the local record', async () => {
+    saveWorkspace(target, [project])
+    const child = join(root, 'src')
+    const own = { ...project, deviceId: 'pc', uri: 'device://pc/projects/bridge', path: 'device/pc/projects/bridge' }
+    saveWorkspace(target, [own], child)
+    vi.mocked(process.cwd).mockReturnValue(child)
+    const effective = await json('unbind', '--all')
+    expect(effective).toMatchObject({ root, state: 'bound', localCleared: true, inherited: true, items: [{ uri }] })
+    expect(await json('show')).toMatchObject({ root, items: effective.items })
+    saveWorkspace(target, [own], child)
+    expect(await json('unbind', '--all', '--forget-local')).toEqual({ localCleared: true })
+  })
+
+  it('requests live ranges and carries version information through CLI pagination', async () => {
+    saveWorkspace(target, [project])
+    const listingVersion = 'a'.repeat(64)
+    const requests = mock(
+      { content: 'second', offset: 2, version: 'v1' },
+      { content: 'changed', offset: 2, version: 'v2' },
+      { entries: [{ name: 'second', kind: 'file' }], listingVersion, truncated: false },
+      { matches: [], truncated: false },
+    )
+    const read = ['read', 'file', '--offset', '2', '--limit', '1', '--if-version', 'v1']
+    expect(await json(...read)).toMatchObject({ content: 'second' })
+    expect(await json(...read)).toMatchObject({ code: 'conflict' })
+    expect(await json('ls', '--offset', '1')).toMatchObject({ code: 'invalid_argument' })
+    expect(await json('ls', '--offset', '1', '--listing-version', listingVersion)).toMatchObject({ listingVersion })
+    expect(await json('grep', 'word', '--offset', '4')).toMatchObject({ matches: [] })
+    const bodies = requests.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(bodies[0]).toEqual({ binding, registration, path: 'file', offset: 2, limit: 1 })
+    expect(bodies[2]).toEqual({ binding, registration, path: '.', listingVersion, offset: 1 })
+    expect(bodies[3]).toMatchObject({ binding, registration, path: '.', pattern: 'word', offset: 4 })
   })
 
   it('resolves exact Context, Skill and tool URIs through discovery while deferring content reads', async () => {
@@ -134,6 +181,26 @@ describe('directory workspace CLI', () => {
   })
 })
 
+async function withHost(account: () => typeof target, run: (call: (name: string, args?: object) => Promise<string>) => Promise<void>) {
+  const client = new Client({ name: 'host', version: '1' })
+  const server = workspaceServer(workspaceReader(account))
+  const left = new PassThrough()
+  const right = new PassThrough()
+  await server.connect(new StdioServerTransport(left, right))
+  await client.connect(new StdioServerTransport(right, left))
+  try {
+    await run(async (name, args = {}) => {
+      const result = await client.callTool({ name, arguments: { ...args } })
+      const text = JSON.stringify(result)
+      for (const secret of [binding, target.sk, root]) expect(text).not.toContain(secret)
+      return text
+    })
+  } finally {
+    await client.close()
+    await server.close()
+  }
+}
+
 describe('existing host sessions', () => {
   it('pins the actual starting directory even when refreshing after a symlink replacement', () => {
     const sub = join(root, 'src')
@@ -162,7 +229,6 @@ describe('existing host sessions', () => {
     let account = target
     saveWorkspace(target, [project])
     const reader = workspaceReader(() => account)
-    mock(found(hit), info, found(hit), info)
     const read = () => reader.project(undefined, async () => {
       removeWorkspace(target)
       return 'late response'
@@ -176,6 +242,68 @@ describe('existing host sessions', () => {
       return 'late response'
     })).rejects.toMatchObject({ code: 'conflict' })
     expect(() => reader.resources()).toThrow('changed')
+  })
+
+  it('explains login recovery without closing the stdio handshake or switching accounts', async () => {
+    saveWorkspace(target, [project])
+    let account = target
+    await withHost(() => account, async (call) => {
+      account = { ...target, sk: 'other-login' }
+      expect(await call('resources')).toContain('Saved login changed')
+    })
+    await withHost(() => account, async (call) => {
+      expect(await call('resources')).toContain('Restore the original login')
+      expect(await call('read', { path: 'file' })).toContain('Cannot verify')
+    })
+  })
+
+  it('keeps whole-file versions across range reads, including older devices, and scopes them to one project', async () => {
+    saveWorkspace(target, [project, { ...project, deviceId: 'pc', uri: 'device://pc/projects/bridge', path: 'device/pc/projects/bridge' }])
+    const requests = mock(
+      { content: 'start v1\n', version: 'v1', offset: 1, nextOffset: 2 },
+      { content: 'start v2\nend v2', version: 'v2' },
+      { content: 'end v2', version: 'v2', offset: 2 },
+      { content: 'start v2\nend v2', version: 'v2' },
+      { content: 'end v2', version: 'v2', offset: 2 },
+    )
+    await withHost(() => target, async (call) => {
+      const read = (offset: number, project = uri) => call('read', { project, path: 'file', limit: 1, offset })
+      expect(await read(1)).toContain('offset=2')
+      expect(await read(2, 'device://pc/projects/bridge')).toContain('end v2')
+      const conflict = await call('read', { project: uri, path: './file', offset: 2, limit: 1 })
+      expect(conflict).toContain('Restart read at offset=1')
+      expect(conflict).not.toContain('end v2')
+      expect(await read(1)).toContain('start v2')
+      expect(await read(2)).toContain('end v2')
+    })
+    expect(requests).toHaveBeenCalledTimes(5)
+  })
+
+  it('returns usable rows below the output budget and continues after the last displayed row', async () => {
+    saveWorkspace(target, [project])
+    const listingVersion = 'b'.repeat(64)
+    const entries = Array.from({ length: 480 }, (_, n) => ({ name: n + '界'.repeat(55), kind: 'file' }))
+    const matches = Array.from({ length: 100 }, (_, n) => ({ path: 'a', line: n + 1, text: 'é'.repeat(300) }))
+    const requests = mock(
+      { entries, listingVersion, truncated: false },
+      { entries: [{ name: 'tail', kind: 'file' }], listingVersion, truncated: false },
+      { matches, truncated: false },
+      { matches: [{ path: 'a', line: 101, text: 'tail' }], truncated: false },
+    )
+    await withHost(() => target, async (call) => {
+      const page = async (tool: string, args: object, index: number) => {
+        const first = await call(tool, args)
+        expect(Buffer.byteLength(first)).toBeLessThan(48 * 1024)
+        const offset = Number(first.match(/offset=(\d+)/)?.[1])
+        expect(offset).toBeGreaterThan(0)
+        expect(await call(tool, { ...args, offset })).toContain('tail')
+        const body = JSON.parse(String(requests.mock.calls[index]![1]?.body))
+        expect(body.offset).toBe(offset)
+        if (tool === 'ls') expect(body.listingVersion).toBe(listingVersion)
+      }
+      await page('ls', {}, 1)
+      await page('grep', { pattern: 'é' }, 3)
+    })
   })
 
   it('serves only scoped reads, never accepts host-supplied paths to another root, grants, or commands', async () => {
@@ -195,7 +323,7 @@ describe('existing host sessions', () => {
       const visible = JSON.stringify(await call('resources', {}))
       expect(visible).toContain(uri)
       for (const value of [binding, target.sk, root, target.baseUrl]) expect(visible).not.toContain(value)
-      const fetcher = mock(found(hit), info, { content: 'remote file', version: 'v1' })
+      const fetcher = mock({ content: 'remote file', version: 'v1' })
       for (const path of ['../local', '/etc/hosts']) expect((await call('read', { path })).isError).toBe(true)
       for (const args of [{ id: 'other' }, { binding }, { root }, { action: 'edit' }, { sk: 'other' }]) {
         expect((await call('read', { ...args, path: 'file' })).isError).toBe(true)

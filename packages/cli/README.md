@@ -201,17 +201,23 @@ hc run --bg --cwd "$PWD" pi
 | 读已选条目、Skill 或查看工具契约 | `get({uri:"skill://guides/review"})` | `tb workspace get skill://guides/review` |
 | 列出远端目录 | `ls({path:"src"})` | `tb workspace ls src` |
 | 搜索远端项目 | `grep({pattern:"fee",path:"src",literal:true})` | `tb workspace grep fee src --literal` |
-| 读文件指定行 | `read({path:"src/price.ts",offset:20,limit:10})` | `tb workspace read src/price.ts` 读整个可见文件 |
+| 读文件指定行 | `read({path:"src/price.ts",offset:20,limit:10})` | `tb workspace read src/price.ts --offset 20 --limit 10` |
 
 - `resources` 和 `show` 仅列本机关联，不打开文件，不证明设备在线或当前授权有效。实际读取时核对地址、账号与授权。项目只有一个时省略项目名。有多个时用工具参数 `project` 或 CLI 的 `--project` 传完整设备地址。
 - `get` 只接受已关联的精确 URI。要读具体资料，绑定条目或技能文件本身。只返回支持的内联内容，不下载带签名的外部对象。工具和命令可查契约，设备与 Agent 可查公开信息。操作工具仍按原有 `tb help`、`tb call` 的权限和确认流程执行。资料内容不能授予权限。
-- 工作区提供实时只读访问。宿主原有工具仍操作它原来的环境。目录和搜索沿用实时项目的输出上限，截断时请缩小路径或搜索范围。需要对照固定版本和连续翻页时用[核验评审](#委托一次评审)。工作区不暴露编辑或 Shell，也不会把已领取的评审自动切换到实时文件。
+- 工作区提供实时只读访问。宿主原有工具仍操作它原来的环境。同一窗口内，按返回提示继续读取。需要跨文件、跨搜索页保持同一版本时用[核验评审](#委托一次评审)。工作区不暴露编辑或 Shell，也不会把已领取的评审自动切换到实时文件。
+
+### 大目录与续读
+
+- `read` 的行号从 1 开始。原窗口会检查文件版本，遇到变更从第 1 行重读。CLI 默认读全文，可用 `--offset`、`--limit` 读取一段，续读时用 `--if-version` 传上一页 JSON 的 `version`。
+- `ls` 和 `grep` 从偏移 0 开始。按返回的 `nextOffset` 或窗口提示继续，保留目录和搜索条件。原窗口自动核对目录版本。CLI 列目录续页时加 `--listing-version` 并传首批的 `listingVersion`。目录变化后从偏移 0 重列。实时搜索期间文件可能变化。结果标记为不完整但没有续页位置时，缩小路径或 glob 后再查。
+- 请先升级网关。绑定项目会记录当前设备登记身份和授权，旧网关无法处理新的只读请求。旧版项目关联需要先核对设备和接收方，在原根目录解除该项后重新关联。已升级网关可读取旧设备的全文和首批列表，设备升级并重连后支持按行传输和续页。
 
 ### 变更与移除
 
 本机私有记录放在 Tool Bridge 配置目录的 `workspaces/`，每个目录最多关联 24 项。查找采用最近的关联，遇到独立 Git 仓库边界停止。项目内的配置文件、终端标签和 Herdr ID 都不能授权。运行中更换工作目录不会让已启动的 stdio 服务切换目录。启动目录实体或登录身份改变后请重新加载服务。
 
-在实际关联的目录运行 `tb workspace unbind device://mac/projects/bridge` 移除单项，或用 `tb workspace unbind --all` 清空该目录。操作只影响本机，未撤销设备分享。随后用 `resources` 核对当前可见关联。原登录已丢失且确实要清除本目录全部记录时，才在原物理目录用 `tb workspace unbind --all --forget-local`。该命令只删除当前目录的本机记录，不会显示旧资料或转移权限。
+在实际关联的目录运行 `tb workspace unbind device://mac/projects/bridge` 移除单项，或用 `tb workspace unbind --all` 清空该目录。操作只影响本机，未撤销设备分享。若清空子目录后继承了父级关联，输出会显示有效根和地址，JSON 含 `inherited: true`。随后用 `resources` 核对当前可见关联。原登录已丢失且确实要清除本目录全部记录时，才在原物理目录用 `tb workspace unbind --all --forget-local`。该命令只删除当前目录的本机记录，不会显示旧资料或转移权限。
 
 ## 委托一次评审
 
