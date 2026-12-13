@@ -11,13 +11,14 @@
 | 打开 bridge | `tb project open bridge` 和 `tb project open context://bridge` 仅接受唯一且在线的设备项目。重名时用 `device://mac/projects/bridge` 选定设备。Pi 在会话中使用同一个绑定 |
 | 看命令参数 | `tb discover tool://calendar/list_calendars` 先查工具节点。用 `tb help tool://calendar/list_calendars` 核对命令。MCP 将发现结果中的 `path` 与 `selector` 分别传给 `tb_help` 的 `path` 与 `tool`。实际调用使用帮助返回的完整命令路径 |
 | 找文件或技能 | `context://bridge/src/Price.ts` 和 `skill://team/review` 保留条目大小写，只定位所属节点，不能据此推断条目存在 |
-| 把目录分享给评审者 | `agent://reviewer` 来自有效密钥的 owner `agent:reviewer`。普通身份只看到自己，管理端须有 `system/sk` 的 read 与 admin 才能查其他接收方。分享保存审批时的 UUID，撤销按原 UUID 操作 |
+| 把目录分享给评审者 | `agent://reviewer` 优先查看是否有已登记身份，具备目标 read 的用户也可以找到离线 Agent。旧版密钥别名仍可用，查看他人密钥别名须有 `system/sk` 的 read 与 admin。若同名不同密钥则显示歧义。分享保存审批时的密钥 UUID，撤销按原 UUID 操作 |
+| 委托评审 | 用 `tb agent ls` 确认登记身份。只有带 `agentId` 的登记记录能接单。按名委托可以等上线，定向窗口使用目录给出的 `session://reviewer/<UUID>`，见[协作流程](tasks.md#当前可用的协作流程) |
 
 名称按类型、当前网关和调用者权限解析。命中项带实际节点路径或公开密钥 ID。短名会随注册表变化，不能跨改名或跨网关当作永久 ID。默认返回 20 项，最多 100 项。节点快照上限为 500，管理员查身份也最多扫描 500 把密钥。查询不完整时返回 `partial`，此时即使只看到一个候选也不能自动选择。精确查询的其他状态是 `found`、`ambiguous`、`not_found`。已知路径可以用 `--path` 单独查询。
 
 **命名预览**　`tb assistant name`、Dashboard 的 HTTP 挂载表单和 SDK 的 `suggestName()` 共用 `POST /~assistant/name`。本地规则先给建议。外部推理须逐次批准，仅收取 1 至 16 个公开操作名。网关要求 `system/secret` 的 admin 和指定内置 DeepSeek 挂载的 read、call 权限。模型凭据来自挂载的 `authRef`。整个网关每 60 秒最多预留 6 次外部预览。每次只尝试一次，5 秒超时或客户端取消时向上游发送中止信号。已发出的请求仍可能计费。超时、限流、格式异常、依据不匹配或与可见名称冲突时使用本地建议。预览不写入注册表，正式提交还要做常规校验。
 
-以下为后续设计。持久资源身份、任务和 Workspace、直接给出下一步执行参数、模型辅助摘要与别名均未实现。
+以下为后续设计。跨改名稳定的通用资源 ID、Workspace、直接给出下一步执行参数、模型辅助摘要与别名均未实现。现有任务保存引用和声明版本。
 
 ## 地址和关系
 

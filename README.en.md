@@ -356,6 +356,19 @@ Discovery reads the current gateway's registry. If two devices share `context://
 
 Preview names for HTTP tools using local rules by default. The gateway sends operation names to DeepSeek only after an administrator selects an authorized mount and approves the request. See the [CLI guide](packages/cli/README.md#从名字找到资源) for examples.
 
+### Delegate a review to another agent
+
+Register the receiving identity in the Dashboard under Collaboration or run `tb agent register reviewer` on the recipient side. A sender can delegate while the reviewer is offline.
+
+```sh
+tb agent ls --name reviewer
+tb delegate agent://reviewer 'Review the price calculation and report test coverage' \
+  --reference context://bridge --revision a1b2c3
+tb task ls --box sent
+```
+
+The recipient opens a session and explicitly claims the task. Delegation does not start a model, copy a project or grant access. The revision is a reference for both parties to check. The directory may change. See the [CLI walkthrough](packages/cli/README.md#委托一次评审).
+
 ### Connect a local machine to the tree
 
 Run `tb connect https://bridge.example --device-id mac --pair` on the new device. Verify the eight-character code, device ID and duration in the Dashboard or use `tb device approve <code>` as an administrator. Pairings persist by default. Add `--ttl 7200` for a two-hour connection. Pairing alone grants no file or shell access.
