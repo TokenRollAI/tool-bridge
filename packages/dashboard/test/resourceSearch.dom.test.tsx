@@ -1,5 +1,5 @@
 import type { DiscoverResult, ResourceHit } from '@tool-bridge/sdk/client'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router'
 import { SessionContext, type SessionState } from '@/lib/session-context'
@@ -107,11 +107,75 @@ describe('Dashboard resource discovery', () => {
       await act(() => fireEvent.click(screen.getByRole('button', { name: '复制项目地址 ' + uri })))
       expect(writeText).toHaveBeenLastCalledWith(uri)
     }
-    expect(screen.getAllByRole('button', { name: /复制项目命令/ })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '关联到当前工作区' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '另开 Pi' })).toHaveLength(1)
+    expect(screen.queryByText(/tb workspace bind|tb project open/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '另开 Pi' }))
     expect(screen.getByRole('link', { name: '查看节点 device/nas/projects/bridge' }).getAttribute('href')).toBe('/nodes/device/nas/projects/bridge?tab=invoke')
     await act(() => fireEvent.click(screen.getByRole('button', { name: '复制项目命令 device/mac/projects/bridge' })))
     expect(writeText).toHaveBeenCalledWith('tb project open device://mac/projects/bridge --base-url \'https://tb.example\'')
     expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('copies the selected physical workspace binding and one-time host commands without running anything', async () => {
+    const next = { ...profile, baseUrl: 'https://tb.tailnet.example:8443/' }
+    const other: ResourceHit = { ...project, deviceId: 'linux', path: 'device/linux/projects/bridge' }
+    fetcher.mockResolvedValueOnce(response([other, project], 'ambiguous'))
+    render(page(route, { ...session, active: next, conn: next }))
+    const actions = within(await screen.findByRole('group', { name: '项目操作 device://mac/projects/bridge' }))
+    const show = actions.getByRole('button', { name: '关联到当前工作区' })
+    fireEvent.click(show)
+    expect(show.getAttribute('aria-expanded')).toBe('true')
+    expect(actions.getByText(/供已有 Codex \/ Pi 使用.*tb login.*工作目录/)).toBeTruthy()
+    expect(actions.getByText(/访问项目仍需设备授权/)).toBeTruthy()
+    const binding = 'tb workspace bind device://mac/projects/bridge --base-url \'https://tb.tailnet.example:8443\''
+    expect(actions.getByText(binding)).toBeTruthy()
+    expect(screen.queryByText(/tb workspace bind device:\/\/linux/)).toBeNull()
+    expect(screen.queryByText(/mcp add/)).toBeNull()
+    expect(writeText).not.toHaveBeenCalled()
+    await act(() => fireEvent.click(actions.getByRole('button', { name: '复制关联命令 device/mac/projects/bridge' })))
+    expect(writeText).toHaveBeenLastCalledWith(binding)
+    fireEvent.click(actions.getByRole('button', { name: '首次配置 Codex / Pi' }))
+    await act(() => fireEvent.click(actions.getByRole('button', { name: '复制 Codex 配置命令' })))
+    expect(writeText).toHaveBeenLastCalledWith('codex mcp add tb_workspace -- tb workspace mcp')
+    await act(() => fireEvent.click(actions.getByRole('button', { name: '复制 Pi 配置命令' })))
+    expect(writeText).toHaveBeenLastCalledWith('pi mcp add tb_workspace --exposure direct -- tb workspace mcp')
+    fireEvent.click(actions.getByRole('button', { name: '另开 Pi' }))
+    expect(show.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(/tb workspace bind|mcp add/)).toBeNull()
+    expect(actions.getByText(/tb project open device:\/\/mac/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain(profile.sk)
+    expect(screen.getByTestId('location').textContent).toBe(route)
+    expect(storageWrite).not.toHaveBeenCalled()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not treat a file selector, mismatched registration or unknown presence as an online project', async () => {
+    const selected = 'context://bridge/src/App.tsx'
+    fetcher.mockResolvedValueOnce(response([
+      { ...project, uri: selected, selector: 'src/App.tsx' },
+      { ...project, path: 'device/other/projects/bridge' },
+      { ...project, path: 'device/mac/projects/mismatch' },
+      { ...project, path: 'device/dev/projects/bridge', deviceId: 'dev', presence: undefined },
+      { ...project, path: 'device/fake/projects/bridge', deviceId: 'fake', project: false },
+    ]))
+    render(page())
+    await screen.findByText(selected)
+    expect(screen.queryByRole('group', { name: /项目操作/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /复制项目地址 device:\/\/mac/ })).toBeNull()
+    await act(() => fireEvent.click(screen.getByRole('button', { name: '复制地址 ' + selected })))
+    expect(writeText).toHaveBeenCalledWith(selected)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['http://tb.example', 'https://tb.example/prefix', 'https://tb\'.example'])('hides host commands at an unsafe project origin %s', async (baseUrl) => {
+    const next = { ...profile, baseUrl }
+    fetcher.mockResolvedValueOnce(response([project]))
+    render(page(route, { ...session, active: next, conn: next }))
+    await screen.findByText('device://mac/projects/bridge')
+    expect(screen.queryByRole('button', { name: '关联到当前工作区' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '另开 Pi' })).toBeNull()
+    expect(writeText).not.toHaveBeenCalled()
   })
 
   it('displays incomplete coverage even with zero items and safely copies an agent recipient ID', async () => {
@@ -153,7 +217,7 @@ describe('Dashboard resource discovery', () => {
     expect(screen.queryByText('private backend URL')).toBeNull()
     fireEvent.click(retry)
     await screen.findByText('context://bridge')
-    expect(screen.queryByRole('button', { name: /复制项目命令/ })).toBeNull()
+    expect(screen.queryByRole('group', { name: /项目操作/ })).toBeNull()
     search('context://person:secret@host')
     await screen.findByText('请检查资源地址与所选类型')
     expect(fetcher).toHaveBeenCalledTimes(2)

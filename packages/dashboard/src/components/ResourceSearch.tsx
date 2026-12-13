@@ -6,15 +6,15 @@ import {
   type ResourceKind,
 } from '@tool-bridge/sdk/client'
 import { Alert, InputGroup, InputGroupAddon, InputGroupInput, Spinner } from '@tokenroll/juice/primitives'
-import { ArrowUpRight, Search, SearchX, X } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Search, SearchX, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Card, Surface } from '@/components/ui/card'
 import { ApiError, withClient } from '@/lib/api'
 import { useConn } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Card } from '@/components/ui/card'
 import { encodeTreePath } from '@/lib/path'
 import { PresenceBadge } from './PresenceBadge'
 import { CopyButton } from './CopyButton'
@@ -38,17 +38,91 @@ function discoveryError(error: unknown) {
 // Only offer a copyable command for a known physical project. A user-supplied
 // selector may name a file, and a short URI may point to multiple projects.
 function projectAddress(hit: ResourceHit) {
-  if (hit.kind !== 'context' || !hit.project || !hit.path) return
+  if (hit.kind !== 'context' || !hit.project || !hit.path || hit.selector !== undefined || hit.uri !== 'context://' + hit.name) return
   const match = /^device\/([a-z0-9_][a-z0-9._-]*)\/projects\/([a-z0-9][a-z0-9._-]{0,62})$/.exec(hit.path)
   if (!match || match[1] !== hit.deviceId || match[2] !== hit.name) return
-  return `device://${match[1]}/projects/${match[2]}`
+  const uri = `device://${match[1]}/projects/${match[2]}`
+  return uri.length <= 512 ? uri : undefined
+}
+
+function CommandLine({ label, value }: { label: string, value: string }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <code className="min-w-0 text-xs leading-5 text-foreground [overflow-wrap:anywhere]">{value}</code>
+      <CopyButton className="ml-auto size-9 shrink-0" label={label} value={value} />
+    </div>
+  )
+}
+
+function HostSetup() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="border-t border-border/60 pt-1">
+      <Button
+        aria-expanded={open}
+        className="group min-h-9 px-1"
+        onClick={() => setOpen(!open)}
+        size="sm"
+        type="button"
+        variant="ghost"
+      >
+        首次配置 Codex / Pi
+        <ChevronDown className="group-aria-expanded:rotate-180" />
+      </Button>
+      {open && (
+        <>
+          <p>在运行 Agent 的电脑上，按所用客户端选择一条命令。每个客户端只需配置一次。</p>
+          <CommandLine label="复制 Codex 配置命令" value="codex mcp add tb_workspace -- tb workspace mcp" />
+          <CommandLine label="复制 Pi 配置命令" value="pi mcp add tb_workspace --exposure direct -- tb workspace mcp" />
+        </>
+      )}
+    </div>
+  )
+}
+
+function ProjectActions({ origin, path, project }: { origin: string, path: string, project: string }) {
+  const [mode, setMode] = useState<'bind' | 'open'>()
+  const binding = mode === 'bind'
+  return (
+    <div aria-label={'项目操作 ' + project} className="col-span-full min-w-0 space-y-2" role="group">
+      <div className="flex flex-wrap items-center gap-2">
+        {(['bind', 'open'] as const).map(action => (
+          <Button
+            aria-expanded={mode === action}
+            className="group min-h-9"
+            key={action}
+            onClick={() => setMode(mode === action ? undefined : action)}
+            size="sm"
+            type="button"
+            variant={action === 'bind' ? 'outline' : 'ghost'}
+          >
+            {action === 'bind' ? '关联到当前工作区' : '另开 Pi'}
+            <ChevronDown className="group-aria-expanded:rotate-180" />
+          </Button>
+        ))}
+      </div>
+      {mode && (
+        <Surface className="min-w-0 space-y-1 rounded-[12px] px-3 py-2 text-xs leading-5 text-muted-foreground" variant="recessed">
+          <p>
+            {binding
+              ? '供已有 Codex / Pi 使用。先用 tb login 登录此网关，再进入 Agent 的本地工作目录，在终端运行关联命令。'
+              : '在终端运行此命令，单独打开一个 Pi 会话。'}
+          </p>
+          <CommandLine
+            key={mode}
+            label={(binding ? '复制关联命令 ' : '复制项目命令 ') + path}
+            value={`tb ${binding ? 'workspace bind' : 'project open'} ${project} --base-url '${origin}'`}
+          />
+          <p>复制不会执行命令。访问项目仍需设备授权。</p>
+          {binding && <HostSetup />}
+        </Surface>
+      )}
+    </div>
+  )
 }
 
 function ResourceRow({ hit, origin }: { hit: ResourceHit, origin: string | null }) {
   const project = projectAddress(hit)
-  const command = project && origin && hit.presence === 'online'
-    ? `tb project open ${project} --base-url '${origin}'`
-    : undefined
   const path = hit.kind === 'agent' ? undefined : hit.path
   const safePath = path && path.split('/').every(part => part && part !== '.' && part !== '..' && !part.includes('\\'))
   return (
@@ -83,11 +157,8 @@ function ResourceRow({ hit, origin }: { hit: ResourceHit, origin: string | null 
         </div>
       )}
       {hit.description && <p className="col-start-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{hit.description}</p>}
-      {command && (
-        <div className="col-span-full flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          <code className="min-w-0 [overflow-wrap:anywhere]">{command}</code>
-          <CopyButton className="size-9 shrink-0" label={`复制项目命令 ${hit.path}`} value={command} />
-        </div>
+      {project && path && origin && hit.presence === 'online' && (
+        <ProjectActions origin={origin} path={path} project={project} />
       )}
     </li>
   )
