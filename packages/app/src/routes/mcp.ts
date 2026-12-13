@@ -68,7 +68,7 @@ function mcpBridgeFor(c: AppContext, env: RouteEnv, app: TbHono): McpToolBridge 
     ]),
   }, async ({ action, ...input }) => request(action === 'agents' ? '/~agents/list' : '/~tasks/' + action, input))
   operations.register('tb_delegate', {
-    description: 'After approval, create a task for a registered agent://name or a specific session URI from tb_tasks. Reuse one requestId UUID for the same request. Include both reference and version or neither. Cancel only a pending task by id. Never send credentials.',
+    description: 'After approval, create a task for a registered agent://name or a specific session URI from tb_tasks. Reuse one requestId UUID for the same request. To pin the visible text of a device project, use project with its exact device URI. Otherwise omit it and optionally supply both reference and version. Cancel only a pending task by id. Never send credentials.',
     effect: 'write',
     confirm: true,
     inputSchema: z.discriminatedUnion('action', [

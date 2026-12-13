@@ -176,7 +176,7 @@ async function assertRegisterPath(
   if (!res.allow) throw res.error
 }
 
-const projectCommands = new Set(['info', 'list', 'read', 'grep', 'edit', 'run'])
+const projectCommands = new Set(['info', 'revision', 'list', 'read', 'grep', 'edit', 'run'])
 
 async function assertPairedIdentity(store: StateStore, ctx: IdentifiedCaller, hello: DeviceHello, mount: string) {
   const owner = await pairedOwner(store, hello.deviceId.toLowerCase())
