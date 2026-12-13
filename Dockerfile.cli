@@ -50,7 +50,7 @@ LABEL org.opencontainers.image.title="Tool Bridge CLI" \
       org.opencontainers.image.version="$TB_VERSION" \
       org.opencontainers.image.source="https://github.com/TokenRollAI/tool-bridge"
 
-RUN apk add --no-cache ca-certificates libgcc libstdc++ \
+RUN apk add --no-cache ca-certificates libgcc libstdc++ ripgrep \
     && addgroup -S -g 10001 tb \
     && adduser -S -D -u 10001 -G tb -h /home/tb tb \
     && mkdir -p /home/tb/.config \

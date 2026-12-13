@@ -30,3 +30,14 @@ test('CLI image compiles the same SDK-aware tsup artifact as the npm binary', as
   assert.match(dockerfile, /bun build packages\/cli\/dist\/index\.js/)
   assert.doesNotMatch(dockerfile, /bun build packages\/cli\/src\/index\.ts/)
 })
+
+test('device project search has ripgrep in the CLI runtime and both CLI test jobs', async () => {
+  const image = await readFile(join(root, 'Dockerfile.cli'), 'utf8')
+  assert.match(image.slice(image.lastIndexOf('\nFROM ')), /apk add [^\n]*\bripgrep\b/)
+  for (const workflow of ['ci', 'publish-cli']) {
+    const yaml = await readFile(join(root, '.github/workflows', workflow + '.yml'), 'utf8')
+    const start = yaml.indexOf(workflow === 'ci' ? '\n  test-unit:' : '\n  publish-npm:')
+    const job = yaml.slice(start).split(/\n {2}[\w-]+:\n/)[1]
+    assert.match(job, /apt-get install [^\n]*\bripgrep\b[\s\S]*\btest\s*$/m)
+  }
+})

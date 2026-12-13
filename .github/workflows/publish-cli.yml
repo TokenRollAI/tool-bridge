@@ -43,6 +43,11 @@ jobs:
       - run: npm install -g npm@11
 
       - run: pnpm install --frozen-lockfile
+      - name: Install ripgrep for device project tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ripgrep
+          rg --version
 
       # tag 版本与 package.json 一致性校验(防止 tag 与包版本漂移)
       - name: Check tag matches package version
@@ -144,7 +149,9 @@ jobs:
           TB_VERSION: ${{ steps.version.outputs.value }}
         run: |
           docker run --rm --platform linux/amd64 "$IMAGE_REF" --version | grep -Fx "$TB_VERSION"
+          docker run --rm --platform linux/amd64 --entrypoint rg "$IMAGE_REF" --version
           docker run --rm --platform linux/amd64 "$IMAGE_REF" connect --help | grep -F -- '--fs-readonly'
           docker image rm "$IMAGE_REF"
           docker run --rm --platform linux/arm64 "$IMAGE_REF" --version | grep -Fx "$TB_VERSION"
+          docker run --rm --platform linux/arm64 --entrypoint rg "$IMAGE_REF" --version
           docker run --rm --platform linux/arm64 "$IMAGE_REF" connect --help | grep -F -- '--fs-readonly'
