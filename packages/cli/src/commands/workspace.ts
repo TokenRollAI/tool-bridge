@@ -1,0 +1,127 @@
+import { stripVTControlCharacters } from 'node:util'
+import { Command } from 'commander'
+import { bindResources, canonicalUri, workspaceReader, workspaceSummary } from '../workspace/resources'
+import { forgetWorkspace, loadWorkspace, removeWorkspace, type Workspace } from '../workspace/store'
+import { parsePositiveInt, withGlobalOpts } from '../args'
+import { deviceApiTarget } from '../pairingCredentials'
+import { currentProfile, readConfig } from '../config'
+import { projectOrigin } from '../project/address'
+import { printJson, printLine } from '../output'
+import { CliError } from '../http'
+
+function plain(text: string) {
+  return stripVTControlCharacters(text).replace(/[\p{Cc}\p{Cf}]/gu, c => c === '\n' || c === '\t' ? c : ' ')
+}
+
+function show(workspace: Workspace | undefined, json: boolean) {
+  const summary = workspaceSummary(workspace)
+  if (json) return printJson({ ...summary, root: workspace?.root })
+  if (!workspace) return printLine('No resources bound here. Use tb workspace bind <project-name-or-uri> from the project root.')
+  printLine('Local workspace: ' + plain(workspace.root))
+  for (const item of summary.items) {
+    printLine(`${item.project ? 'project' : item.kind}  ${item.uri}${item.path ? '  ' + plain(item.path) : ''}`)
+  }
+}
+
+function savedLogin() {
+  const profile = currentProfile(readConfig())
+  return profile ? { baseUrl: projectOrigin(profile.baseUrl), sk: profile.sk } : {}
+}
+
+export function workspaceCommand() {
+  const group = new Command('workspace')
+    .description('Connect this local directory to existing resources for your current agent')
+    .addHelpText('after', `
+From the project root:
+  tb workspace bind bridge context://notes/plan.md skill://team/review
+  tb workspace show --json
+  tb workspace read src/main.ts
+  tb workspace get context://notes/plan.md
+
+One-time host configuration (use the same saved tb login for binding and this host):
+  codex mcp add tb_workspace -- tb workspace mcp
+  pi mcp add tb_workspace --exposure direct -- tb workspace mcp
+Use your normal launcher, such as hc run --cwd <project> --bg pi.
+These bindings grant no new permissions and never start an agent.`)
+
+  group.addCommand(withGlobalOpts(new Command('bind'))
+    .description('Associate project names or resource URIs with this directory. A batch is saved together.')
+    .argument('<resources...>', 'Project name or full resource URI')
+    .option('--path <node>', 'Choose a specific registered path for a single ambiguous URI')
+    .action(async (resources: string[], opts) => {
+      show(await bindResources(deviceApiTarget(opts), resources, opts.path), opts.json)
+    }))
+  group.addCommand(withGlobalOpts(new Command('show'))
+    .description('Show local bindings for the nearest workspace. No network request.')
+    .action((opts) => {
+      show(loadWorkspace(deviceApiTarget(opts)), opts.json)
+    }))
+  group.addCommand(withGlobalOpts(new Command('unbind'))
+    .description('Remove one local binding or clear this root with --all. Does not revoke remote grants.')
+    .argument('[uri]', 'Exact URI from workspace show')
+    .option('--all', 'Remove all local bindings at this root')
+    .option('--forget-local', 'Recover after losing the original login. Requires --all and the same physical root.')
+    .action((uri, opts) => {
+      if ((uri !== undefined) === Boolean(opts.all)) throw new CliError('Specify one URI or --all.', 'invalid_argument')
+      if (opts.forgetLocal) {
+        if (!opts.all) throw new CliError('--forget-local requires --all.', 'invalid_argument')
+        forgetWorkspace()
+        return show(undefined, opts.json)
+      }
+      show(removeWorkspace(deviceApiTarget(opts), uri === undefined ? undefined : canonicalUri(uri)), opts.json)
+    }))
+  group.addCommand(withGlobalOpts(new Command('get'))
+    .description('Read a bound Context entry, Skill, tool contract or public resource details')
+    .argument('<uri>', 'Exact URI from workspace show')
+    .action(async (uri, opts) => {
+      const result = await workspaceReader(() => deviceApiTarget(opts)).get(uri)
+      if (opts.json) printJson(result)
+      else if ('content' in result) printLine(plain(result.content).replace(/\n$/, ''))
+      else printJson(result)
+    }))
+  for (const name of ['ls', 'read'] as const) {
+    group.addCommand(withGlobalOpts(new Command(name))
+      .description(name === 'ls' ? 'List a live remote project directory' : 'Read one live remote project file')
+      .argument(name === 'ls' ? '[path]' : '<path>', 'Relative path in the shared project')
+      .option('--project <uri>', 'Select an exact device project when several are bound')
+      .action(async (path, opts) => {
+        const reader = workspaceReader(() => deviceApiTarget(opts))
+        if (name === 'read') {
+          const result = await reader.project(opts.project, project => project.read(path!))
+          if (opts.json) return printJson(result)
+          return printLine(plain(result.content).replace(/\n$/, ''))
+        }
+        const result = await reader.project(opts.project, project => project.list(path ?? '.'))
+        if (opts.json) return printJson(result)
+        for (const e of result.entries) printLine(plain(e.name) + (e.kind === 'directory' ? '/' : ''))
+        if (result.truncated) printLine('[Partial directory listing.]')
+      }))
+  }
+  group.addCommand(withGlobalOpts(new Command('grep'))
+    .description('Search text in the live remote project')
+    .argument('<pattern>').argument('[path]')
+    .option('--project <uri>', 'Select an exact device project when several are bound')
+    .option('--literal', 'Match literal text')
+    .option('--ignore-case', 'Match case-insensitively')
+    .option('--limit <n>', 'Maximum matches (1–200)')
+    .option('--glob <pattern>', 'Restrict matching paths')
+    .action(async (pattern, path, opts) => {
+      const limit = parsePositiveInt(opts.limit, '--limit')
+      if (limit && limit > 200) throw new CliError('--limit must be between 1 and 200.', 'invalid_argument')
+      const result = await workspaceReader(() => deviceApiTarget(opts)).project(opts.project, project =>
+        project.grep(pattern, path ?? '.', { limit, glob: opts.glob, literal: opts.literal, ignoreCase: opts.ignoreCase }))
+      if (opts.json) return printJson(result)
+      for (const m of result.matches) printLine(plain(`${m.path}:${m.line}: ${m.text}`))
+      if (result.truncated) printLine('[Partial search. Narrow the path or glob.]')
+    }))
+  group.addCommand(withGlobalOpts(new Command('mcp'))
+    .description('Expose only this workspace through read-only stdio tools using the current saved login')
+    .action(async (opts) => {
+      if (process.stdin.isTTY || opts.json || opts.sk || opts.baseUrl || opts.timeout) {
+        throw new CliError('Use tb workspace mcp without flags from a stdio host. Configure tb login first.', 'invalid_argument')
+      }
+      const { serveWorkspace } = await import('../workspace/mcp')
+      serveWorkspace(workspaceReader(savedLogin))
+    }))
+  return group
+}
