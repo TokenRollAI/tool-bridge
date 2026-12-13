@@ -11,11 +11,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FavoriteToolButton } from '@/components/FavoriteToolButton'
 import { PaginationFooter } from '@/components/PaginationFooter'
+import { ResourceSearch } from '@/components/ResourceSearch'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useSession } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
 import { toolHref } from '@/lib/toolNavigation'
 import { Badge } from '@/components/ui/badge'
@@ -70,7 +73,7 @@ function PartialSourceSummary({ sources }: { sources: SearchSource[] }) {
   )
 }
 
-export function SearchPage() {
+function ToolSearch() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const query = (params.get('q') ?? '').trim()
@@ -109,10 +112,8 @@ export function SearchPage() {
   }
 
   return (
-    <div className="workspace-page">
-      <PageHeader actions={<Button asChild variant="outline"><Link to="/tools">浏览工具连接</Link></Button>} description="搜索可见命令，直接打开表单开始使用。" title="工具搜索" />
-
-      <form className="mt-6 flex min-w-0 flex-col gap-2 sm:flex-row" onSubmit={submit}>
+    <>
+      <form className="flex min-w-0 flex-col gap-2 sm:flex-row" onSubmit={submit}>
         <InputGroup className="min-w-0 flex-1">
           <InputGroupAddon>
             <Search aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -293,6 +294,39 @@ export function SearchPage() {
           正在刷新结果
         </p>
       )}
+    </>
+  )
+}
+
+export function SearchPage() {
+  const [params, setParams] = useSearchParams()
+  const { active, revision } = useSession()
+  const resources = params.get('scope') === 'resources'
+
+  const setScope = (value: string) => {
+    const next = new URLSearchParams(params)
+    if (value === 'resources') next.set('scope', 'resources')
+    else next.delete('scope')
+    setParams(next, { replace: true })
+  }
+
+  return (
+    <div className="workspace-page">
+      <PageHeader
+        actions={<Button asChild variant="outline"><Link to="/tools">浏览工具连接</Link></Button>}
+        description={resources ? '按名称或资源地址查找当前网关可见的资源。' : '搜索可见命令，直接打开表单开始使用。'}
+        title="搜索"
+      />
+      <Tabs className="mt-5 gap-4" onValueChange={setScope} value={resources ? 'resources' : 'commands'} variant="line">
+        <TabsList aria-label="搜索对象" className="h-10 gap-4" variant="line">
+          <TabsTrigger className="h-10 px-1" value="commands">工具命令</TabsTrigger>
+          <TabsTrigger className="h-10 px-1" value="resources">资源发现</TabsTrigger>
+        </TabsList>
+        <TabsContent value="commands">{!resources && <ToolSearch />}</TabsContent>
+        <TabsContent value="resources">
+          {resources && <ResourceSearch key={JSON.stringify([active?.id, active?.baseUrl, revision])} />}
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

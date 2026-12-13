@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, type SetStateAction, useMemo, useState } from 'react'
 import { Alert } from '@tokenroll/juice/primitives'
 import { Loader2, Plus } from 'lucide-react'
 import type { MountCompletion } from '@/components/add-tool/MountCompletion'
@@ -35,26 +35,31 @@ import {
   type RegistryMountFormState,
 } from './registryConfig'
 import { useMountOrchestrator, useOAuthFollowUp } from './mountOrchestration'
+import { HttpNameSuggestion } from './HttpNameSuggestion'
 import { RegistryKindFields } from './RegistryKindFields'
 
-const MOUNT_KINDS: MountKind[] = ['mcp', 'http', 'context', 'skillhub', 'remote', 'tool']
+// RJSF matches oneOf branches by compiling AJV code even on edits. Static enums
+// keep the same closed option set without requiring unsafe-eval in the Dashboard.
+const MOUNT_KIND_LABELS: Record<MountKind, string> = {
+  mcp: 'mcp — MCP server',
+  http: 'http — HTTP endpoint',
+  context: 'context — 存储 namespace',
+  skillhub: 'skillhub — Agent 技能目录',
+  remote: 'remote — 联邦 HTBP 服务',
+  tool: 'tool — plugin 工具源',
+}
+const MOUNT_KINDS = Object.keys(MOUNT_KIND_LABELS)
 const MOUNT_IDENTITY_FIELDS: SchemaField[] = [
   {
     key: 'kind',
     label: 'kind',
     required: true,
-    schema: {
-      type: 'string',
-      oneOf: [
-        ['mcp', 'mcp — MCP server'],
-        ['http', 'http — HTTP endpoint'],
-        ['context', 'context — 存储 namespace'],
-        ['skillhub', 'skillhub — Agent 技能目录'],
-        ['remote', 'remote — 联邦 HTBP 服务'],
-        ['tool', 'tool — plugin 工具源'],
-      ].map(([value, title]) => ({ const: value, title })),
+    schema: { type: 'string', enum: MOUNT_KINDS },
+    ui: {
+      'ui:classNames': 'font-mono text-xs',
+      'ui:enumNames': Object.values(MOUNT_KIND_LABELS),
+      'ui:widget': 'select',
     },
-    ui: { 'ui:classNames': 'font-mono text-xs', 'ui:widget': 'select' },
   },
   {
     key: 'path',
@@ -103,6 +108,12 @@ export function MountDialog({
     ...(defaultKind !== undefined ? { kind: defaultKind } : {}),
     path: defaultPath ?? '',
   }))
+  // A fresh preview requires fresh consent. No serialized form values (including secrets) in keys.
+  const [previewRevision, setPreviewRevision] = useState(0)
+  const editForm = (next: SetStateAction<RegistryMountFormState>) => {
+    setPreviewRevision(revision => revision + 1)
+    setForm(next)
+  }
   const [err, setErr] = useState<string | null>(null)
   const normalizedPath = form.path.trim()
   const existingNode = existingNodes.find(node => node.path === normalizedPath)
@@ -242,7 +253,7 @@ export function MountDialog({
                 disabled={orchestrator.isPending || finishing}
                 fields={MOUNT_IDENTITY_FIELDS}
                 idPrefix="mount-identity"
-                onChange={next => setForm(current => ({
+                onChange={next => editForm(current => ({
                   ...current,
                   kind: MOUNT_KINDS.includes(next.kind as MountKind)
                     ? next.kind as MountKind
@@ -272,7 +283,18 @@ export function MountDialog({
               hasExistingManagedCredential={managedFallback !== undefined}
               hasNextPlugins={plugins.hasNextPage}
               isFetchingNextPlugins={plugins.isFetchingNextPage}
-              onChange={setForm}
+              nameSuggestion={form.kind === 'http' && open && !orchestrator.isPending && !finishing && (
+                <HttpNameSuggestion
+                  key={previewRevision}
+                  onAdopt={(name) => {
+                    editForm(current => current.path.trim() ? current : { ...current, path: name })
+                    document.getElementById('mount-identity_path')?.focus()
+                  }}
+                  path={form.path}
+                  toolsJson={form.toolsJson}
+                />
+              )}
+              onChange={editForm}
               pluginItems={pluginItems}
               secretNames={(secrets.data?.items ?? []).map(item => item.name)}
               state={form}

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Loader2, Plus, X } from 'lucide-react'
 import { Link } from 'react-router'
 import type { PluginExport, PluginManifest } from '@/lib/types'
@@ -43,10 +44,16 @@ function textField(
 
 const choiceField = (
   key: string, label: string, options: Array<[value: string, title: string]>,
+  { placeholder, required = true }: { placeholder?: string, required?: boolean } = {},
 ): SchemaField => ({
-  key, label, required: true,
-  schema: { type: 'string', oneOf: options.map(([value, title]) => ({ const: value, title })) },
-  ui: { 'ui:classNames': 'font-mono text-xs', 'ui:widget': 'select' },
+  key, label, required,
+  schema: { type: 'string', enum: options.map(([value]) => value) },
+  ui: {
+    'ui:classNames': 'font-mono text-xs',
+    'ui:enumNames': options.map(([, title]) => title),
+    'ui:widget': 'select',
+    ...(placeholder ? { 'ui:placeholder': placeholder } : {}),
+  },
 })
 
 function RegistrySchemaFields({ fields, idPrefix, onChange, state }: {
@@ -109,10 +116,13 @@ function mcpFields(state: RegistryMountFormState): SchemaField[] {
   ]
 }
 
-function httpFields(state: RegistryMountFormState): SchemaField[] {
+const HTTP_TOOLS_FIELDS = [
+  textField('endpoint', 'endpoint', { placeholder: 'https://postman-echo.com', required: true }),
+  textField('toolsJson', 'tools（HttpToolDef[] JSON）', { required: true, rows: 7 }),
+]
+
+function httpAuthFields(state: RegistryMountFormState): SchemaField[] {
   return [
-    textField('endpoint', 'endpoint', { placeholder: 'https://postman-echo.com', required: true }),
-    textField('toolsJson', 'tools（HttpToolDef[] JSON）', { required: true, rows: 7 }),
     textField('httpAuthRef', 'authRef（可空）'),
     textField('authHeader', 'authHeader（可空）', { placeholder: 'Authorization' }),
     choiceField('httpSchemeMode', 'authScheme', AUTH_SCHEMES),
@@ -157,19 +167,12 @@ function ExportField({
   const required = options.length > 1
   const field = options.length === 0
     ? textField('value', 'export（可空；无 ~describe 缓存时可手填）')
-    : {
-        ...choiceField(
-          'value',
-          required ? 'export（该 plugin 有多个 export）' : 'export（单 export 可留空）',
-          options.map(item => [item.id, `${item.id}${item.description ? ` — ${item.description}` : ''}`]),
-        ),
-        required,
-        ui: {
-          'ui:classNames': 'font-mono text-xs',
-          'ui:placeholder': required ? '选择 export…' : `${options[0]?.id}（默认）`,
-          'ui:widget': 'select',
-        },
-      }
+    : choiceField(
+        'value',
+        required ? 'export（该 plugin 有多个 export）' : 'export（单 export 可留空）',
+        options.map(item => [item.id, `${item.id}${item.description ? ` — ${item.description}` : ''}`]),
+        { required, placeholder: required ? '选择 export…' : `${options[0]?.id}（默认）` },
+      )
   return (
     <SchemaFields
       fields={[field]}
@@ -299,6 +302,7 @@ export function RegistryKindFields({
   hasNextPlugins,
   hasExistingManagedCredential,
   isFetchingNextPlugins,
+  nameSuggestion,
   onChange,
   pluginItems,
   secretNames,
@@ -308,6 +312,7 @@ export function RegistryKindFields({
   hasExistingManagedCredential: boolean
   hasNextPlugins: boolean
   isFetchingNextPlugins: boolean
+  nameSuggestion?: ReactNode
   onChange: (next: RegistryMountFormState) => void
   pluginItems: PluginManifest[]
   secretNames: string[]
@@ -352,12 +357,11 @@ export function RegistryKindFields({
         )}
 
         {state.kind === 'http' && (
-          <RegistrySchemaFields
-            fields={httpFields(state)}
-            idPrefix="http"
-            onChange={onChange}
-            state={state}
-          />
+          <>
+            <RegistrySchemaFields fields={HTTP_TOOLS_FIELDS} idPrefix="http" onChange={onChange} state={state} />
+            {nameSuggestion}
+            <RegistrySchemaFields fields={httpAuthFields(state)} idPrefix="http-auth" onChange={onChange} state={state} />
+          </>
         )}
 
         {state.kind === 'context' && (

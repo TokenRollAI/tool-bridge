@@ -297,27 +297,30 @@ export function buildRegistryVirtualize(state: RegistryMountFormState) {
 
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE'])
 
+// Only fixed wording, row numbers and known field names are safe to echo.
+export class HttpToolsError extends Error {}
+
 function parseHttpTools(value: string): Array<Record<string, unknown>> {
   let parsed: unknown
   try {
     parsed = JSON.parse(value)
   } catch {
-    throw new Error('tools 不是合法 JSON')
+    throw new HttpToolsError('tools 不是合法 JSON')
   }
-  if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('tools 需为非空数组')
+  if (!Array.isArray(parsed) || parsed.length === 0) throw new HttpToolsError('tools 需为非空数组')
   return parsed.map((tool, index) => {
     if (!tool || typeof tool !== 'object' || Array.isArray(tool)) {
-      throw new Error(`tools[${index}] 须为对象`)
+      throw new HttpToolsError(`tools[${index}] 须为对象`)
     }
     const record = tool as Record<string, unknown>
     for (const field of ['name', 'description', 'method', 'pathTemplate']) {
       if (typeof record[field] !== 'string' || record[field] === '') {
-        throw new Error(`tools[${index}] 缺少必填字符串字段 "${field}"`)
+        throw new HttpToolsError(`tools[${index}] 缺少必填字符串字段 "${field}"`)
       }
     }
     const method = String(record.method).toUpperCase()
     if (!HTTP_METHODS.has(method)) {
-      throw new Error(`tools[${index}] method "${record.method}" 非法；仅支持 GET/POST/PUT/DELETE`)
+      throw new HttpToolsError(`tools[${index}] method 仅支持 GET/POST/PUT/DELETE`)
     }
     return {
       name: String(record.name),
@@ -328,6 +331,11 @@ function parseHttpTools(value: string): Array<Record<string, unknown>> {
       ...(record.effect !== undefined ? { effect: record.effect } : {}),
     }
   })
+}
+
+/** Extract only names from the same definitions used for registration. */
+export function httpOperationNames(toolsJson: string): string[] {
+  return [...new Set(parseHttpTools(toolsJson).map(tool => String(tool.name)))]
 }
 
 export function buildRegistryConfig(
