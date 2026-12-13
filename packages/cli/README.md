@@ -114,6 +114,50 @@ tb device approve M7KF-W2QP
 - 对已有部署，裸 `tb connect` 不再自动把个人登录档案的密钥拿来注册设备。显式指定专用凭据的旧连接方式仍可用。通用 FS、Shell、结构化命令与自定义挂载继续使用独立的专用设备密钥和设备 ID。
 - 配对密钥的注册范围、设备名和期限固定。管理员可以在密钥页禁用或删除该密钥。禁用可恢复，仍然占用设备名。删除或过期后，还要等待旧设备路由回收才能复用原名。重新配对用 `--pair`，已批准的目录需要重新授权。仅停止某个目录请使用 `tb share revoke`。
 
+## 从名字找到资源
+
+用当前网关的个人或 Agent 身份登录。只知道项目名时，先用 `discover` 查看可见的设备和在线状态。项目已经确定时可以直接打开。
+
+```sh
+tb discover bridge --project
+tb project info context://bridge
+tb project open bridge
+# 有两份同名项目时，指定要用的那台设备
+tb project open device://mac/projects/bridge
+```
+
+短名只在当前网关、当前身份和指定类型下解析。重名、离线或结果不完整时不会自动选一台。发现只读取登记信息。打开项目还会核对设备上的目录授权，启动 Pi 的要求见下一节。
+
+| 想知道什么 | 命令 |
+|---|---|
+| 哪些设备可见 | `tb discover --kind device` |
+| 项目属于哪个节点 | `tb discover context://bridge --json` |
+| 某个工具的具体参数 | `tb help tool://calendar/list_calendars --json` |
+| 哪个库提供技能 | `tb discover skill://team/review` |
+| 接收方的公开密钥 ID | `tb discover agent://reviewer` |
+
+文件与技能的地址只定位到所属节点。命令是否存在以 `tb help` 为准，`tb call` 仍使用完整命令路径。精确查询可加 `--exact`。自动化只有在精确查询返回 `found`、`partial=false` 且只有一项时才可按名字选择。注册表扫描不完整时用 `--path <节点路径>` 指定节点。
+
+若设备上也有同一网关的个人登录，可以用 `tb share ./my-repo --device-id mac --name bridge --to agent://reviewer`。普通身份只能解析自己的 `agent:<名称>`，列出其他身份需要对 `system/sk` 同时具备 read 与 admin 权限。核对预览中的接收方 UUID。日后撤销使用原 UUID，改名或同名密钥不会接管已有授权。没有个人登录时，继续使用下节的 UUID 流程。
+
+### 给 HTTP 工具起名
+
+默认只用网关本地规则预览。输入 1 至 16 个可公开的操作名，也可以读取与 `tb tool mount --kind http` 相同的工具定义文件。预览不会注册工具。
+
+```sh
+tb assistant name list_calendars get_free_busy
+tb assistant name --tools-file tools.json
+```
+
+要让 DeepSeek 建议名字，管理员先在网关保存密钥，以下示例用 `deepseek-token` 引用它。将模型挂载在权限受限的节点。已有挂载时只需要第二条命令。
+
+```sh
+tb tool mount models/deepseek --kind tool --provider deepseek --auth-ref deepseek-token
+tb assistant name --tools-file tools.json --deepseek models/deepseek
+```
+
+外部建议要求在当前登录网关拥有 `system/secret` 的 admin 权限及模型节点的 read、call 权限。确认前检查网关、挂载和操作名。确认后可能产生费用，非交互式调用须显式传 `--yes`。业务数据只取操作名，名称中也不要放隐私或密钥。模型超时、返回格式错误或重名时保留本地建议。Dashboard 在「工具 → 添加工具 → HTTP 端点 → 连接与认证」填写工具定义后可预览，采纳和提交各自独立。
+
 ## 用 Pi 打开另一台设备上的项目
 
 先完成上面的设备配对。启动 Pi 需要 Node 22+ 的 npm 版 CLI 和同目录的 `dist/project-pi.js`。本轮验证了 Pi 1.5.2。设备端正文搜索需要 `rg`，独立二进制运行 Node 测试还需要 PATH 中的 `node`。

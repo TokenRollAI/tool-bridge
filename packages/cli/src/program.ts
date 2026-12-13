@@ -6,6 +6,8 @@ import { maintenanceCommand } from './commands/maintenance'
 import { federationCommand } from './commands/federation'
 import { deploymentCommand } from './commands/deployment'
 import pkg from '../package.json' with { type: 'json' }
+import { assistantCommand } from './commands/assistant'
+import { discoverCommand } from './commands/discover'
 import { feedbackCommand } from './commands/feedback'
 import { connectCommand } from './commands/connect'
 import { projectCommand } from './commands/project'
@@ -49,7 +51,7 @@ function showGlobalOptionsInHelp(command: CommandUnknownOpts): void {
 /**
  * `tb` —— tool-bridge CLI(公开 API 客户端)。命令族:
  * - status:部署健康摘要。
- * - login/whoami/use/sk/secret/ls/tree/help/search:档案、SK、密钥与工具树浏览/管理。
+ * - login/whoami/use/sk/secret/ls/tree/help/discover/search:档案、SK、密钥与工具树浏览/管理。
  * - federation ls/add/rm:remote 联邦 host 白名单(运行时叠加 env 基线)。
  * - note ls/get/set/rm:Path 补充说明(展示在 ~help;set/rm 需 admin)。
  * - feedback ls/get/submit/vote/rm:Agent 使用反馈(头部条目进 ~help)。
@@ -68,7 +70,7 @@ export function buildProgram() {
   const program = configureGlobalOpts(new Command('tb'))
     .version(pkg.version)
     .description(
-      'tool-bridge CLI — one gateway for tools, context stores and devices.\nStart with `tb login`, explore with `tb ls` / `tb help <path>`, invoke with `tb call <path>`.\nGlobal options work before, between, or after subcommands.',
+      'tool-bridge CLI — one gateway for tools, context stores and devices.\nStart with `tb login`, explore with `tb discover` / `tb help <path>`, invoke with `tb call <path>`.\nGlobal options work before, between, or after subcommands.',
     )
     .helpCommand(false)
   // Feedback 是按需的排障入口；不保证每个路径都有记录，也不是每次调用的前置步骤。
@@ -95,6 +97,8 @@ Operational feedback (when troubleshooting):
   program.addCommand(federationCommand())
   program.addCommand(noteCommand())
   program.addCommand(feedbackCommand())
+  program.addCommand(discoverCommand())
+  program.addCommand(assistantCommand())
   program.addCommand(searchCommand())
   program.addCommand(lsCommand())
   program.addCommand(treeCommand())

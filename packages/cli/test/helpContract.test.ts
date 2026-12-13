@@ -94,6 +94,23 @@ describe('CLI help 参数契约', () => {
     expect(help).toContain('--args-file -')
   })
 
+  it('shows the discovery, short project names and agent recipient forms', () => {
+    const help = fullHelpAt('discover')
+    expect(help).toContain('tool | context | device | agent | skill')
+    expect(help).toContain('tb discover bridge --project')
+    expect(help).toContain('--path <node>')
+    expect(fullHelpAt('help')).toContain('resource URI')
+    expect(fullHelpAt('share', 'add')).toContain('agent://<name>')
+    for (const command of ['open', 'info']) expect(fullHelpAt('project', command)).toContain('context://<name>')
+  })
+
+  it('requires opt-in for external naming and explains file input', () => {
+    const help = fullHelpAt('assistant', 'name')
+    expect(help).toContain('--deepseek <path>')
+    expect(help).toContain('required for non-interactive use')
+    expect(help).toContain('--tools-file <file>')
+  })
+
   it('search help 标明 compact/full 与排名筛选参数', () => {
     const help = fullHelpAt('search')
     expect(help).toContain('default, including --json: compact')
