@@ -45,9 +45,11 @@ try {
   const hub = new DeviceHub({ store: tb.state, reclaimSec: 10, heartbeatMs: 500 })
   // Count real device revision calls so replay cannot silently rescan the project.
   let revisionCalls = 0
+  let deviceCalls = 0
   tb.deps.device = {
     ws: hub.ws.bind(hub),
     invoke(deviceId, request) {
+      deviceCalls++
       if (request.path.endsWith('/revision')) revisionCalls++
       return hub.invoke(deviceId, request)
     },
@@ -199,6 +201,28 @@ try {
       assert.deepEqual(JSON.parse(await text('get', { uri: skillUri })), { uri: skillUri, content: guide })
       assert.equal(await text('read', { path: file }), '1\tmodule.exports = n => n + 1')
       assert.equal(await text('grep', { pattern: 'n + 1', literal: true }), file + ':1:module.exports = n => n + 1')
+      const sample = 'live-lines.txt'
+      const live = join(repo, sample)
+      await writeFile(live, 'match one\r\nmatch two\nmatch three')
+      const before = deviceCalls
+      const page = await workspace('read', sample, '--offset', '2', '--limit', '1')
+      assert.equal(deviceCalls, before + 1)
+      assert.equal(page.content, 'match two\n')
+      assert.equal(page.nextOffset, 3)
+      assert.equal((await workspace('read', sample, '--offset', '3', '--if-version', page.version)).content, 'match three')
+      assert.match(await text('ls', { limit: 1 }), /offset=1/)
+      assert.match(await text('ls', { offset: 1, limit: 1 }), /offset=2/)
+      assert.match(await text('grep', { path: sample, pattern: 'match', limit: 1 }), /offset=1/)
+      assert.match(await text('grep', { path: sample, pattern: 'match', offset: 1, limit: 1 }), /match two/)
+      assert.match(await text('read', { path: sample, limit: 1 }), /offset=2/)
+      await writeFile(live, 'new one\nnew two')
+      const changed = await hostTools.callTool({ name: 'read', arguments: { path: sample, offset: 2 } })
+      assert.equal(changed.isError, true)
+      assert(!JSON.stringify(changed).includes('new two'))
+      assert.equal(await text('read', { path: sample, offset: 1, limit: 2 }), '1\tnew one\n2\tnew two')
+      await rm(live)
+      const changedDir = await hostTools.callTool({ name: 'ls', arguments: { offset: 2 } })
+      assert.equal(changedDir.isError, true)
       assert.equal((await workspace('unbind', '--all')).state, 'unbound')
       const detached = await hostTools.callTool({ name: 'read', arguments: { path: file } })
       assert.equal(detached.isError, true)

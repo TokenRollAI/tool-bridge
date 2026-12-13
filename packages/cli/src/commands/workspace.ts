@@ -13,9 +13,10 @@ function plain(text: string) {
   return stripVTControlCharacters(text).replace(/[\p{Cc}\p{Cf}]/gu, c => c === '\n' || c === '\t' ? c : ' ')
 }
 
-function show(workspace: Workspace | undefined, json: boolean) {
+function show(workspace: Workspace | undefined, json: boolean, inherited = false) {
   const summary = workspaceSummary(workspace)
-  if (json) return printJson({ ...summary, root: workspace?.root })
+  if (json) return printJson({ ...summary, root: workspace?.root, ...(inherited && { inherited, localCleared: true }) })
+  if (inherited) printLine('Local binding removed. This directory now inherits the parent workspace shown below. Check the project URI before reading.')
   if (!workspace) return printLine('No resources bound here. Use tb workspace bind <project-name-or-uri> from the project root.')
   printLine('Local workspace: ' + plain(workspace.root))
   for (const item of summary.items) {
@@ -26,6 +27,10 @@ function show(workspace: Workspace | undefined, json: boolean) {
 function savedLogin() {
   const profile = currentProfile(readConfig())
   return profile ? { baseUrl: projectOrigin(profile.baseUrl), sk: profile.sk } : {}
+}
+
+function pageOffset(value: string | undefined) {
+  return value === undefined || value === '0' ? 0 : parsePositiveInt(value, '--offset')!
 }
 
 export function workspaceCommand() {
@@ -66,9 +71,12 @@ These bindings grant no new permissions and never start an agent.`)
       if (opts.forgetLocal) {
         if (!opts.all) throw new CliError('--forget-local requires --all.', 'invalid_argument')
         forgetWorkspace()
-        return show(undefined, opts.json)
+        return opts.json ? printJson({ localCleared: true }) : printLine('Local binding removed. Check tb workspace show for inherited bindings.')
       }
-      show(removeWorkspace(deviceApiTarget(opts), uri === undefined ? undefined : canonicalUri(uri)), opts.json)
+      const target = deviceApiTarget(opts)
+      const local = removeWorkspace(target, uri === undefined ? undefined : canonicalUri(uri))
+      const effective = local ?? loadWorkspace(target)
+      show(effective, opts.json, !local && !!effective)
     }))
   group.addCommand(withGlobalOpts(new Command('get'))
     .description('Read a bound Context entry, Skill, tool contract or public resource details')
@@ -79,24 +87,48 @@ These bindings grant no new permissions and never start an agent.`)
       else if ('content' in result) printLine(plain(result.content).replace(/\n$/, ''))
       else printJson(result)
     }))
-  for (const name of ['ls', 'read'] as const) {
-    group.addCommand(withGlobalOpts(new Command(name))
-      .description(name === 'ls' ? 'List a live remote project directory' : 'Read one live remote project file')
-      .argument(name === 'ls' ? '[path]' : '<path>', 'Relative path in the shared project')
-      .option('--project <uri>', 'Select an exact device project when several are bound')
-      .action(async (path, opts) => {
-        const reader = workspaceReader(() => deviceApiTarget(opts))
-        if (name === 'read') {
-          const result = await reader.project(opts.project, project => project.read(path!))
-          if (opts.json) return printJson(result)
-          return printLine(plain(result.content).replace(/\n$/, ''))
-        }
-        const result = await reader.project(opts.project, project => project.list(path ?? '.'))
-        if (opts.json) return printJson(result)
-        for (const e of result.entries) printLine(plain(e.name) + (e.kind === 'directory' ? '/' : ''))
-        if (result.truncated) printLine('[Partial directory listing.]')
-      }))
-  }
+  group.addCommand(withGlobalOpts(new Command('read'))
+    .description('Read one live remote project file')
+    .argument('<path>', 'Relative path in the shared project')
+    .option('--project <uri>', 'Select an exact device project when several are bound')
+    .option('--limit <n>', 'Maximum lines (1–500)')
+    .option('--offset <n>', 'One-based starting line')
+    .option('--if-version <version>', 'Reject a changed file when continuing a read')
+    .action(async (path, opts) => {
+      const limit = parsePositiveInt(opts.limit, '--limit')
+      if (limit && limit > 500) throw new CliError('--limit must be between 1 and 500.', 'invalid_argument')
+      const offset = parsePositiveInt(opts.offset, '--offset')
+      const range = limit || offset ? { offset: offset ?? 1, limit: limit ?? 200 } : undefined
+      const reader = workspaceReader(() => deviceApiTarget(opts))
+      const result = await reader.project(opts.project, project => project.read(path, range))
+      if (opts.ifVersion !== undefined && opts.ifVersion !== result.version) {
+        throw new CliError('File changed. Read again from line 1.', 'conflict')
+      }
+      if (opts.json) return printJson(result)
+      printLine(plain(result.content).replace(/\n$/, ''))
+      if (result.nextOffset) printLine(`[Continue with --offset ${result.nextOffset}. Use --json for the file version.]`)
+    }))
+  group.addCommand(withGlobalOpts(new Command('ls'))
+    .description('List a live remote project directory')
+    .argument('[path]', 'Relative path in the shared project')
+    .option('--project <uri>', 'Select an exact device project when several are bound')
+    .option('--limit <n>', 'Maximum entries (1–500)')
+    .option('--offset <n>', 'Zero-based entry offset')
+    .option('--listing-version <hash>', 'Directory version from the first page, required to continue')
+    .action(async (path, opts) => {
+      const limit = parsePositiveInt(opts.limit, '--limit')
+      if (limit && limit > 500) throw new CliError('--limit must be between 1 and 500.', 'invalid_argument')
+      const offset = pageOffset(opts.offset)
+      if (offset && !opts.listingVersion) throw new CliError('Continue with --listing-version from the first page.', 'invalid_argument')
+      const reader = workspaceReader(() => deviceApiTarget(opts))
+      const result = await reader.project(opts.project, project =>
+        project.list(path ?? '.', { limit, offset, listingVersion: opts.listingVersion }))
+      if (opts.json) return printJson(result)
+      for (const e of result.entries) printLine(plain(e.name) + (e.kind === 'directory' ? '/' : ''))
+      if (result.nextOffset && result.listingVersion) {
+        printLine(`[Continue with --offset ${result.nextOffset} --listing-version ${result.listingVersion}.]`)
+      } else if (result.truncated) printLine('[Partial directory listing. Device limit reached.]')
+    }))
   group.addCommand(withGlobalOpts(new Command('grep'))
     .description('Search text in the live remote project')
     .argument('<pattern>').argument('[path]')
@@ -104,15 +136,17 @@ These bindings grant no new permissions and never start an agent.`)
     .option('--literal', 'Match literal text')
     .option('--ignore-case', 'Match case-insensitively')
     .option('--limit <n>', 'Maximum matches (1–200)')
+    .option('--offset <n>', 'Zero-based match offset')
     .option('--glob <pattern>', 'Restrict matching paths')
     .action(async (pattern, path, opts) => {
       const limit = parsePositiveInt(opts.limit, '--limit')
       if (limit && limit > 200) throw new CliError('--limit must be between 1 and 200.', 'invalid_argument')
       const result = await workspaceReader(() => deviceApiTarget(opts)).project(opts.project, project =>
-        project.grep(pattern, path ?? '.', { limit, glob: opts.glob, literal: opts.literal, ignoreCase: opts.ignoreCase }))
+        project.grep(pattern, path ?? '.', { limit, offset: pageOffset(opts.offset), glob: opts.glob, literal: opts.literal, ignoreCase: opts.ignoreCase }))
       if (opts.json) return printJson(result)
       for (const m of result.matches) printLine(plain(`${m.path}:${m.line}: ${m.text}`))
-      if (result.truncated) printLine('[Partial search. Narrow the path or glob.]')
+      if (result.nextOffset) printLine(`[Continue with --offset ${result.nextOffset}.]`)
+      else if (result.truncated) printLine('[Partial search. Narrow the path or glob.]')
     }))
   group.addCommand(withGlobalOpts(new Command('mcp'))
     .description('Expose only this workspace through read-only stdio tools using the current saved login')

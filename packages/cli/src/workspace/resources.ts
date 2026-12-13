@@ -1,12 +1,16 @@
 import { formatResourceUri, parseResourceUri, type ResourceHit } from '@tool-bridge/sdk/client'
 import { realpathSync, statSync } from 'node:fs'
 import { loadWorkspace, saveWorkspace, type Workspace, type WorkspaceEntry } from './store'
-import { openProject, projectPath } from '../project/client'
+import { boundProject, workspaceInfo } from './project'
 import { describeTool, readMaterial } from './material'
 import { uniqueResource } from '../commands/discover'
+import { projectPath } from '../project/client'
 import { CliError, type Target } from '../http'
 
 const changed = () => new CliError('Workspace or resource changed. Check tb workspace show before continuing.', 'conflict')
+
+// Only local, fixed guidance may be forwarded to an MCP client.
+export class WorkspaceNotice extends CliError {}
 
 export function canonicalUri(input: string) {
   const ref = parseResourceUri(input)
@@ -55,7 +59,7 @@ function pinDirectory(cwd: string) {
     } catch {
       // Neither the old nor the new physical path belongs in a tool error.
     }
-    throw new CliError('The starting directory changed. Restart the workspace host in the intended directory.', 'conflict')
+    throw new WorkspaceNotice('The starting directory changed. Restart the workspace host in the intended directory.', 'conflict')
   }
   return { root, verify }
 }
@@ -72,8 +76,11 @@ export async function bindResources(target: Target, inputs: string[], path?: str
     }
     const hit = await locate(target, input, path)
     const { kind, deviceId, keyId, agentId } = hit
-    const binding = hit.project ? (await openProject(target, hit.path!)).info.binding : undefined
-    entries.push({ uri: address(hit), kind, path: hit.path, deviceId, keyId, agentId, binding })
+    const info = hit.project ? await workspaceInfo(target, hit.path!) : undefined
+    entries.push({
+      uri: address(hit), kind, path: hit.path, deviceId, keyId, agentId,
+      binding: info?.binding, registration: info?.registration,
+    })
   }
   verify()
   return saveWorkspace(target, entries, root)
@@ -103,7 +110,14 @@ function selectProject(entries: WorkspaceEntry[], requested?: string) {
   return projects[0]
 }
 
-type LiveReader = Pick<Awaited<ReturnType<typeof openProject>>, 'list' | 'read' | 'grep'>
+function grantFor(entry: WorkspaceEntry) {
+  if (!entry.binding || !entry.registration) {
+    throw new WorkspaceNotice('This binding predates device identity checks. Ask the user to verify the device, then unbind and bind this project again.', 'conflict')
+  }
+  return { binding: entry.binding, registration: entry.registration }
+}
+
+type LiveReader = ReturnType<typeof boundProject>
 
 // Scope a long-lived stdio host to its initial working directory and login.
 // A deliberate resources refresh can pick up new local bindings. A file
@@ -115,17 +129,34 @@ export function workspaceReader(account: () => Target, cwd = process.cwd()) {
     verify()
     const now = account()
     if (refresh && !target.sk && now.sk) target = now
-    if (now.baseUrl !== target.baseUrl || now.sk !== target.sk) throw changed()
-    const value = now.sk ? loadWorkspace(now, root) : undefined
+    if (now.baseUrl !== target.baseUrl || now.sk !== target.sk) {
+      throw new WorkspaceNotice('Saved login changed. Restore the original login or restart the workspace host for the intended account.', 'conflict')
+    }
+    let value: Workspace | undefined
+    try {
+      value = now.sk ? loadWorkspace(now, root) : undefined
+    } catch (error) {
+      if (error instanceof CliError && error.code === 'permission_denied') {
+        throw new WorkspaceNotice('Cannot verify the local binding with this login. Restore the original login and restart the host. If access was lost, ask the user to review tb workspace unbind --help at the binding root.', 'permission_denied')
+      }
+      throw error
+    }
     verify()
     return value
   }
-  let pinned = current()?.id
-  async function scoped<T>(fn: (entries: WorkspaceEntry[]) => Promise<T>) {
+  let pinned: string | undefined
+  try {
+    pinned = current()?.id
+  } catch (error) {
+    // Keep stdio usable for diagnostics. No binding can be used before an
+    // explicit, successful resources refresh after a failed initial check.
+    if (!(error instanceof CliError)) throw error
+  }
+  async function scoped<T>(fn: (entries: WorkspaceEntry[], id: string) => Promise<T>) {
     const workspace = current()
     if (!workspace) throw new CliError('No workspace bound in this directory.', 'not_found')
     if (workspace.id !== pinned) throw changed()
-    const value = await fn(workspace.entries)
+    const value = await fn(workspace.entries, workspace.id)
     if (current()?.id !== workspace.id) throw changed()
     if (target.sk && JSON.stringify(value)?.includes(target.sk)) throw new CliError('Refusing to return a credential.', 'unavailable')
     return value
@@ -143,14 +174,16 @@ export function workspaceReader(account: () => Target, cwd = process.cwd()) {
       const hit = await resolveBound(target, entry)
       if (entry.kind === 'tool') return describeTool(target, entry)
       if (hit.selector && (entry.kind === 'context' || entry.kind === 'skill')) return readMaterial(target, entry)
-      if (entry.binding) await openProject(target, entry.path!, entry.binding)
+      if (entry.binding) {
+        const expected = grantFor(entry)
+        const info = await workspaceInfo(target, entry.path!)
+        if (info.binding !== expected.binding || info.registration !== expected.registration) throw changed()
+      }
       return { uri, kind: hit.kind, path: hit.path, presence: hit.presence, description: hit.description, project: hit.project }
     }),
-    project: <T>(uri: string | undefined, fn: (reader: LiveReader) => Promise<T>) => scoped(async (entries) => {
+    project: <T>(uri: string | undefined, fn: (reader: LiveReader, identity: string) => Promise<T>) => scoped(async (entries, id) => {
       const entry = selectProject(entries, uri)
-      await resolveBound(target, entry)
-      const { read, list, grep } = await openProject(target, entry.path!, entry.binding)
-      return fn({ read, list, grep })
+      return fn(boundProject(target, entry.path!, grantFor(entry)), id + '/' + entry.uri)
     }),
   }
 }

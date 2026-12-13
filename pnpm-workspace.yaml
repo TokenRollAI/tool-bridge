@@ -26,6 +26,7 @@ catalog:
 
 allowBuilds:
   esbuild: true
+  protobufjs: false
   sharp: true
 
 minimumReleaseAgeExclude:

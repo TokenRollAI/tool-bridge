@@ -59,6 +59,8 @@ describe('tb share', () => {
     expect(listProjectGrants(origin, device)).toEqual([])
     const result = await cli(...args, '--json', '--yes')
     expect(result.status).toBe(0)
+    expect(result.data.hint).toContain('tb workspace bind device://build-01/projects/bridge')
+    expect(result.data.hint.indexOf('tb workspace bind')).toBeLessThan(result.data.hint.indexOf('tb project open'))
     expect(result.data.hint).toContain('tb project open device/build-01/projects/bridge')
     const first = result.data.grant
     expect(first).toMatchObject({ name: 'bridge', deviceId: device, keyId, origin, editable: false, commands: [] })
