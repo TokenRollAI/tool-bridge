@@ -3,8 +3,8 @@ import { projectReviewSchema, taskInputs } from '@tool-bridge/core/protocol'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { z } from 'zod/v4'
 import type { ProjectClient } from './client'
+import { renderNumberedText, renderReviewRows } from './reviewOutput'
 import pkg from '../../package.json' with { type: 'json' }
-import { renderReviewRows } from './reviewOutput'
 import { CliError } from '../http'
 
 function failure(error: unknown): string {
@@ -53,11 +53,7 @@ export function serveReview(project: ProjectClient): void {
         offset: z.int().positive().default(1), limit: z.int().min(1).max(500).default(200),
       }),
     }, ({ path, offset, limit }) => respond(() => project.read(path), ({ content }) => {
-      const lines = content.split(/\r?\n/)
-      if (lines.at(-1) === '') lines.pop()
-      const start = offset - 1
-      const rows = lines.slice(start, start + limit).map((line, i) => `${offset + i}\t${line}`)
-      return renderReviewRows(rows, '[End of file]', offset, start + limit < lines.length)
+      return renderNumberedText(content, offset, limit)
     }))
     server.registerTool('grep', {
       annotations, description: 'Search this verified remote task project. Returns path:line:text.',

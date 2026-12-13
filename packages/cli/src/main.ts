@@ -28,7 +28,9 @@ function errorStream(program: CommandUnknownOpts) {
   const agent = program.commands.find(item => item.name() === 'agent')
   const watching = program.args[0] === 'agent' && agent?.args[0] === 'watch'
     && !agent.commands.find(item => item.name() === 'watch')?.getOptionValue('once')
-  return watching || program.args[0] === 'sub' ? process.stderr : process.stdout
+  const stdio = (program.args[0] === 'workspace' || program.args[0] === 'task')
+    && program.commands.find(command => command.name() === program.args[0])?.args[0] === 'mcp'
+  return watching || stdio || program.args[0] === 'sub' ? process.stderr : process.stdout
 }
 
 export interface RunMainOptions {

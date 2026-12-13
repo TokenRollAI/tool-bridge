@@ -8,6 +8,7 @@ import { federationCommand } from './commands/federation'
 import { deploymentCommand } from './commands/deployment'
 import pkg from '../package.json' with { type: 'json' }
 import { assistantCommand } from './commands/assistant'
+import { workspaceCommand } from './commands/workspace'
 import { discoverCommand } from './commands/discover'
 import { feedbackCommand } from './commands/feedback'
 import { connectCommand } from './commands/connect'
@@ -100,6 +101,7 @@ Operational feedback (when troubleshooting):
   program.addCommand(noteCommand())
   program.addCommand(feedbackCommand())
   program.addCommand(discoverCommand())
+  program.addCommand(workspaceCommand())
   program.addCommand(agentCommand())
   program.addCommand(delegateCommand())
   program.addCommand(taskCommand())

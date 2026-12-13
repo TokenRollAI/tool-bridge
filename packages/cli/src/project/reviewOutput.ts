@@ -16,3 +16,11 @@ export function renderReviewRows(rows: string[], empty: string, offset: number, 
   }
   return output.join('\n') || empty
 }
+
+export function renderNumberedText(content: string, offset: number, limit: number) {
+  const lines = content.split(/\r?\n/)
+  if (lines.at(-1) === '') lines.pop()
+  const start = offset - 1
+  const rows = lines.slice(start, start + limit).map((line, i) => `${offset + i}\t${line}`)
+  return renderReviewRows(rows, '[End of file]', offset, start + limit < lines.length)
+}
