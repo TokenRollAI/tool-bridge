@@ -128,6 +128,37 @@ describe('neutral collaboration client', () => {
     expect(fetcher).toHaveBeenCalledTimes(4)
   })
 
+  it('checks review pages against the explicit offset and limit, including shortened final matches', async () => {
+    const { revision } = project
+    const list: TaskReviewInput = { id, session, action: 'list', offset: 0, limit: 1 }
+    const grep: TaskReviewInput = { id, session, action: 'grep', pattern: 'a', offset: 5, limit: 2 }
+    const page = { action: 'list', entries: [{ name: 'a', kind: 'file' }], revision, truncated: true, nextOffset: 1 }
+    const last = { action: 'grep', matches: [{ path: 'a', line: 1, text: 'a' }], revision, truncated: true }
+    const responses = [page, { ...last, nextOffset: 6 }, last, { ...page, nextOffset: undefined }]
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(responses.shift()))
+    const { tasks } = createToolBridgeClient({ baseUrl, sk, fetcher })
+    expect((await tasks.review(list)).nextOffset).toBe(1)
+    expect((await tasks.review(grep)).nextOffset).toBe(6)
+    expect(await tasks.review({ ...grep, offset: 6 })).toEqual(last)
+    expect((await tasks.review({ id, session, action: 'list' })).truncated).toBe(true)
+    expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { ...list, session: proof }, { ...grep, session: proof }, { ...grep, offset: 6, session: proof },
+      { id, action: 'list', session: proof },
+    ])
+    for (const [input, wrongPage] of [
+      [{ ...list, offset: 1 }, page],
+      [{ ...list, offset: undefined }, page],
+      [grep, { ...last, nextOffset: 5 }],
+      [list, { ...page, nextOffset: undefined }],
+      [list, { ...page, nextOffset: 2, entries: [...page.entries, { name: 'b', kind: 'file' }] }],
+    ] as const) {
+      fetcher.mockResolvedValueOnce(Response.json(wrongPage))
+      await expect(tasks.review(input)).rejects.toMatchObject({ kind: 'protocol' })
+    }
+    await expect(tasks.review({ ...grep, limit: 201 })).rejects.toMatchObject({ kind: 'invalid' })
+    expect(fetcher).toHaveBeenCalledTimes(9)
+  })
+
   it('reads ID-only inbox snapshots with optional proof and validates each response', async () => {
     const cursor = 'a'.repeat(64)
     const page: TaskWatchResult = { ids: [id], more: false, cursor }

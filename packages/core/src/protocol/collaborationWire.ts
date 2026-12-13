@@ -79,7 +79,7 @@ export interface ProjectReview {
 /** The claimed task fixes the target and revision. No device grant is sent to the reader. */
 export type TaskReviewInput
   = | { action: 'check', id: string, session: SessionProof }
-    | { action: 'list', id: string, path?: string, session: SessionProof }
+    | { action: 'list', id: string, limit?: number, offset?: number, path?: string, session: SessionProof }
     | { action: 'read', id: string, path: string, session: SessionProof }
     | {
       action: 'grep'
@@ -88,6 +88,7 @@ export type TaskReviewInput
       ignoreCase?: boolean
       limit?: number
       literal?: boolean
+      offset?: number
       path?: string
       pattern: string
       session: SessionProof
@@ -95,9 +96,9 @@ export type TaskReviewInput
 
 export type TaskReviewResult
   = | { action: 'check', project: ProjectReview }
-    | { action: 'list', entries: { kind: 'directory' | 'file', name: string }[], revision: string, truncated: boolean }
+    | { action: 'list', entries: { kind: 'directory' | 'file', name: string }[], nextOffset?: number, revision: string, truncated: boolean }
     | { action: 'read', content: string, revision: string, version: string }
-    | { action: 'grep', matches: { line: number, path: string, text: string }[], revision: string, truncated: boolean }
+    | { action: 'grep', matches: { line: number, path: string, text: string }[], nextOffset?: number, revision: string, truncated: boolean }
 
 export interface AgentTask extends Omit<TaskCreateInput, 'project'> {
   claimantId?: string
@@ -208,6 +209,32 @@ const reviewPath = z.string().min(1).max(4096).refine(storable)
   .refine(path => !path.startsWith('/') && !/[\\:]|\p{Cc}/u.test(path) && !path.split('/').includes('..'),
     'Expected a relative project path')
 const directory = reviewPath.optional().describe('Relative project path. Defaults to the project root.')
+const offset = z.int().nonnegative().optional()
+  .describe('Zero-based result offset. Send 0 to enable paging, then pass nextOffset with the same query.')
+const nextOffset = z.int().positive().optional()
+  .describe('Only returned for an explicit offset when more results are available.')
+
+type ReviewPage = Extract<TaskReviewResult, { action: 'list' | 'grep' }>
+const pageSize = (page: ReviewPage) => page.action === 'list' ? page.entries.length : page.matches.length
+function validContinuation(page: ReviewPage) {
+  return page.nextOffset === undefined || (page.truncated && pageSize(page) > 0 && page.nextOffset >= pageSize(page))
+}
+
+/** Compare an already parsed reply with the authenticated request at both transport boundaries. */
+export function matchesTaskReview(input: TaskReviewInput, result: TaskReviewResult): boolean {
+  if (input.action !== result.action) return false
+  if (input.action === 'read' || input.action === 'check') return true
+  if (result.action !== 'list' && result.action !== 'grep') return false
+  const count = pageSize(result)
+  if (input.limit !== undefined && count > input.limit) return false
+  // Legacy readers cannot consume a continuation field. In paged mode only grep
+  // can truncate the text of a match without having another page to offer.
+  if (input.offset === undefined) return result.nextOffset === undefined
+  const end = input.offset + count
+  if (!Number.isSafeInteger(end)) return false
+  if (result.nextOffset !== undefined) return result.nextOffset === end
+  return !result.truncated || (result.action === 'grep' && count > 0)
+}
 
 export const taskInputs = {
   create: z.strictObject({
@@ -224,10 +251,10 @@ export const taskInputs = {
   claim,
   review: z.discriminatedUnion('action', [
     claim.extend({ action: z.literal('check') }),
-    claim.extend({ action: z.literal('list'), path: directory }),
+    claim.extend({ action: z.literal('list'), path: directory, offset, limit: z.int().min(1).max(500).optional() }),
     claim.extend({ action: z.literal('read'), path: reviewPath }),
     claim.extend({
-      action: z.literal('grep'), path: directory,
+      action: z.literal('grep'), path: directory, offset,
       pattern: z.string().min(1).max(2048).regex(/^[^\r\n]+$/).refine(storable),
       literal: z.boolean().optional(), ignoreCase: z.boolean().optional(),
       limit: z.int().min(1).max(200).optional(),
@@ -266,22 +293,23 @@ export const taskResults = {
   review: z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('check'), project: projectReviewSchema }),
     z.strictObject({
-      action: z.literal('list'), revision, truncated: z.boolean(),
+      action: z.literal('list'), revision, nextOffset, truncated: z.boolean(),
       entries: z.array(z.strictObject({
         kind: z.enum(['directory', 'file']),
         name: reviewPath.refine(value => value !== '.' && !value.includes('/')),
       })).max(500),
-    }),
+    }).refine(validContinuation, 'Invalid directory continuation'),
     z.strictObject({
       action: z.literal('read'), revision,
       content: z.string().max(256 * 1024).refine(storable), version: z.string().min(1).max(128).refine(storable),
     }),
     z.strictObject({
-      action: z.literal('grep'), revision, truncated: z.boolean(),
+      action: z.literal('grep'), revision, nextOffset,
+      truncated: z.boolean().describe('More matches or shortened text. Only nextOffset indicates another page.'),
       matches: z.array(z.strictObject({
         path: reviewPath, line: z.int().positive(), text: z.string().max(1024).refine(storable),
       })).max(200),
-    }),
+    }).refine(validContinuation, 'Invalid search continuation'),
   ]),
   complete: agentTaskSchema.refine(task => task.state === 'completed'),
   decline: agentTaskSchema.refine(task => task.state === 'declined'),
