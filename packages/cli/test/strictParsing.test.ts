@@ -111,6 +111,7 @@ describe('未知 flag 必须报错(事故回归)', () => {
       ['agent', 'register', 'reviewer', '--bogus'],
       ['agent', 'ls', '--bogus'],
       ['agent', 'open', 'reviewer', '--bogus'],
+      ['agent', 'watch', 'reviewer', '--bogus'],
       ['agent', 'heartbeat', '--bogus'],
       ['agent', 'close', '--bogus'],
       ['delegate', 'agent://reviewer', 'review', '--bogus'],

@@ -10,6 +10,7 @@ import { CliError, type Target, withClient } from '../http'
 import { printJson, printLine, table } from '../output'
 import { deviceApiTarget } from '../pairingCredentials'
 import { readStdinRaw } from '../stdin'
+import { watchCommand } from './watch'
 
 const sessionHelp = 'Private file for this window in a 0700 directory (or TB_AGENT_SESSION_FILE)'
 const pageLimit = 100
@@ -50,6 +51,7 @@ function showSession(session: Awaited<ReturnType<typeof openSession>>, json: boo
 export function agentCommand() {
   const group = new Command('agent')
     .description('Register a receiving agent and manage one private session per window')
+  group.addCommand(watchCommand())
   group.addCommand(withGlobalOpts(new Command('register'))
     .description('Register a name for this login (requires register on system/agent/<name>)')
     .argument('<name>', 'Lowercase agent name, e.g. reviewer')

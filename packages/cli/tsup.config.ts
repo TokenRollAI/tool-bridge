@@ -7,7 +7,7 @@ const sdkStoreSource = fileURLToPath(new URL('../sdk/src/store/index.ts', import
 
 // 分别打包 ESM bin 和可选 Pi 扩展(node22 目标);banner 注入 shebang 使 dist/index.js 可直接执行。
 export default defineConfig({
-  entry: { 'index': 'src/index.ts', 'project-pi': 'src/project/pi.ts' },
+  entry: { 'index': 'src/index.ts', 'agent-pi': 'src/agent/pi.ts', 'project-pi': 'src/project/pi.ts' },
   external: ['@earendil-works/pi-coding-agent'],
   format: ['esm'],
   target: 'node22',

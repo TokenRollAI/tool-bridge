@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { clientForTarget, resetFetch, setFetch } from '../src/http'
+import { subscribeInbox } from '../src/commands/watch'
 import { ProjectFiles } from '../src/project/files'
-import { resetFetch, setFetch } from '../src/http'
 import { runMain } from '../src/main'
 
 const origin = 'https://gateway.example'
@@ -315,5 +316,60 @@ describe('delegation receipts and claims', () => {
       ['task', 'get', 'bad'], ['task', 'complete', task.id], ['task', 'decline', task.id, 'sorry', '--report-file', 'a'],
     ]) expect(await json(...args), args.join(' ')).toMatchObject({ ok: false })
     expect(fetcher).not.toHaveBeenCalled()
+  })
+})
+
+describe('inbox subscription', () => {
+  const cursor = 'a'.repeat(64)
+  const pending = { ids: [task.id], more: false, cursor }
+  it('emits one IDs-only JSON line, and can reuse an existing private window', async () => {
+    const fetcher = mock(session, pending)
+    await json('agent', 'open', name, '--session-file', file)
+    const before = process.listenerCount('SIGINT')
+    const result = await invoke('agent', 'watch', name, '--once', '--session-file', file, '--json')
+    expect(result.stdout).toBe(JSON.stringify({ type: 'task.pending', ids: pending.ids, more: false }) + '\n')
+    expect(process.listenerCount('SIGINT')).toBe(before)
+    expect(requests(fetcher)[1]).toEqual(['/~tasks/watch', { name, session: proof, waitMs: 0 }])
+  })
+
+  it('keeps stream failures on stderr and never launches an unspecific host', async () => {
+    const fetcher = mock()
+    for (const args of [['--codex', 'reviewer'], ['--pi'], ['--pi', '--codex', randomUUID()]]) {
+      const result = await invoke('agent', 'watch', name, ...args, '--json')
+      expect(result.ok).toBe(false)
+      expect(result.stdout).toBe('')
+      expect(JSON.parse(result.stderr).code).toBe('invalid_argument')
+    }
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('deduplicates repeated snapshots, drains changes, and stops on cancellation', async () => {
+    const second = randomUUID()
+    const updated = { ...pending, cursor: 'b'.repeat(64), ids: [second, task.id] }
+    const fetcher = mock(pending, pending, updated)
+    const controller = new AbortController()
+    const notifications: string[][] = []
+    await subscribeInbox(clientForTarget({ baseUrl: origin, sk: key }), { name, waitMs: 2000 },
+      controller.signal, false, async (ids) => {
+        notifications.push(ids)
+        if (ids[0] === second) controller.abort()
+      })
+    expect(notifications).toEqual([[task.id], [second]])
+    expect(requests(fetcher)).toEqual([
+      ['/~tasks/watch', { name, waitMs: 2000 }],
+      ['/~tasks/watch', { name, waitMs: 2000, after: cursor }],
+      ['/~tasks/watch', { name, waitMs: 2000, after: cursor }],
+    ])
+  })
+
+  it('retries interrupted reads but never replays an unconfirmed delivery', async () => {
+    const fetcher = mock(new Error('transport went away'), pending)
+    const deliver = vi.fn(async () => {
+      throw new Error('unknown delivery')
+    })
+    await expect(subscribeInbox(clientForTarget({ baseUrl: origin, sk: key }), { name, waitMs: 1000 },
+      new AbortController().signal, false, deliver)).rejects.toThrow('unknown delivery')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(deliver).toHaveBeenCalledTimes(1)
   })
 })
