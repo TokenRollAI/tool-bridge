@@ -4,10 +4,8 @@ import {
   Cpu,
   Plus,
   RefreshCw,
-  ShieldCheck,
   WifiOff,
 } from 'lucide-react'
-import { CopySnippet } from '@tokenroll/juice/primitives'
 import { Link, useSearchParams } from 'react-router'
 import { useState } from 'react'
 import {
@@ -18,7 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DevicePairingDialog } from '@/components/device/DevicePairingDialog'
 import { DeviceMailboxPanel } from '@/components/device/DeviceMailboxPanel'
 import { mailboxTargetForRegistryNode } from '@/lib/deviceMailbox'
 import { PaginationFooter } from '@/components/PaginationFooter'
@@ -26,7 +24,6 @@ import { PresenceBadge } from '@/components/PresenceBadge'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useSession } from '@/lib/session-context'
 import { derivePresence } from '@/lib/presence'
 import { Button } from '@/components/ui/button'
 import { useRegistryList } from '@/lib/queries'
@@ -47,7 +44,7 @@ function formatActivity(value?: string): string {
 
 /**
  * 设备列表(对等 `tb device ls`)。`tb connect` / `tb mount fs` 是设备侧长驻 WS 进程,
- * 属三入口对等的天然例外——Dashboard 负责展示与引导,不承担设备接入或递归清理。
+ * 在设备端运行。Dashboard 审批配对，实际在线状态仍以列表为准。
  * registry delete 只允许叶节点,不能把带 shell/fs 后代的设备根伪装成可一键删除。
  */
 export function DevicesPage() {
@@ -62,9 +59,7 @@ export function DevicesPage() {
       return next
     }, { replace: true })
   }
-  const { active } = useSession()
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null)
-  const baseUrl = active?.baseUrl || window.location.origin
 
   // 数据源是 system/registry(存储态 TreeNode):只有裸 online + lastSeenAt,没有投影好的
   // presence。三态要在客户端派生 —— 这正是本页要解决的问题:online 位可能因拆除事件丢失
@@ -84,7 +79,6 @@ export function DevicesPage() {
     online: devices.filter(d => d.presence.state === 'online').length,
     stale: devices.filter(d => d.presence.state === 'stale').length,
   }
-  const connectCmd = `tb connect ${baseUrl}`
 
   const refresh = async () => {
     const result = await list.refetch()
@@ -116,56 +110,11 @@ export function DevicesPage() {
         title="设备"
       />
 
-      <Dialog onOpenChange={changeConnectOpen} open={connectOpen}>
-        <DialogContent className="overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>连接设备</DialogTitle>
-            <DialogDescription>在目标机器运行连接命令，把设备工具接入当前网关。</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-5 py-2">
-            <div className="min-w-0">
-              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                在目标机器执行命令，保持进程运行。连接成功后，设备声明的 shell / fs
-                工具将出现在设备列表与能力树中。
-              </p>
-              <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldCheck className="size-3.5 text-ok" />
-                  需要具备 register 权限的 SK
-                </span>
-                <Link
-                  className="inline-flex items-center gap-1 text-foreground underline decoration-border underline-offset-4 hover:text-signal"
-                  onClick={() => changeConnectOpen(false)}
-                  to="/manage/sk"
-                >
-                  管理 Secret Key
-                  <ArrowRight className="size-3" />
-                </Link>
-              </div>
-            </div>
-
-            <div className="min-w-0 space-y-2">
-              <CopySnippet
-                code={connectCmd}
-                copiedLabel="已复制"
-                copyLabel="复制 connect 命令"
-                label="连接命令"
-              />
-              <p className="text-[11px] leading-5 text-muted-foreground">
-                登录档案中的 SK 会由 CLI 提示输入或读取本机配置，不会写入这条命令。
-              </p>
-            </div>
-          </div>
-          <Button
-            onClick={() => {
-              changeConnectOpen(false)
-              void refresh()
-            }}
-          >
-            已运行命令，刷新设备列表
-          </Button>
-        </DialogContent>
-      </Dialog>
+      <DevicePairingDialog
+        onOpenChange={changeConnectOpen}
+        onRefresh={() => void refresh()}
+        open={connectOpen}
+      />
 
       {!list.isPending && !list.isError && devices.length > 0 && (
         <p aria-label="已加载设备摘要" className="mt-5 text-sm text-muted-foreground tabular-nums">
