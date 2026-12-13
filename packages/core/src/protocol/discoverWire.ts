@@ -21,6 +21,8 @@ export interface DiscoverInput {
 }
 
 export interface ResourceHit extends ResourceUri {
+  /** Registered principal, distinct from a legacy key alias. */
+  agentId?: string
   description?: string
   deviceId?: string
   /** Only an agent identity can carry a public recipient key ID. */
@@ -106,6 +108,7 @@ export const discoverInputSchema = z.strictObject({
 })
 
 const hitSchema = z.strictObject({
+  agentId: z.uuid().optional(),
   kind: kindSchema,
   name: z.string().min(1),
   uri: z.string().min(1),
@@ -117,6 +120,7 @@ const hitSchema = z.strictObject({
   presence: z.enum(['online', 'stale', 'offline']).optional(),
   keyId: z.uuid().optional(),
 }).refine((hit) => {
+  if (hit.agentId && (hit.kind !== 'agent' || !hit.keyId)) return false
   if (hit.keyId !== undefined && hit.kind !== 'agent') return false
   try {
     return formatResourceUri(hit.kind, hit.name, hit.selector) === hit.uri

@@ -34,6 +34,7 @@ import {
   toolSearchSourceSchema,
   treeJsonSchema,
 } from './wire'
+import { agentInputs, agentResults, taskInputs, taskResults } from './collaborationWire'
 import { nameSuggestionInputSchema, nameSuggestionSchema } from './nameSuggestionWire'
 import { discoverInputSchema, discoverResultSchema } from './discoverWire'
 import { pairingInputs, pairingResults } from './pairingWire'
@@ -42,6 +43,14 @@ type JsonObject = Record<string, unknown>
 
 const schemaRegistry = z.registry<{ id: string }>()
 const schemas = {
+  AgentCloseResult: agentResults.close,
+  AgentListInput: agentInputs.list,
+  AgentListResult: agentResults.list,
+  AgentOpenInput: agentInputs.open,
+  AgentProfile: agentResults.register,
+  AgentRegisterInput: agentInputs.register,
+  AgentSession: agentResults.open,
+  AgentTask: taskResults.create,
   DeviceOperationClaimRequest: deviceOperationClaimRequestSchema,
   DeviceOperationClaimResponse: deviceOperationClaimResponseSchema,
   DeviceOperationCompleteRequest: deviceOperationCompleteRequestSchema,
@@ -84,6 +93,13 @@ const schemas = {
   SearchResponse: toolSearchPageSchema,
   SearchSource: toolSearchSourceSchema,
   SearchSourceResult: toolSearchSourceResultSchema,
+  SessionProof: agentInputs.heartbeat,
+  TaskClaimInput: taskInputs.claim,
+  TaskCreateInput: taskInputs.create,
+  TaskFinishInput: taskInputs.complete,
+  TaskIdentity: taskInputs.get,
+  TaskListInput: taskInputs.list,
+  TaskListResult: taskResults.list,
   Tree: treeJsonSchema,
 } as const
 
@@ -131,6 +147,14 @@ const errorResponses: JsonObject = {
   503: jsonResponse('Unavailable', 'Error'),
 }
 const bearerSecurity = [{ bearerAuth: [] }]
+const collaborationPost = (operationId: string, input: keyof typeof schemas, output: keyof typeof schemas, description: string) => ({
+  post: {
+    operationId,
+    security: bearerSecurity,
+    requestBody: { required: true, content: jsonContent(input) },
+    responses: { 200: jsonResponse(description, output), ...errorResponses },
+  },
+})
 const pathParameter = {
   in: 'path',
   name: 'path',
@@ -227,6 +251,18 @@ export const fixedControlPlaneOpenApi = {
         'x-tool-bridge-greedy-path': true,
       },
     },
+    '/~agents/register': collaborationPost('registerAgent', 'AgentRegisterInput', 'AgentProfile', 'Registered agent profile'),
+    '/~agents/list': collaborationPost('listAgents', 'AgentListInput', 'AgentListResult', 'Visible agents and public session addresses'),
+    '/~agents/open': collaborationPost('openAgentSession', 'AgentOpenInput', 'AgentSession', 'Private session proof and expiry'),
+    '/~agents/heartbeat': collaborationPost('renewAgentSession', 'SessionProof', 'AgentSession', 'Renewed private session'),
+    '/~agents/close': collaborationPost('closeAgentSession', 'SessionProof', 'AgentCloseResult', 'Closed agent session'),
+    '/~tasks/create': collaborationPost('createTask', 'TaskCreateInput', 'AgentTask', 'New or previously accepted task for this request ID'),
+    '/~tasks/list': collaborationPost('listTasks', 'TaskListInput', 'TaskListResult', 'Inbox or sent tasks'),
+    '/~tasks/get': collaborationPost('getTask', 'TaskIdentity', 'AgentTask', 'Current task'),
+    '/~tasks/cancel': collaborationPost('cancelTask', 'TaskIdentity', 'AgentTask', 'Cancelled pending task'),
+    '/~tasks/claim': collaborationPost('claimTask', 'TaskClaimInput', 'AgentTask', 'Task claimed by this session'),
+    '/~tasks/complete': collaborationPost('completeTask', 'TaskFinishInput', 'AgentTask', 'Completed task with report'),
+    '/~tasks/decline': collaborationPost('declineTask', 'TaskFinishInput', 'AgentTask', 'Declined task with reason'),
     '/~assistant/name': {
       post: {
         operationId: 'suggestName',

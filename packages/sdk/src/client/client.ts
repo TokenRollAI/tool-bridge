@@ -1,4 +1,11 @@
 import {
+  agentInputs,
+  type AgentListInput,
+  type AgentProfile,
+  type AgentRegisterInput,
+  agentResults,
+  type AgentSession,
+  type AgentTask,
   deviceOperationDetailSchema,
   deviceOperationIdentityRequestSchema,
   deviceOperationListRequestSchema,
@@ -41,8 +48,14 @@ import {
   type PairingReview,
   type PairingStartInput,
   type PairingStartResult,
+  parseAgentTarget,
   readinessResponseSchema,
   registryNodeSchema,
+  type SessionProof,
+  type TaskCreateInput,
+  taskInputs,
+  type TaskListInput,
+  taskResults,
   tbErrorBodySchema,
   toolSearchPageSchema,
   toolSearchRequestSchema,
@@ -62,6 +75,7 @@ import {
   type WireNodeInput,
   type WireOAuthAuthorizeRequest,
   type WireOAuthAuthorizeResponse,
+  type WirePage,
   type WireReadinessResponse,
   type WireRegistryNode,
   type WireTBErrorCode,
@@ -173,6 +187,13 @@ export interface GetHelpTextOptions extends GetHelpOptions {
 }
 
 export interface ToolBridgeClient {
+  agents: {
+    close(input: SessionProof, opts?: { signal?: AbortSignal }): Promise<{ closed: true }>
+    heartbeat(input: SessionProof, opts?: { signal?: AbortSignal }): Promise<AgentSession>
+    list(input?: AgentListInput, opts?: { signal?: AbortSignal }): Promise<WirePage<AgentProfile>>
+    open(input: { name: string }, opts?: { signal?: AbortSignal }): Promise<AgentSession>
+    register(input: AgentRegisterInput, opts?: { signal?: AbortSignal }): Promise<AgentProfile>
+  }
   deviceOperations: {
     cancel(
       deviceId: string,
@@ -266,6 +287,15 @@ export interface ToolBridgeClient {
   ): Promise<WireOAuthAuthorizeResponse>
   /** Preview a name. Externally assisted suggestions require an explicit mount and consent. */
   suggestName(input: NameSuggestionInput, opts?: { signal?: AbortSignal }): Promise<NameSuggestion>
+  tasks: {
+    cancel(input: { id: string }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
+    claim(input: { id: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
+    complete(input: { id: string, report: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
+    create(input: TaskCreateInput, opts?: { signal?: AbortSignal }): Promise<AgentTask>
+    decline(input: { id: string, report: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
+    get(input: { id: string }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
+    list(input: TaskListInput, opts?: { signal?: AbortSignal }): Promise<WirePage<AgentTask>>
+  }
   text(opts: ClientRequestOptions): Promise<string>
   validateConnection(opts?: { signal?: AbortSignal }): Promise<void>
 }
@@ -489,6 +519,19 @@ function parseRequest<T>(value: unknown, schema: ClientResponseSchema<T>): T {
 /** Validate the operation names before showing an approval prompt or sending a request. */
 export function parseNameSuggestionInput(value: unknown): NameSuggestionInput {
   return parseRequest(value, nameSuggestionInputSchema)
+}
+
+/** Validate a locally stored session without echoing its secret on failure. */
+export function parseAgentSession(value: unknown): AgentSession {
+  return parseRequest(value, agentResults.open)
+}
+
+/** Keep local session metadata out of requests carrying proof of possession. */
+export function sessionProofOf(value: SessionProof): SessionProof {
+  const full = agentResults.open.safeParse(value)
+  if (!full.success) return parseRequest(value, agentInputs.heartbeat)
+  const { name, sessionId, token } = full.data
+  return { name, sessionId, token }
 }
 
 function responseError(
@@ -798,7 +841,7 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     return opts.schema === undefined ? value as T : parsed(value, opts.schema)
   }
 
-  // Pairing codes, resource references or suggested names may be echoed in error
+  // Pairing codes, session proofs, task content or resource names may be echoed in error
   // bodies. Preserve the stable error category but never forward their text.
   const privateResult = <T>(response: ClientRawResponse, schema: ClientResponseSchema<T>, operation: string): T => {
     if (!response.ok) {
@@ -823,6 +866,33 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     return privateResult(response, schema, 'Device pairing')
   }
 
+  const collaborate = async <T>(
+    path: `/~agents/${keyof typeof agentInputs}` | `/~tasks/${keyof typeof taskInputs}`,
+    body: unknown,
+    schema: ClientResponseSchema<T>,
+    signal?: AbortSignal,
+  ): Promise<T> => {
+    const response = await requestRaw({
+      path, method: 'POST', accept: 'application/json', body, signal,
+    }, false, { requireKey: true, secureOrigin: true })
+    return privateResult(response, schema, 'Agent collaboration')
+  }
+
+  const taskAction = async (
+    action: 'cancel' | 'claim' | 'complete' | 'decline' | 'get',
+    input: { id: string, report?: string, session?: SessionProof },
+    signal?: AbortSignal,
+  ): Promise<AgentTask> => {
+    const projected = input?.session ? { ...input, session: sessionProofOf(input.session) } : input
+    const body = parseRequest<typeof input>(projected, taskInputs[action])
+    const result = await collaborate(`/~tasks/${action}`, body, taskResults[action], signal)
+    if (result.id !== body.id) throw protocolError('Unexpected task ID')
+    if (body.session && (result.claimantId !== body.session.sessionId
+      || parseAgentTarget(result.to).name !== body.session.name)) throw protocolError('Unexpected task claimant')
+    if (body.report !== undefined && body.report !== result.report) throw protocolError('Unexpected task report')
+    return result
+  }
+
   const getReadiness = async (opts: { signal?: AbortSignal } = {}): Promise<WireReadinessResponse> => {
     const response = await raw({ path: '/readyz', authenticated: false, signal: opts.signal })
     if (response.status !== 200 && response.status !== 503) throw responseError(response, [])
@@ -845,6 +915,54 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     text,
     invoke,
     invokeJson,
+    agents: {
+      async register(input, opts) {
+        const body = parseRequest(input, agentInputs.register)
+        const result = await collaborate('/~agents/register', body, agentResults.register, opts?.signal)
+        if (result.name !== body.name) throw protocolError('Unexpected agent name')
+        return result
+      },
+      async list(input = {}, opts) {
+        const body = parseRequest(input, agentInputs.list)
+        const result = await collaborate('/~agents/list', body, agentResults.list, opts?.signal)
+        if (body.name && result.items.some(item => item.name !== body.name)) throw protocolError('Unexpected agent name')
+        return result
+      },
+      async open(input, opts) {
+        const body = parseRequest(input, agentInputs.open)
+        const result = await collaborate('/~agents/open', body, agentResults.open, opts?.signal)
+        if (result.name !== body.name) throw protocolError('Unexpected agent name')
+        return result
+      },
+      async heartbeat(input, opts) {
+        const body = sessionProofOf(input)
+        const result = await collaborate('/~agents/heartbeat', body, agentResults.heartbeat, opts?.signal)
+        if (result.name !== body.name || result.sessionId !== body.sessionId) throw protocolError('Unexpected agent session')
+        return result
+      },
+      async close(input, opts) {
+        return collaborate('/~agents/close', sessionProofOf(input), agentResults.close, opts?.signal)
+      },
+    },
+    tasks: {
+      async create(input, opts) {
+        const body = parseRequest(input, taskInputs.create)
+        const result = await collaborate('/~tasks/create', body, taskResults.create, opts?.signal)
+        if (result.to !== body.to || result.requestId !== body.requestId || result.instruction !== body.instruction
+          || result.reference !== body.reference || result.version !== body.version) {
+          throw protocolError('Unexpected task receipt')
+        }
+        return result
+      },
+      async list(input, opts) {
+        return collaborate('/~tasks/list', parseRequest(input, taskInputs.list), taskResults.list, opts?.signal)
+      },
+      get: (input, opts) => taskAction('get', input, opts?.signal),
+      cancel: (input, opts) => taskAction('cancel', input, opts?.signal),
+      claim: (input, opts) => taskAction('claim', input, opts?.signal),
+      complete: (input, opts) => taskAction('complete', input, opts?.signal),
+      decline: (input, opts) => taskAction('decline', input, opts?.signal),
+    },
     pairStart: (input, opts) => pair('start', input, pairingResults.start, opts?.signal),
     pairPoll: (input, opts) => pair('poll', input, pairingResults.poll, opts?.signal),
     pairInspect: (input, opts) => pair('inspect', input, pairingResults.inspect, opts?.signal),
