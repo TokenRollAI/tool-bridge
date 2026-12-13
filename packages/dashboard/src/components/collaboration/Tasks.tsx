@@ -21,6 +21,11 @@ const states: Record<AgentTask['state'], string> = {
 }
 
 function taskHint(task: AgentTask | undefined, inbox: boolean) {
+  if (task?.project && task.state === 'pending' && inbox) {
+    return parseAgentTarget(task.to).sessionId
+      ? '请在指定会话中领取并交付，任务无法转交其他窗口。'
+      : '在浏览器领取后，只能在此窗口查看和交付。要使用 Codex 或 Pi，请在终端领取。'
+  }
   switch (task?.state) {
     case 'pending': return inbox ? '领取前请核实发送方、任务与资源版本。' : '等待接收方领取，领取前可以取消。'
     case 'claimed': return inbox ? '任务需自行完成，报告由领取会话提交。' : '接收方已领取，正在等待报告。'
@@ -31,6 +36,36 @@ function taskHint(task: AgentTask | undefined, inbox: boolean) {
     case 'needs_review': return '任务尚未交付，系统不会自动重派。'
     default: return '查看任务说明和最新进展。'
   }
+}
+
+function TerminalSteps({ id, name }: { id: string, name: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="space-y-2">
+      <Button aria-expanded={open} className="min-h-9" onClick={() => setOpen(!open)} size="sm" variant="outline">
+        {open ? '收起终端步骤' : '用 Codex 或 Pi 领取'}
+      </Button>
+      {open && (
+        <div className="space-y-1 text-xs leading-5 text-muted-foreground">
+          <p>
+            在终端用接收方身份登录同一网关。若还没有会话，请将
+            {' '}
+            <code>TB_AGENT_SESSION_FILE</code>
+            {' '}
+            设为私有目录中本窗口独用的新文件路径，再运行
+            {' '}
+            <code>{'tb agent open ' + name}</code>
+            。
+          </p>
+          <p className="pt-2 font-medium text-foreground">先在终端领取</p>
+          <Address label="复制领取命令" value={'tb task claim ' + id} />
+          <p className="pt-2 font-medium text-foreground">领取成功后，在同一终端选择 Codex 或 Pi</p>
+          <Address label="复制 Codex 命令" value={'tb task open ' + id + ' --codex'} />
+          <Address label="复制 Pi 命令" value={'tb task open ' + id} />
+        </div>
+      )}
+    </div>
+  )
 }
 
 function StateBadge({ state }: { state: AgentTask['state'] }) {
@@ -163,6 +198,9 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
                   </p>
                 </div>
               )}
+              {inbox && task.project && task.state === 'pending' && target && !target.sessionId && (
+                <TerminalSteps id={id} name={target.name} />
+              )}
               {canReport && session && task.project && !disabled && !confirm && !error && Date.parse(task.expiresAt) > Date.now() && (
                 <ReviewFiles
                   id={id}
@@ -180,7 +218,7 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
               {task.state === 'needs_review' && <Alert tone="warn">任务未交付，请先与领取方核实执行情况，再决定是否发起新委托。</Alert>}
               {inbox && task.state === 'pending' && !matching && (
                 <p className="text-muted-foreground">
-                  {target?.sessionId ? '仅指定的会话可以领取。' : '需要打开 ' + target?.name + ' 的会话才能领取。'}
+                  {target?.sessionId ? '仅指定的会话可以领取。' : '在浏览器领取需先打开 ' + target?.name + ' 的会话。'}
                 </p>
               )}
               {inbox && task.state === 'claimed' && !canReport && <p className="text-muted-foreground">只有领取任务的会话可以提交报告。</p>}
