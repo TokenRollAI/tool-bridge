@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono'
-import { check, pairingInputs, pairingResults, TBError } from '@tool-bridge/core'
+import { pairingInputs, pairingResults } from '@tool-bridge/core/protocol'
+import { check, TBError } from '@tool-bridge/core'
 import { rateLimiter } from 'hono-rate-limiter'
 import type { AppContext, TbAppDeps, TbHono, Vars } from '../deps'
 import { decidePairing, inspectPairing, pollPairing, startPairing } from '../devicePairing'

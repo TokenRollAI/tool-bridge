@@ -1,5 +1,6 @@
-import { pairingResults, type SecretKeyView } from '@tool-bridge/core'
+import type { SecretKeyView } from '@tool-bridge/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pairingResults } from '@tool-bridge/core/protocol'
 import { mkdtempSync, rmSync } from 'node:fs'
 /**
  * DeviceHub 集成测试:真实 http + ws 客户端全链路(帧手写,不依赖 SDK)。

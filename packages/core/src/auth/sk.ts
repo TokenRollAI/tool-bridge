@@ -198,6 +198,9 @@ export class SKRegistryStore {
   }
 }
 
+/** Keep the pairing restriction in the authentication layer, outside the plugin caller contract. */
+export type IdentifiedCaller = CallContext & Pick<SecretKey, 'pairedDeviceId'>
+
 /**
  * 认证:Bearer 明文 → sha256 → 查 SK → 构造 CallContext。
  * 缺失 / 查无 / disabled / 过期一律返回 null(网关据此回 401)。
@@ -206,7 +209,7 @@ export async function identify(
   store: StateStore,
   bearer: string | undefined,
   now: Timestamp,
-): Promise<CallContext | null> {
+): Promise<IdentifiedCaller | null> {
   const raw = bearer?.trim()
   if (!raw) return null
   const token = raw.startsWith(BEARER_PREFIX) ? raw.slice(BEARER_PREFIX.length).trim() : raw

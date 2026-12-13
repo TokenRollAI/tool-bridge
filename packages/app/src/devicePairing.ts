@@ -1,8 +1,10 @@
 import {
+  PAIRING_CODE_ALPHABET, type PairingDecisionInput, type PairingPollResult, pairingResults,
+  type PairingReview, type PairingStartInput, type PairingStartResult,
+} from '@tool-bridge/core/protocol'
+import {
   base64urlEncode, isTBError, KEY_DEVICE_META, KEY_DEVICE_OWNER, KEY_NODE,
-  KEY_PAIRINGS, mintKey, PAIRING_CODE_ALPHABET, type PairingDecisionInput,
-  type PairingPollResult, pairingResults, type PairingReview, type PairingStartInput, type PairingStartResult,
-  sha256Hex, SKRegistryStore, type StateStore, TBError,
+  KEY_PAIRINGS, mintKey, sha256Hex, SKRegistryStore, type StateStore, TBError,
 } from '@tool-bridge/core'
 import { z } from 'zod/v4'
 
