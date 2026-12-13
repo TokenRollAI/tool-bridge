@@ -66,17 +66,17 @@ try {
     const config = (sk: string) => ({ ...env, TB_BASE_URL: baseUrl, TB_SK: sk })
     const deviceHome = await mkdtemp(join(dir, 'device-'))
     const unpaired = { ...env, HOME: deviceHome, XDG_CONFIG_HOME: join(deviceHome, 'config') }
-    const execute = async (args: string[], environment: NodeJS.ProcessEnv) => {
+    const execute = async (args: string[], environment: NodeJS.ProcessEnv, cwd = dir) => {
       const { stdout } = await exec(process.execPath, [cli, ...args, '--json'], {
-        cwd: dir, env: environment, timeout: 40_000,
+        cwd, env: environment, timeout: 40_000,
       })
       return JSON.parse(stdout)
     }
     const admin = (args: string[]) => execute(args, config(TEST_ADMIN_SK))
     const issue = (...args: string[]) => admin(['sk', 'create', ...args])
-    const reviewer = (name: string) => issue('--owner', 'agent:reviewer', '--scope', commandPath + ':read,call',
-      '--scope', 'system/agent/' + name + ':register')
-    const actor = await reviewer('reviewer')
+    const reviewer = (name: string, ...extra: string[]) => issue('--owner', 'agent:reviewer', '--scope', commandPath + ':read,call',
+      '--scope', 'system/agent/' + name + ':register', ...extra)
+    const actor = await reviewer('reviewer', '--scope', 'guide/notes:read', '--scope', 'guide/team:read')
     const observer = await reviewer('standby')
     const author = await issue('--owner', 'user:author', '--scope', commandPath + ':read,call',
       '--scope', 'system/agent/*:read,call')
@@ -154,6 +154,60 @@ try {
     assert.equal(info.binding, (await run(['project', 'info', 'device://mac/projects/bridge'])).binding)
     const { binding } = info
     assert(binding && info.editable)
+
+    // A host launched inside a local checkout needs only the saved login.
+    // No task, session file, remote root or device credentials are passed.
+    const checkout = await mkdtemp(join(dir, 'checkout-'))
+    const nested = await mkdtemp(join(checkout, 'src-'))
+    await writeFile(join(nested, file), 'LOCAL ONLY')
+    const skillDir = await mkdtemp(join(dir, 'skill-'))
+    const plan = 'Verify the price formula.'
+    const guide = '---\nname: review\ndescription: Check prices.\n---\n# Review prices\n'
+    await writeFile(join(skillDir, 'SKILL.md'), guide)
+    await admin(['ctx', 'mount', 'guide/notes', '--provider', 'storage'])
+    await admin(['ctx', 'put', 'guide/notes', 'plan.md', '--content', plan, '--content-type', 'text/markdown'])
+    await admin(['skill', 'mount', 'guide/team'])
+    await admin(['skill', 'publish', 'guide/team', skillDir])
+    const contextUri = 'context://notes/plan.md'
+    const skillUri = 'skill://team/review'
+    const workspace = (...args: string[]) => execute(['workspace', ...args], env, checkout)
+    assert.equal((await workspace('bind', 'bridge')).state, 'bound')
+    await workspace('bind', contextUri, skillUri)
+    assert.deepEqual(await workspace('get', contextUri), { uri: contextUri, content: plan })
+    assert.deepEqual(await workspace('get', skillUri), { uri: skillUri, content: guide })
+    const hostTools = new Client({ name: 'workspace-check', version: '1.0' })
+    try {
+      await hostTools.connect(new StdioClientTransport({
+        command: process.execPath, args: [cli, 'workspace', 'mcp'], cwd: nested,
+        env: { HOME: dir, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME, NODE_EXTRA_CA_CERTS: cert },
+      }))
+      const tools = (await hostTools.listTools()).tools
+      assert.deepEqual(tools.map(t => t.name).sort(), ['get', 'grep', 'ls', 'read', 'resources'])
+      assert(tools.every(t => t.annotations?.readOnlyHint === true))
+      const text = async (name: string, args: Record<string, unknown> = {}) => {
+        const result = await hostTools.callTool({ name, arguments: args })
+        assert(!result.isError && Array.isArray(result.content) && result.content.length === 1)
+        const row = result.content[0]
+        assert(row?.type === 'text')
+        assert(![actor.secret, binding, dir].some(value => row.text.includes(value)))
+        return row.text
+      }
+      const resources = JSON.parse(await text('resources'))
+      assert.equal(resources.state, 'bound')
+      assert.deepEqual(resources.items.map((item: { uri: string }) => item.uri).sort(),
+        [contextUri, 'device://mac/projects/bridge', skillUri])
+      assert.deepEqual(JSON.parse(await text('get', { uri: skillUri })), { uri: skillUri, content: guide })
+      assert.equal(await text('read', { path: file }), '1\tmodule.exports = n => n + 1')
+      assert.equal(await text('grep', { pattern: 'n + 1', literal: true }), file + ':1:module.exports = n => n + 1')
+      assert.equal((await workspace('unbind', '--all')).state, 'unbound')
+      const detached = await hostTools.callTool({ name: 'read', arguments: { path: file } })
+      assert.equal(detached.isError, true)
+      assert(!JSON.stringify(detached).includes('LOCAL ONLY'))
+      assert.deepEqual(JSON.parse(await text('resources')), { state: 'unbound', items: [] })
+    } finally {
+      await hostTools.close()
+    }
+
     const expectFailure = async (args: string[], code: string, sk = actor.secret) => {
       await assert.rejects(run(args, sk), (error: { stdout: string }) =>
         JSON.parse(error.stdout).code === code)
@@ -334,7 +388,7 @@ try {
     await admin(['sk', 'disable', pairedKey.id])
     assert.equal((await closed)[0], 1)
     device = undefined
-    console.log('PASS: discovery, agent URI, short project name, local naming, pairing, HTTPS/WSS, Pi, read/grep/edit, Git, test, delegated report, verified project review, CLI and MCP pagination, Codex stdio, replay, revision conflict, revoke, idle disconnect')
+    console.log('PASS: discovery, agent URI, short project name, local naming, pairing, HTTPS/WSS, workspace stdio, Context, Skill, unbind, Pi, read/grep/edit, Git, test, delegated report, verified project review, CLI and MCP pagination, Codex stdio, replay, revision conflict, revoke, idle disconnect')
   } finally {
     device?.kill()
     await hub.close()
