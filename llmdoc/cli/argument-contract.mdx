@@ -1,10 +1,11 @@
 ---
-description: tb CLI 参数与返回契约，含 tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
+description: tb CLI 参数与返回契约，含 tb workspace、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
 kind: guide
 relations:
   requires:
     - protocol/htbp-contract.mdx
   related:
+    - cli/workspace.mdx
     - protocol/agent-collaboration.mdx
     - protocol/resource-discovery.mdx
     - app-runtime/name-suggestion.mdx
@@ -37,6 +38,7 @@ code:
     - packages/cli/src/commands/discover.ts
     - packages/cli/src/commands/collaboration.ts
     - packages/cli/src/commands/watch.ts
+    - packages/cli/src/commands/workspace.ts
     - packages/cli/src/agent/codex.ts
     - packages/cli/src/agent/pi.ts
     - packages/cli/src/agent/piHost.ts
@@ -203,7 +205,14 @@ Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显�
 - 显式指定 `--codex <线程 UUID>` 才调用本机 `codex queue --thread`，不主动恢复线程。活跃线程可能把提醒当作用户回合并产生费用。
 - `--pi` 启动本机交互式 Pi，使用独立产物 `dist/agent-pi.js`。父进程先验证权限，扩展就绪后重新读取待办，
   经 IPC 发送 ID。界面立即提示，消息随下次主动对话进入上下文，`triggerTurn: false`，不打断当前回合。
-  订阅失效时提示并保留已启动的 Pi 窗口，退出后再报告失败。该窗口使用本机工具，远端项目仍用 `tb project open`。
+  订阅失效时提示并保留已启动的 Pi 窗口，退出后再报告失败。提醒不会改变窗口的本机工具。
+
+## 已有窗口的工作区
+
+`tb workspace bind` 把共享项目或资源 URI 关联到本机目录。现有 Codex 或 Pi 通过[工作区只读工具](workspace.mdx)使用它们。
+CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目相对路径，`unbind` 仅移除当前目录自己的关联。
+`tb workspace mcp` 只接受非交互式标准输入，不传认证或输出选项。它与 `tb task mcp` 的启动错误均走 stderr，stdout 留给协议。
+另开具备已授权编辑或执行能力的 Pi 用 `tb project open`。核验评审始终使用原领取会话及版本。
 
 ## 远程项目与 Pi
 

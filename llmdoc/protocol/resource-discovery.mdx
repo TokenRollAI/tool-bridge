@@ -7,6 +7,7 @@ relations:
     - protocol/htbp-contract.mdx
     - app-runtime/mcp-interop.mdx
     - cli/argument-contract.mdx
+    - cli/workspace.mdx
     - device/device-daemon.mdx
     - device/websocket-sessions.mdx
 code:
@@ -94,4 +95,6 @@ CLI 解析别名只接受完整且唯一的精确结果。设备状态为 stale 
 真实子节点、显式拒绝读取的路径和远端挂载仍返回 404。虚拟命令不附加叶子注解，也不扩大调用权限。
 
 Dashboard 的「工具 → 查找资源」打开 `/ui/search?scope=resources`，只在当前会话保留查询和结果，切换连接丢弃迟到响应。
-详情只进入返回的所属节点。复制项目启动命令须核对网关、设备、项目名与真实路径，并且设备在线。
+详情只进入返回的所属节点。只有网关地址有效、设备在线，且无选择器的 `context://<项目名>` 与设备 ID、项目路径完全匹配时，才展示项目操作。
+「关联到当前工作区」复制 `tb workspace bind` 供[已有窗口](../cli/workspace.mdx)使用，可展开 Codex 或 Pi 的一次性配置。
+「另开 Pi」复制 `tb project open`。两条命令均指定物理项目 URI 和网关，不携带密钥，复制不会执行或授予访问权限。
