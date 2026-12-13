@@ -64,6 +64,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-ci
+      - name: Install ripgrep for device project tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ripgrep
+          rg --version
 
       # 每台 runner 只跑一个包的 Vitest pool,防止 DOM timers 因 CPU 争用超时。
       # 直接跑源码测试:类型检查已由 quality 承担,不在每个 runner 重算 ^typecheck。
