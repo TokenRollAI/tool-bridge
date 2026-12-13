@@ -376,7 +376,9 @@ tb delegate agent://reviewer '请核对价格计算改动并说明测试覆盖' 
 tb task ls --box sent
 ```
 
-接收方打开会话后主动领取。委托不会启动模型、复制项目或扩大权限。提交的版本供双方核对，目录仍可变化。详见[两端使用步骤](packages/cli/README.md#委托一次评审)和[当前支持范围](docs/agent-collaboration/tasks.md#当前可用的协作流程)。
+接收方用 `tb agent watch reviewer` 订阅收件箱。加 `--pi` 在 Pi 新窗口接收提醒，或加 `--codex <线程 UUID>` 向指定 Codex 线程排入提醒。运行中的 Codex 可能因此消耗模型额度。其他程序可用 `--json` 逐行读取待办 ID。
+
+接收方打开会话后主动领取。委托不会复制项目或扩大权限。提交的版本供双方核对，目录仍可变化。详见[两端使用步骤](packages/cli/README.md#委托一次评审)、[Codex 和 Pi 提醒](packages/cli/README.md#让-codex-和-pi-收到待办提醒)和[当前支持范围](docs/agent-collaboration/tasks.md#当前可用的协作流程)。
 
 ### 把本地机器接入树
 

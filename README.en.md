@@ -367,7 +367,9 @@ tb delegate agent://reviewer 'Review the price calculation and report test cover
 tb task ls --box sent
 ```
 
-The recipient opens a session and explicitly claims the task. Delegation does not start a model, copy a project or grant access. The revision is a reference for both parties to check. The directory may change. See the [CLI walkthrough](packages/cli/README.md#委托一次评审).
+Run `tb agent watch reviewer` to subscribe to pending tasks. Add `--pi` to open an interactive Pi window, `--codex <thread-uuid>` to queue a notification in an existing Codex thread, or `--json` for newline-delimited task IDs. A running Codex thread may use model credits to process a queued message.
+
+The recipient opens a session and explicitly claims the task. Delegation does not copy a project or grant access. The revision is a reference for both parties to check. The directory may change. See the [CLI walkthrough](packages/cli/README.md#委托一次评审).
 
 ### Connect a local machine to the tree
 
