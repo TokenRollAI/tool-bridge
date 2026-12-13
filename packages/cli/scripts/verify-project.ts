@@ -1,5 +1,7 @@
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { getRequestListener } from '@hono/node-server'
+import { Client } from '@modelcontextprotocol/client'
 import { execFile, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 /** Local only: use the built CLI, loopback HTTPS gateway, WSS and a real Pi extension. No model turn. */
@@ -21,6 +23,7 @@ const repo = await mkdtemp(join(dir, 'source-'))
 const cert = join(dir, 'cert.pem')
 const key = join(dir, 'key.pem')
 const file = 'price test.cjs'
+const testFile = join(repo, 'price.test.cjs')
 const commandPath = 'device/mac/projects/bridge'
 
 try {
@@ -33,14 +36,22 @@ try {
     '-keyout', key, '-out', cert, '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1',
   ])
   await writeFile(join(repo, file), 'module.exports = n => n + 1\n')
-  await writeFile(join(repo, 'price.test.cjs'), 'require(\'node:assert/strict\').equal(require(\'./price test.cjs\')(2), 4)\n')
+  await writeFile(testFile, 'require(\'node:assert/strict\').equal(require(\'./price test.cjs\')(2), 4)\n')
   await writeFile(join(dir, file), 'LOCAL ONLY')
   await exec('git', ['init', '--quiet'], { cwd: repo, env })
   await exec('git', ['add', '--', file], { cwd: repo, env })
 
   const tb = await createTestApp()
   const hub = new DeviceHub({ store: tb.state, reclaimSec: 10, heartbeatMs: 500 })
-  tb.deps.device = hub
+  // Count real device revision calls so replay cannot silently rescan the project.
+  let revisionCalls = 0
+  tb.deps.device = {
+    ws: hub.ws.bind(hub),
+    invoke(deviceId, request) {
+      if (request.path.endsWith('/revision')) revisionCalls++
+      return hub.invoke(deviceId, request)
+    },
+  }
   const server = createServer({ cert: await readFile(cert), key: await readFile(key), minVersion: 'TLSv1.3' },
     getRequestListener(tb.app.fetch))
   hub.attach(server)
@@ -67,6 +78,8 @@ try {
       '--scope', 'system/agent/' + name + ':register')
     const actor = await reviewer('reviewer')
     const observer = await reviewer('standby')
+    const author = await issue('--owner', 'user:author', '--scope', commandPath + ':read,call',
+      '--scope', 'system/agent/*:read,call')
     const run = (args: string[], sk = actor.secret) => execute(args, config(sk))
     const start = (id: string, args: string[], environment: NodeJS.ProcessEnv) => {
       const child = spawn(process.execPath, [cli, 'connect', ...args, '--device-id', id],
@@ -125,6 +138,10 @@ try {
     const shared = await execute(['share', repo, '--name', 'bridge', '--device-id', 'mac', '--to', 'agent://reviewer',
       '--edit', '--git-diff', '--node-test', '--yes'], deviceUser)
     assert.equal(shared.grant.keyId, actor.key.id)
+    const authorShare = await execute(['share', repo, '--name', 'bridge', '--device-id', 'mac',
+      '--to', author.key.id, '--yes'], unpaired)
+    assert.equal(authorShare.grant.keyId, author.key.id)
+    assert.notEqual(authorShare.grant.binding, shared.grant.binding)
     const projectDevice = start('mac', ['--projects'], unpaired)
     await waitFor(projectDevice.stdout, /^connected mac -> device\/mac$/)
     await run(['login', '--profile', 'reviewer'])
@@ -137,17 +154,26 @@ try {
     assert.equal(info.binding, (await run(['project', 'info', 'device://mac/projects/bridge'])).binding)
     const { binding } = info
     assert(binding && info.editable)
-    const denied = async (args: string[], sk = actor.secret) => {
+    const expectFailure = async (args: string[], code: string, sk = actor.secret) => {
       await assert.rejects(run(args, sk), (error: { stdout: string }) =>
-        JSON.parse(error.stdout).code === 'permission_denied')
+        JSON.parse(error.stdout).code === code)
     }
     // Sharing the task and knowing the gateway path do not substitute for the device's grant.
     const sendReview = (agent: string, revision: string) => admin(['delegate', 'agent://' + agent,
       'Check the change and test result', '--reference', 'context://bridge', '--revision', revision])
     const observerTask = await sendReview('standby', 'initial')
     assert.equal((await run(['task', 'get', observerTask.id], observer.secret)).state, 'pending')
-    await denied(['project', 'info', commandPath], observer.secret)
+    await expectFailure(['project', 'info', commandPath], 'permission_denied', observer.secret)
     await admin(['task', 'cancel', observerTask.id])
+    // Both recipients have gateway scope. Only the reviewer has a local project grant.
+    const submit = (name: string) => ['delegate', 'agent://' + name, 'Review the price change', '--project', 'bridge']
+    const standby = ['--session-file', join(dir, 'standby.json')]
+    await run(['agent', 'open', 'standby', ...standby], observer.secret)
+    const blocked = await run(submit('standby'), author.secret)
+    await expectFailure(['task', 'claim', blocked.id, ...standby], 'permission_denied', observer.secret)
+    assert.equal((await run(['task', 'get', blocked.id], author.secret)).state, 'pending')
+    assert.equal((await run(['task', 'cancel', blocked.id], author.secret)).state, 'cancelled')
+    await run(['agent', 'close', ...standby], observer.secret)
     const call = (cmd: string, args: object) => ['call', commandPath + '/' + cmd, JSON.stringify({ binding, ...args })]
     assert.equal((await run(call('grep', { pattern: 'n + 1', literal: true }))).matches[0].path, file)
     const { version } = await run(call('read', { path: file }))
@@ -160,6 +186,68 @@ try {
     const claimed = await run(['task', 'claim', assignment.id, ...session])
     assert.equal(claimed.version, (await run(call('read', { path: file }))).version)
     assert.equal(claimed.reference, 'context://bridge')
+
+    const beforeSubmit = revisionCalls
+    const request = submit('reviewer')
+    const pinned = await run(request, author.secret)
+    assert.equal(revisionCalls, beforeSubmit + 1)
+    assert.equal(pinned.senderId, author.key.id)
+    assert.equal(pinned.project.uri, 'device://mac/projects/bridge')
+    assert.equal(pinned.project.files, 2)
+    assert.match(pinned.project.revision, /^tb-project-v1:[a-f0-9]{64}$/)
+    assert(!('reference' in pinned || 'version' in pinned || 'binding' in pinned.project))
+    const task = (action: string, ...args: string[]) => ['task', action, pinned.id, ...args, ...session]
+    const accepted = await run(task('claim'))
+    assert.equal(accepted.state, 'claimed')
+    assert.deepEqual(accepted.project, pinned.project)
+    assert.deepEqual(await run(task('check')), { action: 'check', project: pinned.project })
+    assert.deepEqual(await run(task('open', '--check')), { ok: true, project: pinned.project })
+    const listing = await run(task('ls-files'))
+    assert.equal(listing.action, 'list')
+    assert.equal(listing.revision, pinned.project.revision)
+    assert(listing.entries.some((entry: { name: string }) => entry.name === file))
+    const content = await readFile(join(repo, file), 'utf8')
+    const read = task('read', file)
+    const expected = { action: 'read', revision: pinned.project.revision, version: revision, content }
+    assert.deepEqual(await run(read), expected)
+    assert.deepEqual(await run(task('grep', 'n + 2', '.', '--literal')), {
+      action: 'grep', revision: pinned.project.revision, truncated: false,
+      matches: [{ path: file, line: 1, text: content.trimEnd() }],
+    })
+
+    // Exercise the same stdio child Codex starts, without requiring a model
+    // or giving the host the gateway key. The child uses the saved login.
+    const stdio = new Client({ name: 'review-check', version: '1.0' })
+    try {
+      await stdio.connect(new StdioClientTransport({
+        command: process.execPath, args: [cli, ...task('mcp')], cwd: dir,
+        env: { HOME: dir, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME, NODE_EXTRA_CA_CERTS: cert },
+      }))
+      assert.deepEqual((await stdio.listTools()).tools.map(t => t.name).sort(), ['grep', 'ls', 'read'])
+      const result = await stdio.callTool({ name: 'read', arguments: { path: file } })
+      assert.deepEqual(result.content, [{ type: 'text', text: '1\t' + content.trimEnd() }])
+    } finally {
+      await stdio.close()
+    }
+
+    // A different file changes the reviewed tree, even if the requested file is unchanged.
+    const original = await readFile(testFile, 'utf8')
+    await writeFile(testFile, original + '// changed during review\n')
+    const beforeReplay = revisionCalls
+    const replay = await run([...request, '--request-id', pinned.requestId], author.secret)
+    assert.equal(revisionCalls, beforeReplay)
+    assert.deepEqual(replay, accepted)
+    const complete = task('complete', 'Price change reviewed')
+    await expectFailure(read, 'conflict')
+    await expectFailure(complete, 'conflict')
+    assert.deepEqual(await run(['task', 'get', pinned.id], author.secret), accepted)
+    await writeFile(testFile, original)
+    assert.deepEqual(await run(read), expected)
+    const completed = await run(complete)
+    assert.equal(completed.state, 'completed')
+    assert.deepEqual(completed.project, pinned.project)
+    await expectFailure(read, 'conflict')
+
     assert.match((await run(call('run', { command: 'git diff --stat' }))).stdout, /1 file changed/)
     assert.equal((await run(call('run', { command: 'node --test' }))).exitCode, 0)
     assert.equal(await readFile(join(dir, file), 'utf8'), 'LOCAL ONLY')
@@ -175,14 +263,15 @@ try {
     })
     const deadline = AbortSignal.timeout(30_000)
     try {
+      const { stdin, stdout } = host
       const [, , , status, secret] = host.stdio
-      assert(status && secret && 'end' in secret)
+      assert(stdin && stdout && status && secret && 'end' in secret)
       const ack = once(status, 'data', { signal: deadline })
       secret.end(JSON.stringify({ baseUrl, sk: actor.secret, binding }))
       assert.equal((await ack)[0].toString(), 'ready\n')
-      const messages = createInterface({ input: host.stdout, signal: deadline })[Symbol.asyncIterator]()
+      const messages = createInterface({ input: stdout, signal: deadline })[Symbol.asyncIterator]()
       const bash = async (id: string, command: string) => {
-        host.stdin.write(JSON.stringify({ id, type: 'bash', command }) + '\n')
+        stdin.write(JSON.stringify({ id, type: 'bash', command }) + '\n')
         while (true) {
           const line = await messages.next()
           assert(!line.done, 'Pi closed before responding to ' + id)
@@ -205,7 +294,7 @@ try {
     } finally {
       host.kill('SIGKILL')
     }
-    await denied(call('read', { path: file }))
+    await expectFailure(call('read', { path: file }), 'permission_denied')
     // Revocation also closes an idle connection, without a subsequent project request.
     const keys = await admin(['sk', 'list'])
     const pairedKey = keys.items.find((key: { owner: string }) => key.owner === 'device:mac')
@@ -214,7 +303,7 @@ try {
     await admin(['sk', 'disable', pairedKey.id])
     assert.equal((await closed)[0], 1)
     device = undefined
-    console.log('PASS: discovery, agent URI, short project name, local naming, pairing, HTTPS/WSS, Pi, read/grep/edit, Git, test, delegated report, revoke, idle disconnect')
+    console.log('PASS: discovery, agent URI, short project name, local naming, pairing, HTTPS/WSS, Pi, read/grep/edit, Git, test, delegated report, verified project review, Codex stdio, replay, revision conflict, revoke, idle disconnect')
   } finally {
     device?.kill()
     await hub.close()

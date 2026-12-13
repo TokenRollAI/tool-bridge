@@ -210,7 +210,8 @@ export default function projectPi(pi: Pi, open: () => Promise<ProjectClient> = a
       }
       bound = project
       for (const name of active) enabled.add(name)
-      const status = `Remote · ${deviceId} / ${name}${editable ? '' : ' · read-only'}`
+      const digest = project.review ? ' · review ' + project.review.revision.split(':')[1]!.slice(0, 12) : ''
+      const status = `Remote · ${deviceId} / ${name}${editable ? '' : ' · read-only'}${digest}`
       ctx.ui.setStatus('tool-bridge', status)
       ctx.ui.notify(status, 'info')
       reportStartup('ready')
@@ -222,8 +223,9 @@ export default function projectPi(pi: Pi, open: () => Promise<ProjectClient> = a
     }
   })
   pi.on('before_agent_start', ({ systemPrompt }) => {
-    const { deviceId, name, commands } = client().info
+    const { info: { deviceId, name, commands }, review } = client()
+    const scope = review ? ` Read-only review of ${review.revision}. If verification fails, stop and request a new review.` : ''
     const prompt = systemPrompt.replace(/^Current working directory: .*$/m, 'Current working directory: .')
-    return { systemPrompt: `${prompt}\n\nRemote project ${deviceId}/${name}. Use project-relative paths only. Approved literal commands: ${JSON.stringify(commands)}. No local shell or file access.` }
+    return { systemPrompt: `${prompt}\n\nRemote project ${deviceId}/${name}.${scope} Use project-relative paths only. Approved literal commands: ${JSON.stringify(commands)}. No local shell or file access.` }
   })
 }

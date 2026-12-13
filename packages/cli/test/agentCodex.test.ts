@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { codexReviewArgs, startCodexReview } from '../src/project/codex'
 import { queueCodexHint } from '../src/agent/codex'
+import { writeConfig } from '../src/config'
 
 const thread = '019c4e19-5e44-7dd1-a46d-06ede5b3156f'
 const task = randomUUID()
@@ -86,5 +88,44 @@ describe('Codex hint', () => {
       await expect(result).rejects.toMatchObject({ code: 'unavailable', outcome: 'unknown', retryable: false })
       await expect(result).rejects.not.toThrow(/private-cancellation/)
     })
+  })
+})
+
+describe('Codex project reviews', () => {
+  const target = { sk: 'test-saved-key', baseUrl: 'https://local.test' }
+
+  it('pins one task and preserves the session argument without injecting config', () => {
+    const path = join(dir, 'space " enabled = false " \\ window.json')
+    const { stdio, argv } = codexReviewArgs(task, path)
+    expect(stdio.slice(-5)).toEqual(['task', 'mcp', task, '--session-file', path])
+    expect(argv).toContain('read-only')
+    expect(argv).toContain('features.shell_tool=false')
+    expect(argv.at(-1)).toContain('args=' + JSON.stringify(stdio))
+    expect(argv.at(-1)).toContain('enabled_tools=["ls","read","grep"]')
+    expect(() => codexReviewArgs('--resume', path)).toThrow('task ID')
+    expect(() => codexReviewArgs(task, path + '\n')).toThrow('session file')
+  })
+
+  it.skipIf(process.platform === 'win32')('uses only a matching saved profile and drops gateway credentials', async () => {
+    vi.stubEnv('XDG_CONFIG_HOME', join(dir, 'config'))
+    const file = join(dir, 'private.json')
+    executable()
+    await expect(startCodexReview(target, task, file, true)).rejects.toMatchObject({ code: 'permission_denied' })
+    writeConfig({ profiles: { test: target }, current: 'test' })
+    await expect(startCodexReview({ ...target, sk: 'wrong' }, task, file, true)).rejects.toMatchObject({ code: 'permission_denied' })
+    expect(existsSync(capture)).toBe(false)
+    const { stdio } = codexReviewArgs(task, file)
+    const config = {
+      enabled: true, enabled_tools: ['ls', 'read', 'grep'],
+      transport: { command: process.execPath, args: stdio, type: 'stdio' },
+    }
+    executable('console.log(' + JSON.stringify(JSON.stringify(config)) + ')')
+    await startCodexReview(target, task, file, true)
+    const text = readFileSync(capture, 'utf8')
+    expect(text).not.toContain(target.sk)
+    expect(text).not.toContain('private-TB')
+    expect(JSON.parse(text).args.slice(-4)).toEqual(['mcp', 'get', 'tb_review', '--json'])
+    executable('console.log("{}")')
+    await expect(startCodexReview(target, task, file, true)).rejects.toMatchObject({ code: 'unavailable' })
   })
 })

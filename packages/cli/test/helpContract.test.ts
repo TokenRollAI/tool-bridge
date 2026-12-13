@@ -113,13 +113,15 @@ describe('CLI help 参数契约', () => {
 
   it('explains task addressing, private session files and receipt recovery', () => {
     const delegate = fullHelpAt('delegate')
-    for (const hint of ['agent://<name>', 'session://<name>/<session-id>', '--request-id <uuid>', '--instruction-file <file>', '--reference <uri>', '--revision <value>']) {
+    for (const hint of ['agent://<name>', 'session://<name>/<session-id>', '--request-id <uuid>', '--instruction-file <file>', '--reference <uri>', '--revision <value>', '--project <name-or-URI>']) {
       expect(delegate).toContain(hint)
     }
     for (const group of ['agent', 'task']) expect(fullHelpAt(group, 'ls')).toContain('Page size (1-100)')
+    expect(fullHelpAt('task', 'open')).toContain('--codex')
     expect(fullHelpAt('agent', 'open')).toContain('0600')
     for (const [group, sub] of [
       ['agent', 'open'], ['agent', 'heartbeat'], ['agent', 'close'],
+      ['task', 'mcp'], ['task', 'check'], ['task', 'open'], ['task', 'ls-files'], ['task', 'read'], ['task', 'grep'],
       ['task', 'claim'], ['task', 'complete'], ['task', 'decline'],
     ] as const) {
       const help = fullHelpAt(group, sub)

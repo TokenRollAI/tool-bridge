@@ -186,6 +186,9 @@ importers:
       '@clack/prompts':
         specifier: ^1.7.0
         version: 1.7.0
+      '@modelcontextprotocol/server':
+        specifier: 'catalog:'
+        version: 2.0.0
       commander:
         specifier: ~15.0.0
         version: 15.0.0
@@ -226,6 +229,9 @@ importers:
       '@hono/node-server':
         specifier: 'catalog:'
         version: 1.19.14(hono@4.12.28)
+      '@modelcontextprotocol/client':
+        specifier: 'catalog:'
+        version: 2.0.0
       '@tool-bridge/app':
         specifier: workspace:*
         version: link:../app

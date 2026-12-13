@@ -7,8 +7,8 @@ import pRetry from 'p-retry'
 import { z } from 'zod/v4'
 import { CliError, DEFAULT_TIMEOUT_MS, withClient } from '../http'
 import { deviceApiTarget } from '../pairingCredentials'
+import { readSessionProof } from '../agentSession'
 import { queueCodexHint } from '../agent/codex'
-import { watchSession } from '../agentSession'
 import { runPiInbox } from '../agent/piHost'
 import { withGlobalOpts } from '../args'
 
@@ -78,7 +78,7 @@ Examples:
       }
       const target = deviceApiTarget(opts)
       const file = opts.sessionFile ?? process.env.TB_AGENT_SESSION_FILE
-      const session = file === undefined ? undefined : await watchSession(target, file)
+      const session = file === undefined ? undefined : await readSessionProof(target, file)
       if (session && session.name !== name) throw new CliError('This window belongs to another agent.', 'permission_denied')
       const timeout = target.timeoutMs ?? DEFAULT_TIMEOUT_MS
       if (!opts.once && timeout < 1000) throw new CliError('Use --timeout of at least one second for subscriptions.', 'invalid_argument')

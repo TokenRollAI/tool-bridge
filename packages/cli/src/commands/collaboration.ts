@@ -1,14 +1,17 @@
-import { type AgentProfile, type AgentTask, parseAgentTarget, type TaskCreateInput } from '@tool-bridge/sdk/client'
+import { type AgentProfile, type AgentTask, parseAgentTarget, type TaskCreateInput, type TaskReviewResult } from '@tool-bridge/sdk/client'
 import { stripVTControlCharacters } from 'node:util'
 import { Command, Option } from 'commander'
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod/v4'
-import { closeSession, isAgentSessionFile, openSession, renewSession, withSession } from '../agentSession'
-import { parsePageOpts, withGlobalOpts, withPageOpts } from '../args'
+import { closeSession, isAgentSessionFile, openSession, readSessionProof, renewSession, withSession } from '../agentSession'
+import { parsePageOpts, parsePositiveInt, withGlobalOpts, withPageOpts } from '../args'
+import { openTaskProject, projectPath, reviewRequest } from '../project/client'
 import { CliError, type Target, withClient } from '../http'
 import { printJson, printLine, table } from '../output'
 import { deviceApiTarget } from '../pairingCredentials'
+import { startCodexReview } from '../project/codex'
+import { resolveProject, startPi } from './project'
 import { readStdinRaw } from '../stdin'
 import { watchCommand } from './watch'
 
@@ -29,6 +32,11 @@ function showAgent(agent: AgentProfile) {
   for (const s of agent.sessions) printLine(`  ${s.uri}  expires ${s.expiresAt}`)
 }
 
+function showProject(project: NonNullable<AgentTask['project']>) {
+  printLine(`Project: ${project.uri}  (${project.files} text files, ${project.bytes} bytes)`)
+  printLine(`Revision: ${project.revision}`)
+}
+
 function showTask(task: AgentTask, json: boolean) {
   if (json) return printJson(task)
   printLine(`${task.id}  ${task.state}  → ${task.to}`)
@@ -36,6 +44,10 @@ function showTask(task: AgentTask, json: boolean) {
   printLine(`From key: ${task.senderId}  To agent: ${task.recipientId}`)
   printLine(`Updated: ${task.updatedAt}  Expires: ${task.expiresAt}`)
   if (task.claimantId) printLine(`Claimed by session: ${task.claimantId}`)
+  if (task.project) {
+    showProject(task.project)
+    if (task.state === 'claimed') printLine(`Read-only review: tb task open ${task.id} (Pi, or add --codex) or tb task ls-files ${task.id}`)
+  }
   if (task.reference && task.version) printLine(`Reference: ${cell(task.reference)} @ ${cell(task.version)}`)
   printLine(`Instruction: ${plain(task.instruction)}`)
   if (task.report) printLine(`Report: ${plain(task.report)}`)
@@ -141,29 +153,122 @@ export function delegateCommand() {
     .argument('[instruction]', 'Task instructions (up to 4000 characters)')
     .option('--instruction-file <file>', 'Read UTF-8 instructions from a file or - for stdin instead of [instruction]')
     .option('--request-id <uuid>', 'Reuse this ID and identical inputs after a lost receipt (default: new UUID)')
+    .option('--project <name-or-URI>', 'Verify the current visible text of a shared project at creation, claim, read and completion')
     .option('--reference <uri>', 'Resource URI to describe the work, requires --revision')
     .option('--revision <value>', 'Version of the referenced material, requires --reference')
     .addHelpText('after', `
 Examples:
+  tb delegate agent://reviewer "Review this change" --project bridge
   tb delegate agent://reviewer "Review this change" --reference context://bridge --revision a1b2c3
   tb delegate agent://reviewer --instruction-file review.md --json
   tb task ls --box sent`)
     .action(async (to, message, opts) => {
       const target = deviceApiTarget(opts)
       parseAgentTarget(to)
+      if (opts.project !== undefined && (opts.reference !== undefined || opts.revision !== undefined)) {
+        throw new CliError('Use --project alone or supply --reference with --revision.', 'invalid_argument')
+      }
       if ((opts.reference === undefined) !== (opts.revision === undefined)) {
         throw new CliError('Supply --reference and --revision together.', 'invalid_argument')
       }
       const requestId = opts.requestId?.toLowerCase() ?? randomUUID()
       if (!z.uuid().safeParse(requestId).success) throw new CliError('--request-id must be a UUID.', 'invalid_argument')
       const instruction = await taskText('instruction', message, opts.instructionFile, target)
-      const task = await delegate(target, { to, requestId, instruction, reference: opts.reference, version: opts.revision })
+      const project = opts.project === undefined ? undefined : (await resolveProject(target, opts.project)).replace(/^device\//, 'device://')
+      const task = await delegate(target, { to, requestId, instruction, project, reference: opts.reference, version: opts.revision })
       showTask(task, opts.json)
     })
 }
 
+function showReview(result: TaskReviewResult, json: boolean) {
+  if (json) return printJson(result)
+  if (result.action === 'check') return showProject(result.project)
+  if (result.action === 'read') return printLine(plain(result.content).replace(/\n$/, ''))
+  if (result.action === 'list') {
+    for (const item of result.entries) printLine(cell(item.name) + (item.kind === 'directory' ? '/' : ''))
+  } else {
+    for (const match of result.matches) printLine(`${cell(match.path)}:${match.line}: ${plain(match.text)}`)
+  }
+  if (result.truncated) printLine('[Partial result. Narrow the path or search.]')
+}
+
+function addReviewCommands(group: Command) {
+  function command(name: string, description: string) {
+    return withGlobalOpts(new Command(name)).description(description)
+      .argument('<id>', 'Claimed project task ID')
+      .option('--session-file <file>', sessionHelp)
+  }
+  async function windowFor(id: string, opts: Parameters<typeof deviceApiTarget>[0] & { sessionFile?: string }) {
+    const target = deviceApiTarget(opts)
+    const session = await readSessionProof(target, opts.sessionFile)
+    return { target, input: { id, session } }
+  }
+  group.addCommand(command('check', 'Verify the claimed project and show its text revision')
+    .action(async (id, opts) => {
+      const { target, input } = await windowFor(id, opts)
+      showReview(await reviewRequest(target, { ...input, action: 'check' }), opts.json)
+    }))
+  group.addCommand(command('mcp', 'Serve only this claimed review over MCP stdio (ls, read and grep)')
+    .action(async (id, opts) => {
+      if (opts.json || process.stdin.isTTY) throw new CliError('Use task mcp with a stdio host. For a terminal use task open.', 'invalid_argument')
+      const { target, input } = await windowFor(id, opts)
+      const project = await openTaskProject(target, input)
+      const { serveReview } = await import('../project/reviewMcp')
+      serveReview(project)
+    }))
+  group.addCommand(command('open', 'Open a claimed review in Pi or Codex with read, ls and grep')
+    .option('--codex', 'Start Codex CLI with a temporary tb_review stdio server. Requires tb login.')
+    .option('--check', 'Verify the project and check Pi startup or Codex configuration without a model turn')
+    .action(async (id, opts) => {
+      if (!opts.check && (opts.json || !process.stdin.isTTY || !process.stdout.isTTY)) {
+        throw new CliError('Interactive review needs a terminal. Use --check for an unattended test.')
+      }
+      const { target, input } = await windowFor(id, opts)
+      const { project } = await reviewRequest(target, { ...input, action: 'check' })
+      if (opts.codex) {
+        await startCodexReview(target, id, opts.sessionFile ?? process.env.TB_AGENT_SESSION_FILE!, !!opts.check)
+      } else {
+        await startPi(projectPath(project.uri), target, { review: { ...input, revision: project.revision } }, !!opts.check)
+      }
+      if (opts.check) {
+        if (opts.json) printJson({ ok: true, project })
+        else if (opts.codex) printLine(`Codex configuration checked for ${project.uri} @ ${project.revision}`)
+        else printLine(`Pi read-only tools ready: ${project.uri} @ ${project.revision}`)
+      }
+    }))
+  group.addCommand(command('ls-files', 'List the visible files and directories in a verified review')
+    .argument('[path]', 'Project-relative directory (default: root)')
+    .action(async (id, path, opts) => {
+      const { target, input } = await windowFor(id, opts)
+      showReview(await reviewRequest(target, { ...input, action: 'list', path }), opts.json)
+    }))
+  group.addCommand(command('read', 'Read a verified text file')
+    .argument('<path>', 'Project-relative file')
+    .action(async (id, path, opts) => {
+      const { target, input } = await windowFor(id, opts)
+      showReview(await reviewRequest(target, { ...input, action: 'read', path }), opts.json)
+    }))
+  group.addCommand(command('grep', 'Search verified project text')
+    .argument('<pattern>', 'Search expression')
+    .argument('[path]', 'Project-relative directory (default: root)')
+    .option('--literal', 'Treat the pattern as literal text')
+    .option('--ignore-case', 'Match case-insensitively')
+    .option('--limit <n>', 'Maximum matches (1–200)')
+    .option('--glob <pattern>', 'Restrict matching paths')
+    .action(async (id, pattern, path, opts) => {
+      const limit = parsePositiveInt(opts.limit, '--limit')
+      if (limit && limit > 200) throw new CliError('--limit must be between 1 and 200.', 'invalid_argument')
+      const { target, input } = await windowFor(id, opts)
+      showReview(await reviewRequest(target, {
+        ...input, action: 'grep', pattern, path, limit, glob: opts.glob,
+        literal: opts.literal, ignoreCase: opts.ignoreCase,
+      }), opts.json)
+    }))
+}
+
 export function taskCommand() {
   const group = new Command('task').description('Inspect, claim and finish delegated tasks')
+  addReviewCommands(group)
   group.addCommand(withPageOpts(withGlobalOpts(new Command('ls')), pageLimit)
     .description('List tasks received by this login or sent from it')
     .addOption(new Option('--box <box>', 'Task mailbox').choices(['inbox', 'sent'] as const).default('inbox' as const))

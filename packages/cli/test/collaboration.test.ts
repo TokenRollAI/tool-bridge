@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { clientForTarget, resetFetch, setFetch } from '../src/http'
+import { openTaskProject } from '../src/project/client'
 import { subscribeInbox } from '../src/commands/watch'
 import { ProjectFiles } from '../src/project/files'
 import { runMain } from '../src/main'
@@ -316,6 +317,72 @@ describe('delegation receipts and claims', () => {
       ['task', 'get', 'bad'], ['task', 'complete', task.id], ['task', 'decline', task.id, 'sorry', '--report-file', 'a'],
     ]) expect(await json(...args), args.join(' ')).toMatchObject({ ok: false })
     expect(fetcher).not.toHaveBeenCalled()
+  })
+})
+
+describe('device-verified reviews', () => {
+  const project = { uri: 'device://mac/projects/bridge', revision: 'tb-project-v1:' + 'a'.repeat(64), bytes: 42, files: 2 }
+  const hit = {
+    kind: 'context', name: 'bridge', uri: 'context://bridge', deviceId: 'mac',
+    path: 'device/mac/projects/bridge', project: true, presence: 'online',
+  }
+  const check = { action: 'check', project }
+  const path = 'src/a.ts'
+  const read = { action: 'read', content: 'ok\u001b[2J\n', revision: project.revision, version: 'v1' }
+  const list = { action: 'list', entries: [{ name: 'src', kind: 'directory' }], truncated: false, revision: project.revision }
+  const grep = { action: 'grep', matches: [{ line: 1, path, text: 'ok' }], truncated: false, revision: project.revision }
+
+  it('resolves just one online project, never sends caller-supplied versions, and can replay using the precise address', async () => {
+    const fetcher = mock({ state: 'found', partial: false, items: [hit] }, { ...task, project }, { ...task, project })
+    const request = ['delegate', uri, task.instruction, '--request-id', task.requestId, '--project']
+    expect(await json(...request, 'bridge')).toEqual({ ...task, project })
+    expect(await json(...request, project.uri)).toEqual({ ...task, project })
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    for (const [, init] of fetcher.mock.calls.slice(1)) {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        to: uri, instruction: task.instruction, requestId: task.requestId, project: project.uri,
+      })
+    }
+    expect(await json(...request, 'bridge', '--reference', hit.uri, '--revision', 'abc')).toMatchObject({ code: 'invalid_argument' })
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    const ambiguous = mock({ state: 'ambiguous', partial: false, items: [hit, { ...hit, deviceId: 'win', path: 'device/win/projects/bridge' }] })
+    expect(await json(...request, 'bridge')).toMatchObject({ code: 'conflict' })
+    expect(ambiguous).toHaveBeenCalledTimes(1)
+  })
+
+  it('addresses the task, never a direct device command, with the private proof for this window', async () => {
+    const fetcher = mock(session, check, list, grep, read, read, { ...read, content: token })
+    vi.stubEnv('TB_AGENT_SESSION_FILE', file)
+    await json('agent', 'open', name)
+    expect(await json('task', 'check', task.id)).toEqual(check)
+    expect((await invoke('task', 'ls-files', task.id)).stdout).toBe('src/\n')
+    expect(await json('task', 'grep', task.id, 'ok', 'src', '--literal', '--ignore-case', '--limit', '5', '--glob', '*.ts')).toEqual(grep)
+    expect((await invoke('task', 'read', task.id, path)).stdout).toBe('ok\n')
+    expect(await json('task', 'read', task.id, path)).toEqual(read)
+    expect(await json('task', 'read', task.id, path)).toMatchObject({ code: 'unavailable' })
+    expect(await json('task', 'grep', task.id, 'x', '--limit', '201')).toMatchObject({ code: 'invalid_argument' })
+    expect(await json('task', 'read', task.id, '../other')).toMatchObject({ ok: false })
+    expect(requests(fetcher).slice(1)).toEqual([
+      { action: 'check' }, { action: 'list' },
+      { action: 'grep', pattern: 'ok', path: 'src', literal: true, ignoreCase: true, limit: 5, glob: '*.ts' },
+      ...Array.from({ length: 3 }, () => ({ action: 'read', path })),
+    ].map(action => ['/~tasks/review', { ...action, id: task.id, session: proof }]))
+  })
+
+  it('refuses a changed device, stale response or write in the Pi extension with no fallback', async () => {
+    const access = { id: task.id, session: proof, revision: project.revision }
+    const target = { baseUrl: origin, sk: key }
+    const fetcher = mock(check, check, list, read, grep, { ...read, revision: 'tb-project-v1:' + 'b'.repeat(64) })
+    await expect(openTaskProject(target, access, { path: 'device/pc/projects/bridge', revision: project.revision })).rejects.toMatchObject({ code: 'conflict' })
+    const client = await openTaskProject(target, access, { path: project.uri, revision: project.revision })
+    expect(client.info).toMatchObject({ commands: [], editable: false })
+    expect(await client.list('.')).toEqual(list)
+    expect(await client.read(path)).toEqual(read)
+    expect(await client.grep('ok', '.', {})).toEqual(grep)
+    await expect(client.read(path)).rejects.toMatchObject({ code: 'conflict' })
+    await expect(client.edit(path, 'v1', [])).rejects.toMatchObject({ code: 'permission_denied' })
+    await expect(client.run('node --test')).rejects.toMatchObject({ code: 'permission_denied' })
+    expect(requests(fetcher).map(([route]) => route)).toEqual(Array(6).fill('/~tasks/review'))
   })
 })
 
