@@ -7,6 +7,7 @@ relations:
   related:
     - device/durable-mailbox.mdx
     - device/device-daemon.mdx
+    - device/pairing.mdx
 code:
   paths:
     - knip.jsonc
@@ -36,6 +37,8 @@ code:
     - packages/cli/src/commands/status.ts
     - packages/cli/src/commands/store.ts
     - packages/cli/src/commands/device.ts
+    - packages/cli/src/commands/devicePair.ts
+    - packages/cli/src/pairingCredentials.ts
     - packages/cli/src/commands/project.ts
     - packages/cli/src/project/address.ts
     - packages/cli/src/project/contract.ts
@@ -133,6 +136,8 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 ## 远程项目与 Pi
 
 项目网关要求 HTTPS origin，回环测试允许 HTTP。凭据、路径前缀、查询和片段不能混入地址。
+项目接收方与配对审批人用各自在目标网关的密钥。显式切换网关时，不能将其他网关的隐式凭据带过去，
+也不能借用[设备注册凭据](../device/pairing.mdx)。
 `tb project info` 查询调用者当前的[设备端项目授权](../device/device-daemon.mdx#设备端项目授权)。
 `tb project open` 固定网关、调用密钥、设备、项目与 binding，在独立工作目录启动 Pi，用一次性进程管道
 传递凭据，扩展复核目标与绑定后才确认就绪。脚本用 `--check` 检查握手，无需模型回合。
@@ -140,8 +145,10 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 Pi 复用原生工具输入，实际操作走远端项目。不能只把工作目录改到本地同名目录，也不能让未授权、
 不支持或断线的文件操作、搜索、终端命令落回本地执行。编辑前须读取版本。Pi 扩展由宿主加载，
 CLI 打包需保留独立扩展入口。握手成功不证明宿主进程具有操作系统级隔离。
-`packages/cli/scripts/verify-project.ts` 使用构建产物分别登录最小注册权限设备和只具项目读取、调用权限的接收方，
-以真实离线 Pi RPC 验证获准命令、未授权命令及运行中撤销。保留 `strictParsing` 对新增叶子命令的未知参数拒绝检查。
+`packages/cli/scripts/verify-project.ts` 分开验证最小注册权限的手动登录与无登录设备的配对。
+后者先确认首次挂载为空，再复用配对共享已授权项目。接收方仅有项目读取、调用权限，
+以真实离线 Pi RPC 验证获准命令、未授权命令及运行中撤销。最后禁用设备密钥，验证即使没有后续请求，空闲连接也会终止。
+保留 `strictParsing` 对新增叶子命令的未知参数拒绝检查。
 
 `tb project doctor` 只对照本机 Tailscale 状态与目标地址解析。脚本检查返回的 `status`，
 地址匹配不能证明 TLS、网关认证、设备在线或实际网络直连，诊断不改变路由。
@@ -192,7 +199,8 @@ repeatable collector 防止 wrapper 或依赖升级把推断退化成 `any`。Kn
 
 CLI 只保留 argv、profile/凭证、stdout/stderr 与 Node 宿主适配。固定控制面 HTTP 交给 `@tool-bridge/sdk/client`，Store wire/transport 交给 `@tool-bridge/sdk/store`，设备 reconnect/heartbeat/credential refresh 交给 `@tool-bridge/sdk/device` 的 portable supervisor。固定 wire 与 builtin/system view 的 public consumer 出口位于 SDK `/client`；CLI 不维护平行 shape，必须直接复用 SDK 出口或会被 CLI bundle 的 core 真源类型。`http.ts`、Store commands 与 `deviceRuntime.ts` 是 CLI 语义适配层，不应复制 SDK 中的 wire parser 或连接状态机。
 
-Linux 的 `tb connect` 与 `tb daemon install` 接受可重复 `--command-profile <file>`。CLI 在连接/安装前读取
+Linux 的 `tb connect` 与 `tb daemon install` 在专用密钥的通用暴露模式下接受可重复 `--command-profile <file>`。
+设备码配对允许空连接，仅可另开 `--projects`，不走下面的通用暴露检查。CLI 在连接/安装前读取
 JSON,做 strict profile 校验与 HTBP path/name canonicalization,再把每个 profile 投影为既有
 `DeviceExpose.nodes` tool node。structured profile 可与 shell/FS 并存,也可配合 `--no-shell` 成为唯一暴露;
 shell、FS、profile 三者皆空才报 `nothing to expose`。profile path 与保留 `shell`/`fs` 相等或互为父子,
