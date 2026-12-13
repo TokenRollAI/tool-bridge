@@ -365,6 +365,17 @@ tb assistant name list_calendars get_free_busy
 
 注册 HTTP 工具时可以先预览名字。默认使用本地规则，只有管理员选择 DeepSeek 挂载并明确同意，网关才会将操作名发给模型。详见[资源地址和命名预览](packages/cli/README.md#从名字找到资源)。
 
+### 在 Herdr 启动的 Codex 或 Pi 里使用资源
+
+按[工作区设置](packages/cli/README.md#给当前-agent-关联工作区)为宿主配置一次本地服务。在项目根目录关联已有的设备项目、Context 条目和 Skill。可以只关联其中一项。
+
+```sh
+tb workspace bind bridge context://notes/plan.md skill://guides/review
+tb workspace show
+```
+
+照常通过 Herdr 使用 Agent。已加载 `tb_workspace` 的窗口调用 `resources` 即可看到关联，按需用 `get`、`ls`、`read`、`grep` 查看。无需登记或领取任务。远端只读工具与本地原生工具分开，授权由网关和设备复核。
+
 ### 把评审交给另一个 Agent
 
 在 Dashboard「协作」登记接收方，或在接收方终端运行 `tb agent register reviewer`。发起人可以先发送委托，等评审者上线。以下示例假设共享项目 `bridge` 的设备在线，发起人和评审者已分别获得目录读取权限。

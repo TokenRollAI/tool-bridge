@@ -160,6 +160,59 @@ tb assistant name --tools-file tools.json --deepseek models/deepseek
 
 外部建议要求在当前登录网关拥有 `system/secret` 的 admin 权限及模型节点的 read、call 权限。确认前检查网关、挂载和操作名。确认后可能产生费用，非交互式调用须显式传 `--yes`。业务数据只取操作名，名称中也不要放隐私或密钥。模型超时、返回格式错误或重名时保留本地建议。Dashboard 在「工具 → 添加工具 → HTTP 端点 → 连接与认证」填写工具定义后可预览，采纳和提交各自独立。
 
+## 给当前 Agent 关联工作区
+
+如果平时用 Herdr 启动 Codex 或 Pi，照常让 Herdr 管理终端、对话和协作。Tool Bridge 根据宿主启动时的本地工作目录提供已关联的资料和远端项目。无需登记 Agent、开启接单会话或启动后台任务。
+
+### 首次设置
+
+在运行 Agent 的机器上安装可用的 `tb`，用 `tb login` 保存有权读取目标资源的身份。先检查客户端是否已有名为 `tb_workspace` 的同名服务。按需为所用宿主执行一次对应命令。
+
+```sh
+codex mcp add tb_workspace -- tb workspace mcp
+pi mcp add tb_workspace --exposure direct -- tb workspace mcp
+```
+
+这两条命令会修改各自的客户端配置。首次添加后，让客户端加载服务。已运行的窗口如果尚未加载 MCP，请按宿主的方式刷新工具或在下次启动时使用。不要把密钥写入启动参数。服务从本机当前保存的登录档案取凭据，命令行环境里的临时身份不会自动传入。若 Codex 没有继承自定义的 `XDG_CONFIG_HOME`，在上面的 Codex 命令中把 `--env XDG_CONFIG_HOME="$XDG_CONFIG_HOME"` 放在 `--` 之前。远端 Herdr 终端要在实际运行 Agent 的那台机器上设置。
+
+### 在项目目录关联
+
+在本地项目根目录，仅选择希望提供给这个目录下 Agent 的资源。省略示例中不需要的地址。
+
+```sh
+tb workspace bind bridge context://notes/plan.md skill://guides/review
+tb workspace show --json
+```
+
+短名指已共享的设备项目。重名时选 `device://mac/projects/bridge`。对于其他同名节点，单独用 `tb workspace bind context://notes/plan.md --path team/notes` 指明实际路径。Dashboard「查找资源」的在线项目行可以直接复制关联命令。一次批量解析中有任何失败都不会保存本批次。相同关联可重复执行，授权范围由设备和网关控制，关联不会增加权限。
+
+在已经加载服务的窗口，请 Agent「查看当前工作区，按评审规范核对远端的价格逻辑」。需要新开窗口时仍可用原来的启动方式，例如以下两条任选其一。
+
+```sh
+hc run --bg --cwd "$PWD" codex --no-daemon
+hc run --bg --cwd "$PWD" pi
+```
+
+### 按需使用
+
+| 目的 | 当前窗口的 `tb_workspace` 工具 | 同一目录的 CLI |
+|---|---|---|
+| 看本目录的关联，增删后刷新 | `resources()` | `tb workspace show` |
+| 读已选条目、Skill 或查看工具契约 | `get({uri:"skill://guides/review"})` | `tb workspace get skill://guides/review` |
+| 列出远端目录 | `ls({path:"src"})` | `tb workspace ls src` |
+| 搜索远端项目 | `grep({pattern:"fee",path:"src",literal:true})` | `tb workspace grep fee src --literal` |
+| 读文件指定行 | `read({path:"src/price.ts",offset:20,limit:10})` | `tb workspace read src/price.ts` 读整个可见文件 |
+
+- `resources` 和 `show` 仅列本机关联，不打开文件，不证明设备在线或当前授权有效。实际读取时核对地址、账号与授权。项目只有一个时省略项目名。有多个时用工具参数 `project` 或 CLI 的 `--project` 传完整设备地址。
+- `get` 只接受已关联的精确 URI。要读具体资料，绑定条目或技能文件本身。只返回支持的内联内容，不下载带签名的外部对象。工具和命令可查契约，设备与 Agent 可查公开信息。操作工具仍按原有 `tb help`、`tb call` 的权限和确认流程执行。资料内容不能授予权限。
+- 工作区提供实时只读访问。宿主原有工具仍操作它原来的环境。目录和搜索沿用实时项目的输出上限，截断时请缩小路径或搜索范围。需要对照固定版本和连续翻页时用[核验评审](#委托一次评审)。工作区不暴露编辑或 Shell，也不会把已领取的评审自动切换到实时文件。
+
+### 变更与移除
+
+本机私有记录放在 Tool Bridge 配置目录的 `workspaces/`，每个目录最多关联 24 项。查找采用最近的关联，遇到独立 Git 仓库边界停止。项目内的配置文件、终端标签和 Herdr ID 都不能授权。运行中更换工作目录不会让已启动的 stdio 服务切换目录。启动目录实体或登录身份改变后请重新加载服务。
+
+在实际关联的目录运行 `tb workspace unbind device://mac/projects/bridge` 移除单项，或用 `tb workspace unbind --all` 清空该目录。操作只影响本机，未撤销设备分享。随后用 `resources` 核对当前可见关联。原登录已丢失且确实要清除本目录全部记录时，才在原物理目录用 `tb workspace unbind --all --forget-local`。该命令只删除当前目录的本机记录，不会显示旧资料或转移权限。
+
 ## 委托一次评审
 
 两端使用同一 HTTPS 网关，各自登录。只有接收工作的一方需要注册。以下示例中，评审者需要 `system/agent/reviewer:register`，发起方需要 `system/agent/reviewer:read,call`。要核验共享项目 `bridge`，设备需以 `--projects` 在线，两方都要有 `device/mac/projects/bridge:read,call`，并分别获得设备端 `tb share` 批准。给评审者只读权限就够了。委托不转交凭据，也不授权访问。
