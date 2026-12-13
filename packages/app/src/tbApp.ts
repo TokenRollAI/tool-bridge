@@ -90,7 +90,7 @@ export function createTbApp(deps: TbAppDeps): Hono<{ Variables: Vars }> {
       }
       // Paired keys authorize WebSocket registration only, never an alternate
       // registration path, mailbox, OAuth initiation or other HTTP commands.
-      if (ctx.pairedDeviceId && c.req.path !== '/system/device/ws' && c.req.path !== '/~help') {
+      if ('pairedDeviceId' in ctx && ctx.pairedDeviceId && c.req.path !== '/system/device/ws' && c.req.path !== '/~help') {
         return tbErrorResponse(new TBError('permission_denied', 'Device credentials are restricted to the device channel'))
       }
       c.set('authenticate', authenticate)

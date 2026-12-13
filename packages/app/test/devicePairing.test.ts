@@ -1,5 +1,6 @@
-import { checkScopes, identify, KEY_PAIRINGS, pairingResults, SKRegistryStore } from '@tool-bridge/core'
+import { checkScopes, identify, KEY_PAIRINGS, SKRegistryStore } from '@tool-bridge/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { pairingResults } from '@tool-bridge/core/protocol'
 import { createTestApp, type TestApp } from './harness'
 import { processDeviceHello } from '../src/deviceHello'
 import { TEST_ADMIN_SK } from './fixtures'

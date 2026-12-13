@@ -7,6 +7,7 @@ import {
   deviceEnvironmentSchema,
   type DeviceExpose,
   type DeviceNodeInput,
+  type IdentifiedCaller,
   identify,
   type MutableSearchIndex,
   type NodeInput,
@@ -177,7 +178,7 @@ async function assertRegisterPath(
 
 const projectCommands = new Set(['info', 'list', 'read', 'grep', 'edit', 'run'])
 
-async function assertPairedIdentity(store: StateStore, ctx: CallContext, hello: DeviceHello, mount: string) {
+async function assertPairedIdentity(store: StateStore, ctx: IdentifiedCaller, hello: DeviceHello, mount: string) {
   const owner = await pairedOwner(store, hello.deviceId.toLowerCase())
   if (owner && owner !== ctx.keyId) {
     throw new TBError('conflict', 'Device ID belongs to an existing pairing')
