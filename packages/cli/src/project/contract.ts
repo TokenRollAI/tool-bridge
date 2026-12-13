@@ -1,3 +1,4 @@
+import { projectReviewSchema } from '@tool-bridge/core/protocol'
 import { z } from 'zod/v4'
 import { deviceNameSchema, projectNameSchema } from './address'
 
@@ -5,16 +6,20 @@ export const projectCommands = ['git diff --stat', 'node --test'] as const
 const command = z.enum(projectCommands)
 const path = z.string().min(1).max(4096).describe('Path relative to this project. Use "." for its root.')
 const bound = z.strictObject({ binding: z.uuid().describe('Current grant returned by info. Never switch grants implicitly.') })
+export const projectRevisionSchema = projectReviewSchema.shape.revision
+const revision = projectRevisionSchema.optional().describe('Require the exact visible project revision returned by revision.')
+const view = bound.extend({ revision })
 const version = z.string().min(1).max(128)
 const directory = path.optional().default('.')
 const edit = z.strictObject({ oldText: z.string().min(1), newText: z.string() })
 
 export const projectInputs = {
   info: z.strictObject({}),
-  list: bound.extend({ path: directory }),
-  read: bound.extend({ path }),
+  revision: bound,
+  list: view.extend({ path: directory }),
+  read: view.extend({ path }),
   edit: bound.extend({ path, version, edits: z.array(edit).min(1).max(128) }),
-  grep: bound.extend({
+  grep: view.extend({
     path: directory,
     pattern: z.string().min(1).max(2048),
     literal: z.boolean().optional(),
@@ -32,13 +37,16 @@ export const projectResults = {
     editable: z.boolean(), commands: z.array(command),
     expiresAt: z.iso.datetime().optional(),
   }),
+  revision: projectReviewSchema.omit({ uri: true }),
   list: z.strictObject({
+    revision,
     entries: z.array(z.strictObject({ name: display, kind: z.enum(['directory', 'file']) })),
     truncated: z.boolean(),
   }),
-  read: z.strictObject({ content: z.string(), version }),
+  read: z.strictObject({ content: z.string(), version, revision }),
   edit: z.strictObject({ version }),
   grep: z.strictObject({
+    revision,
     matches: z.array(z.strictObject({ path: display, text: z.string(), line: z.int().positive() })),
     truncated: z.boolean(),
   }),

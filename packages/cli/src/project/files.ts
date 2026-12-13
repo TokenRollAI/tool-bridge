@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
 import ignore from 'ignore'
 import type { GrepOptions, ProjectEdit } from './contract'
+import type { ProjectGrant } from './grants'
 import { isAgentSessionFile } from '../agentSession'
 import { searchText } from './fileSearch'
 
@@ -14,6 +15,9 @@ const MAX_BYTES = 256 * 1024
 const MAX_DEPTH = 32
 const MAX_VISITS = 8192
 const MAX_SEARCH_BYTES = 8 * 1024 * 1024
+const MAX_REVIEW_BYTES = 32 * 1024 * 1024
+const MAX_REVIEWS = 4
+let activeReviews = 0
 const excluded = new Set([
   'node_modules', 'bower_components', 'vendor', 'pods', 'venv', '__pycache__',
   'dist', 'build', 'coverage', 'out', 'target', 'obj', 'generated', 'tmp', 'deps',
@@ -30,6 +34,13 @@ interface Entry {
 
 interface Directory extends Entry {
   rules: { matcher: ignore.Ignore, prefix: string }[]
+}
+
+interface WalkBudget {
+  checkpoint?: () => void
+  inspect?: (bytes: number) => void
+  truncated: boolean
+  visits: number
 }
 
 function invalid(message: string): never {
@@ -85,6 +96,16 @@ function versionOf(content: string): string {
   return createHash('sha256').update(content).digest('hex')
 }
 
+function fileFilter(glob: string | undefined, base?: string) {
+  if (glob !== undefined && (!glob || glob.length > 512 || /^[!#]/.test(glob) || /[\r\n]/.test(glob))) {
+    invalid('Expected a single positive glob')
+  }
+  const include = glob ? ignore().add(glob) : undefined
+  return (path: string) => !include || include.ignores(glob?.includes('/') && base !== undefined
+    ? posix.relative(base, path)
+    : basename(path))
+}
+
 // Read from a checked descriptor with a hard bound even if the file grows during the read.
 async function textOf(file: Entry): Promise<string | undefined> {
   if (!file.stat.isFile() || file.stat.nlink !== 1 || file.stat.size > MAX_BYTES) return undefined
@@ -110,7 +131,7 @@ async function textOf(file: Entry): Promise<string | undefined> {
   }
 }
 
-async function directory(entry: Entry, parent?: Directory): Promise<Directory> {
+async function directory(entry: Entry, parent?: Directory, budget?: WalkBudget): Promise<Directory> {
   if (!entry.stat.isDirectory()) throw TBError.notFound()
   const rules = [...(parent?.rules ?? [])]
   for (const name of ['.gitignore', '.ignore', '.rgignore', '.tbignore']) {
@@ -118,6 +139,7 @@ async function directory(entry: Entry, parent?: Directory): Promise<Directory> {
     const stat = await statIfPresent(absolute)
     if (!stat) continue
     if (stat.size > 64 * 1024) throw new TBError('permission_denied', 'Project ignore rules exceed 64 KiB')
+    budget?.inspect?.(stat.size)
     const text = await textOf({ path: name, absolute, stat })
     if (text === undefined) {
       throw new TBError('permission_denied', 'Cannot safely apply project ignore rules')
@@ -173,6 +195,76 @@ function replaceExactly(content: string, edits: ProjectEdit[]): string {
   return output
 }
 
+class ReviewView {
+  readonly summary
+  private readonly paths
+
+  // A null payload is a browsable directory. The empty string is a valid text file.
+  constructor(private readonly entries: ReadonlyMap<string, string | null>, grant: ProjectGrant) {
+    // Frame names and content hashes independently of platform sort order,
+    // locale and directory enumeration. Binding IDs are per recipient.
+    const { origin, deviceId, pairingKeyId, name, root, dev, ino, birthtimeNs } = grant
+    const hash = createHash('sha256').update(JSON.stringify([
+      'tb-project-v1', origin, deviceId, pairingKeyId, name, root, dev, ino, birthtimeNs,
+    ]))
+    let files = 0
+    let bytes = 0
+    this.paths = [...entries.keys()].sort()
+    for (const path of this.paths) {
+      const content = entries.get(path) ?? null
+      if (content !== null) {
+        files++
+        bytes += Buffer.byteLength(content)
+      }
+      hash.update(JSON.stringify([path, content === null ? null : versionOf(content)]))
+    }
+    this.summary = { revision: 'tb-project-v1:' + hash.digest('hex'), files, bytes }
+  }
+
+  private get(input: string) {
+    const path = partsOf(input).join('/')
+    const content = this.entries.get(path)
+    if (content === undefined) throw TBError.notFound()
+    return { path, content }
+  }
+
+  read(input: string) {
+    const { content } = this.get(input)
+    if (content === null) invalid('Expected a file')
+    return { revision: this.summary.revision, content, version: versionOf(content) }
+  }
+
+  list(input: string) {
+    const { path, content } = this.get(input)
+    if (content !== null) invalid('Expected a directory')
+    const entries: { kind: 'directory' | 'file', name: string }[] = []
+    for (const [key, text] of this.entries) {
+      if (!key || posix.dirname(key) !== (path || '.')) continue
+      entries.push({ name: posix.basename(key), kind: text === null ? 'directory' : 'file' })
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    return { revision: this.summary.revision, entries: entries.slice(0, 500), truncated: entries.length > 500 }
+  }
+
+  async grep(pattern: string, input: string, options: GrepOptions) {
+    const { path, content } = this.get(input)
+    const include = fileFilter(options.glob, content === null ? path : undefined)
+    const { entries, paths } = this
+    let remaining = MAX_SEARCH_BYTES
+    async function* texts() {
+      for (const key of paths) {
+        const text = entries.get(key)
+        if (!text || (path && key !== path && !key.startsWith(path + '/')) || !include(key)) continue
+        remaining -= Buffer.byteLength(text)
+        if (remaining < 0) return
+        yield { path: key, text }
+      }
+    }
+    const result = await searchText(texts(), pattern, options)
+    return { revision: this.summary.revision, ...result, truncated: result.truncated || remaining < 0 }
+  }
+}
+
 // write-file-atomic serializes writes only. Include the version check in the same
 // per-file critical section across all project handles in this device process.
 const pending = new Map<string, Promise<unknown>>()
@@ -191,36 +283,78 @@ export class ProjectFiles {
     }
   }
 
-  private async locate(path: string): Promise<{ dir?: Directory, entry: Entry }> {
+  private async locate(path: string, budget?: WalkBudget): Promise<{ dir?: Directory, entry: Entry }> {
     const parts = partsOf(path)
     const { absolute, stat } = this.root
     if (!sameFile(stat, await lstat(absolute)) || await realpath(absolute) !== absolute) conflict()
     let entry = this.root
-    let dir = await directory(entry)
+    let dir = await directory(entry, undefined, budget)
     for (const name of parts) {
       const next = await child(dir, name)
       if (!next) throw TBError.notFound()
       entry = next
-      if (entry.stat.isDirectory()) dir = await directory(entry, dir)
+      if (entry.stat.isDirectory()) dir = await directory(entry, dir, budget)
       else if (entry.path !== parts.join('/')) throw TBError.notFound()
     }
     return entry.stat.isDirectory() ? { entry, dir } : { entry }
   }
 
-  private async* walk(dir: Directory, recursive: boolean, budget: { truncated: boolean, visits: number }): AsyncGenerator<Entry> {
+  private async* walk(dir: Directory, mode: 'list' | 'grep' | 'review', budget: WalkBudget): AsyncGenerator<Entry> {
     const handle = await opendir(dir.absolute)
     for await (const item of handle) {
       if (++budget.visits > MAX_VISITS || dir.path.split('/').length >= MAX_DEPTH) {
+        if (mode === 'review') invalid('Project review exceeds 8192 entries or 32 levels. Share a smaller directory.')
         budget.truncated = true
         return
       }
+      if (budget.visits % 64 === 0) budget.checkpoint?.()
       const entry = await child(dir, item.name)
       if (!entry) continue
-      if (!recursive || entry.stat.isFile()) yield entry
-      else {
-        yield* this.walk(await directory(entry, dir), recursive, budget)
+      if (mode !== 'grep' || entry.stat.isFile()) yield entry
+      if (mode !== 'list' && entry.stat.isDirectory()) {
+        yield* this.walk(await directory(entry, dir, budget), mode, budget)
         if (budget.visits > MAX_VISITS) return
       }
+    }
+  }
+
+  // The digest and the result must use exactly the same bytes. Keep one
+  // per-request view on the device and never reopen a file after verification.
+  async review<T>(
+    grant: ProjectGrant, expected: string | undefined, authorize: () => void,
+    use: (view: ReviewView) => T | Promise<T>,
+  ): Promise<T> {
+    if (activeReviews >= MAX_REVIEWS) throw new TBError('rate_limited', 'Too many concurrent project reviews', { retryable: true })
+    activeReviews++
+    try {
+      return await guarded(async () => {
+        let remaining = MAX_REVIEW_BYTES
+        const budget = {
+          visits: 0, truncated: false, checkpoint: authorize,
+          inspect(size: number) {
+            remaining -= size
+            if (remaining < 0) invalid('Project review exceeds 32 MiB. Share a smaller directory.')
+          },
+        }
+        const { dir } = await this.locate('.', budget)
+        const entries = new Map<string, string | null>([['', null]])
+        for await (const entry of this.walk(dir!, 'review', budget)) {
+          if (entry.stat.isDirectory()) entries.set(entry.path, null)
+          else if (entry.stat.size <= MAX_BYTES) {
+            budget.inspect(entry.stat.size)
+            const content = await textOf(entry)
+            if (content !== undefined) entries.set(entry.path, content)
+          }
+        }
+        authorize()
+        const view = new ReviewView(entries, grant)
+        if (expected !== undefined && expected !== view.summary.revision) {
+          throw new TBError('conflict', 'Project revision changed. Ask for an updated review request.')
+        }
+        return use(view)
+      })
+    } finally {
+      activeReviews--
     }
   }
 
@@ -230,7 +364,7 @@ export class ProjectFiles {
       if (!dir) invalid('Expected a directory')
       const budget = { visits: 0, truncated: false }
       const entries: { kind: 'file' | 'directory', name: string }[] = []
-      for await (const item of this.walk(dir, false, budget)) {
+      for await (const item of this.walk(dir, 'list', budget)) {
         if (entries.length === 500) {
           budget.truncated = true
           break
@@ -290,17 +424,12 @@ export class ProjectFiles {
     return guarded(async () => {
       const { entry, dir } = await this.locate(path)
       const budget = { visits: 0, truncated: false }
-      const entries = dir ? this.walk(dir, true, budget) : [entry]
-      const glob = options.glob
-      if (glob !== undefined && (!glob || glob.length > 512 || /^[!#]/.test(glob) || /[\r\n]/.test(glob))) {
-        invalid('Expected a single positive glob')
-      }
-      const include = glob ? ignore().add(glob) : undefined
+      const entries = dir ? this.walk(dir, 'grep', budget) : [entry]
+      const include = fileFilter(options.glob, dir?.path)
       async function* texts() {
         let remaining = MAX_SEARCH_BYTES
         for await (const file of entries) {
-          const relative = glob?.includes('/') && dir ? posix.relative(dir.path, file.path) : basename(file.path)
-          if (include && !include.ignores(relative)) continue
+          if (!include(file.path)) continue
           if (file.stat.size > MAX_BYTES) {
             budget.truncated = true
             continue

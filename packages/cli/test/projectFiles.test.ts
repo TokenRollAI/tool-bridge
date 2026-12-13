@@ -1,9 +1,10 @@
 import { chmod, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
-import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
+import { type ProjectGrant, saveProjectGrant } from '../src/project/grants'
 import { ProjectFiles } from '../src/project/files'
 
 const withRg = it.skipIf(spawnSync('rg', ['--version']).status !== 0)
@@ -98,6 +99,92 @@ describe('device project file visibility', () => {
     const page = await files.list('folder')
     expect(page.entries).toHaveLength(500)
     expect(page.truncated).toBe(true)
+  })
+})
+
+describe('project review view', () => {
+  let grant: ProjectGrant
+  beforeEach(async () => {
+    vi.stubEnv('XDG_CONFIG_HOME', join(temp, 'config'))
+    grant = await saveProjectGrant('https://gateway.example', 'mac', {
+      name: 'bridge', keyId: randomUUID(), root, editable: false, commands: [],
+    }, async () => {})
+  })
+  const summary = () => files.review(grant, undefined, () => {}, view => view.summary)
+
+  it('identifies only visible UTF-8 contents, names and directories', async () => {
+    await put('src/价 格.ts', '字')
+    await put('empty', '')
+    await put('.gitignore', 'internal/\n')
+    await put('src/.tbignore', '*.private\n')
+    const before = await summary()
+    expect(before).toEqual({ revision: expect.stringMatching(/^tb-project-v1:[0-9a-f]{64}$/), files: 2, bytes: 3 })
+    await put('credentials.json')
+    await put('ordinary.json', JSON.stringify({
+      kind: 'tool-bridge.agent-session.v1', origin: grant.origin, identity: hash('fixture'), session: {},
+    }))
+    await put('internal/draft')
+    await put('src/draft.private')
+    await put('.git/HEAD')
+    await put('binary', 'abc\0')
+    await put('big', 'X'.repeat(262145))
+    await symlink(await put('../private'), join(root, 'link'))
+    await link(join(temp, 'private'), join(root, 'alias'))
+    expect(await summary()).toEqual(before)
+    await files.review(grant, before.revision, () => {}, (view) => {
+      expect(view.list('.').entries.map(item => item.name)).toEqual(['empty', 'src'])
+      expect(view.read('empty').content).toBe('')
+      for (const hidden of ['credentials.json', 'ordinary.json', 'src/draft.private', 'binary', 'link', 'alias', '.git/HEAD', 'big']) {
+        expect(() => view.read(hidden)).toThrow(expect.objectContaining({ code: 'not_found' }))
+      }
+      expect(() => view.read('../private')).toThrow(expect.objectContaining({ code: 'invalid_argument' }))
+    })
+    await mkdir(join(root, 'dir'))
+    expect((await summary()).revision).not.toBe(before.revision)
+    await rm(join(root, 'dir'), { recursive: true })
+    expect(await summary()).toEqual(before)
+    await rename(join(root, 'empty'), join(root, 'renamed'))
+    expect((await summary()).revision).not.toBe(before.revision)
+    await rename(join(root, 'renamed'), join(root, 'empty'))
+    await put('src/.tbignore', '*.private\n*.ts\n')
+    expect((await summary()).files).toBe(1)
+  })
+
+  withRg('reads, lists and searches the verified bytes even if live paths change after capture', async () => {
+    const file = await put('src/main.ts', 'OLD\nneedle')
+    await put('src-alt/main.ts', 'needle')
+    await put('src/demo.js', 'needle')
+    const { revision } = await summary()
+    await files.review(grant, revision, () => {}, async (view) => {
+      await writeFile(file, 'NEW\nchange')
+      await put('src/extra.ts', 'new')
+      expect(view.read('src/main.ts')).toEqual({ content: 'OLD\nneedle', version: hash('OLD\nneedle'), revision })
+      expect(view.list('src').entries.map(e => e.name)).toEqual(['demo.js', 'main.ts'])
+      expect(await view.grep('needle', 'src', { glob: '*.ts' })).toEqual({
+        revision, matches: [{ path: 'src/main.ts', line: 2, text: 'needle' }], truncated: false,
+      })
+    })
+    await expect(files.review(grant, revision, () => {}, view => view.read('src/main.ts'))).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('does not silently hash a partial directory walk or an over-budget scan', async () => {
+    await put('x/'.repeat(32) + 'overflow')
+    await expect(summary()).rejects.toMatchObject({ code: 'invalid_argument', message: expect.stringContaining('32 levels') })
+    await rm(join(root, 'x'), { recursive: true })
+    const data = Buffer.alloc(256 * 1024)
+    for (let i = 0; i < 129; i++) await writeFile(join(root, 'file-' + i), data)
+    await expect(summary()).rejects.toMatchObject({ code: 'invalid_argument', message: expect.stringContaining('32 MiB') })
+  })
+
+  it('bounds concurrent projections and releases capacity even on failure', async () => {
+    const results = await Promise.allSettled(Array.from({ length: 5 }, summary))
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(4)
+    expect(results[4]).toMatchObject({ status: 'rejected', reason: { code: 'rate_limited', retryable: true } })
+    const { revision } = await summary()
+    await put('changed')
+    const stale = () => files.review(grant, revision, () => {}, view => view.summary)
+    for (let i = 0; i < 4; i++) await expect(stale()).rejects.toMatchObject({ code: 'conflict' })
+    await expect(summary()).resolves.toMatchObject({ files: 1 })
   })
 })
 
