@@ -500,6 +500,7 @@ describe('default Store control/data plane', () => {
       traceId: 'trace-store-call',
     })
     const value = await invokeDevice(deps, 'camera-01', {
+      expectedRegistration: { keyId: 'camera-key', mountPath: 'device/camera-01' },
       path: 'camera/take_photo',
       arguments: {},
       context: callContext,

@@ -177,6 +177,70 @@ describe('DeviceHub 升级认证', () => {
 })
 
 describe('DeviceHub 全链路', () => {
+  it.each(['mount', 'key', 'exposure'])('同一设备 ID 改变 %s 后，旧节点不能向新连接投递或 fallback', async (change) => {
+    const { server, baseUrl, wsBase } = await startServer(tmpDataDir())
+    cleanups.push(() => server.close())
+    const deviceId = 'bound-device'
+    const mountPath = 'device/team/mac'
+    const issued = await postJson(baseUrl, 'system/sk/write', {
+      owner: 'device:bound-device',
+      scopes: [{ pattern: 'device/**', actions: ['register'] }],
+    })
+    expect(issued.status).toBe(200)
+    const { secret } = await issued.json() as { secret: string }
+    const original = await wsConnect(wsBase, deviceId, secret)
+    const ready = nextFrame(original)
+    original.send(JSON.stringify({
+      type: 'hello', deviceId, mountPath,
+      expose: {
+        shell: { allow: ['echo'] },
+        fs: { roots: ['/data'] },
+        nodes: [
+          { path: 'docs', kind: 'context', description: 'notes' },
+          { path: 'tools/mail', kind: 'tool', description: 'mail', cmds: [
+            { name: 'send', description: 'send', delivery: 'both' },
+          ] },
+        ],
+      },
+    }))
+    expect(await ready).toMatchObject({ type: 'ready', mountPath })
+    const calls = [
+      ['shell/exec', { command: 'echo test' }],
+      ['fs/get', { path: 'data/file' }],
+      ['docs/get', { path: 'file' }],
+      ['tools/mail/send', { 'text': 'test', '~delivery': 'fallback' }],
+    ] as const
+    for (const [path, args] of calls) {
+      const frame = nextFrame(original)
+      const response = postJson(baseUrl, `${mountPath}/${path}`, args)
+      const message = await frame
+      expect(message).toMatchObject({ type: 'call', path })
+      expect(message).not.toHaveProperty('expectedRegistration')
+      original.send(JSON.stringify({ type: 'result', id: message.id, ok: true, value: 'ok' }))
+      expect((await response).status).toBe(200)
+    }
+
+    // Same key can mount elsewhere; admin can take over a root without rewriting old children.
+    const replacement = await wsConnect(wsBase, deviceId, change === 'key' ? ADMIN_SK : secret)
+    const nextMount = change === 'mount' ? 'device/elsewhere' : mountPath
+    const accepted = nextFrame(replacement)
+    replacement.send(JSON.stringify({ type: 'hello', deviceId, mountPath: nextMount, expose: change === 'mount' ? { shell: { allow: ['echo'] } } : {} }))
+    expect(await accepted).toMatchObject({ type: 'ready', mountPath: nextMount })
+    const delivered: string[] = []
+    replacement.on('message', (data) => {
+      const frame = JSON.parse(data.toString()) as { id: string, path: string, type: string }
+      if (frame.type !== 'call') return
+      delivered.push(frame.path)
+      replacement.send(JSON.stringify({ type: 'result', id: frame.id, ok: true, value: 'unexpected' }))
+    })
+    for (const [path, args] of calls) {
+      expect((await postJson(baseUrl, `${mountPath}/${path}`, args)).status).toBe(409)
+    }
+    expect(delivered).toEqual([])
+    const listed = await postJson(baseUrl, '~device/operations/list', { deviceId })
+    expect(await listed.json()).toEqual({ items: [] })
+  })
+
   it('hello→ready 挂树 online;HTTP 调用经帧转发回传结果', async () => {
     const { server, baseUrl, wsBase } = await startServer(tmpDataDir())
     cleanups.push(() => server.close())

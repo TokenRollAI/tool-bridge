@@ -96,12 +96,14 @@ async function connectDevice(
   wsBase: string,
   deviceId: string,
   replicaTag: string,
+  mountPath?: string,
 ): Promise<WebSocket> {
   const ws = await wsConnect(wsBase, deviceId)
   const ready = nextFrame(ws)
   ws.send(JSON.stringify({
     type: 'hello',
     deviceId,
+    mountPath,
     expose: { shell: { allow: ['echo'] } },
   }))
   const frame = await ready
@@ -170,6 +172,15 @@ suite('多副本设备通道(Redis 路由 + 跨副本转发)', () => {
     const viaB = await callShell(b.baseUrl, deviceId)
     expect(viaB.status).toBe(200)
     expect(viaB.body).toContain('device-on-a')
+
+    // Forwarded calls keep the registration the HTTP caller actually resolved.
+    const replacement = await connectDevice(a.wsBase, deviceId, 'moved', 'device/other')
+    let delivered = 0
+    replacement.on('message', (data) => {
+      if (JSON.parse(data.toString()).type === 'call') delivered++
+    })
+    expect((await callShell(b.baseUrl, deviceId)).status).toBe(409)
+    expect(delivered).toBe(0)
   }, 120_000)
 
   it('路由表记录持有者;设备迁移到另一副本后随之更新,反向转发也通', async () => {
