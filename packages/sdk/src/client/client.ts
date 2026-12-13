@@ -3,6 +3,10 @@ import {
   deviceOperationIdentityRequestSchema,
   deviceOperationListRequestSchema,
   deviceOperationListResponseSchema,
+  type DiscoverInput,
+  discoverInputSchema,
+  type DiscoverResult,
+  discoverResultSchema,
   type EventPublishInput,
   eventPublishSchema,
   type EventReadInput,
@@ -21,6 +25,10 @@ import {
   healthResponseSchema,
   helpJsonSchema,
   livenessResponseSchema,
+  type NameSuggestion,
+  type NameSuggestionInput,
+  nameSuggestionInputSchema,
+  nameSuggestionSchema,
   nodeInputSchema,
   oauthAuthorizeRequestSchema,
   oauthAuthorizeResponseSchema,
@@ -181,6 +189,8 @@ export interface ToolBridgeClient {
       opts?: { signal?: AbortSignal },
     ): Promise<{ cursor?: string, items: WireDeviceOperationSummary[] }>
   }
+  /** Lists accessible local resources. Never infer uniqueness from a partial response. */
+  discover(input?: DiscoverInput, opts?: { signal?: AbortSignal }): Promise<DiscoverResult>
   events: {
     create(path: string, description?: string, opts?: { signal?: AbortSignal }): Promise<WireRegistryNode>
     publish(path: string, input: EventPublishInput, opts?: { signal?: AbortSignal }): Promise<EventReceipt>
@@ -254,6 +264,8 @@ export interface ToolBridgeClient {
     input?: WireOAuthAuthorizeRequest,
     opts?: { signal?: AbortSignal },
   ): Promise<WireOAuthAuthorizeResponse>
+  /** Preview a name. Externally assisted suggestions require an explicit mount and consent. */
+  suggestName(input: NameSuggestionInput, opts?: { signal?: AbortSignal }): Promise<NameSuggestion>
   text(opts: ClientRequestOptions): Promise<string>
   validateConnection(opts?: { signal?: AbortSignal }): Promise<void>
 }
@@ -474,6 +486,11 @@ function parseRequest<T>(value: unknown, schema: ClientResponseSchema<T>): T {
   return result.data
 }
 
+/** Validate the operation names before showing an approval prompt or sending a request. */
+export function parseNameSuggestionInput(value: unknown): NameSuggestionInput {
+  return parseRequest(value, nameSuggestionInputSchema)
+}
+
 function responseError(
   response: ClientRawResponse,
   secrets: readonly string[],
@@ -539,18 +556,18 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
   const requestRaw = async (
     request: ClientRequestOptions,
     generatedPath = false,
-    pairing?: 'device' | 'review',
+    policy: { requireKey?: boolean, secureOrigin?: boolean } = {},
   ): Promise<ClientRawResponse> => {
-    const target = pairing ? pairingOrigin(configuredUrl) : baseUrl
+    const target = policy.secureOrigin ? pairingOrigin(configuredUrl) : baseUrl
     if (target === null) {
       throw new ToolBridgeClientError(
-        'invalid_argument', 0, 'Device pairing requires an HTTPS origin (HTTP only on loopback)', false, 'invalid',
+        'invalid_argument', 0, 'This request requires an HTTPS origin (HTTP only on loopback)', false, 'invalid',
       )
     }
     const timeoutMs = request.timeoutMs ?? options.timeoutMs
     if (timeoutMs !== undefined && !validTimeout(timeoutMs)) throw invalidRequest()
     const sk = request.authenticated === false ? undefined : await resolveSk()
-    if (pairing === 'review' && sk === undefined) {
+    if (policy.requireKey && sk === undefined) {
       throw new ToolBridgeClientError('permission_denied', 401, 'A Tool Bridge credential is required', false, 'invalid')
     }
     const secrets = sk === undefined ? [] : [sk, `Bearer ${sk}`]
@@ -781,6 +798,16 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     return opts.schema === undefined ? value as T : parsed(value, opts.schema)
   }
 
+  // Pairing codes, resource references or suggested names may be echoed in error
+  // bodies. Preserve the stable error category but never forward their text.
+  const privateResult = <T>(response: ClientRawResponse, schema: ClientResponseSchema<T>, operation: string): T => {
+    if (!response.ok) {
+      const error = responseError(response, responseSecrets.get(response) ?? [])
+      throw new ToolBridgeClientError(error.code, error.status, `${operation} failed (${error.code})`, error.retryable)
+    }
+    return parsed(parseJson(response.text), schema)
+  }
+
   const pair = async <T>(
     action: keyof typeof pairingInputs,
     input: unknown,
@@ -792,13 +819,8 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     const response = await requestRaw({
       path: `/~device/pair/${action}`, method: 'POST', accept: 'application/json',
       body, signal, authenticated: review,
-    }, false, review ? 'review' : 'device')
-    if (!response.ok) {
-      const error = responseError(response, responseSecrets.get(response) ?? [])
-      // Pairing responses may echo either code. Only expose the stable failure category.
-      throw new ToolBridgeClientError(error.code, error.status, `Device pairing failed (${error.code})`, error.retryable)
-    }
-    return parsed(parseJson(response.text), schema)
+    }, false, { requireKey: review, secureOrigin: true })
+    return privateResult(response, schema, 'Device pairing')
   }
 
   const getReadiness = async (opts: { signal?: AbortSignal } = {}): Promise<WireReadinessResponse> => {
@@ -889,6 +911,22 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
         query: opts.depth === undefined ? undefined : { depth: opts.depth },
         signal: opts.signal,
       }, treeJsonSchema, true)
+    },
+    async discover(input = {}, opts = {}) {
+      const body = parseRequest(input, discoverInputSchema)
+      const response = await requestRaw({
+        path: '/~discover', method: 'POST', accept: 'application/json', body, signal: opts.signal,
+      }, false, { requireKey: true })
+      return privateResult(response, discoverResultSchema, 'Resource discovery')
+    },
+    async suggestName(input, opts = {}) {
+      const body = parseNameSuggestionInput(input)
+      const response = await requestRaw({
+        path: '/~assistant/name', method: 'POST', accept: 'application/json', body, signal: opts.signal,
+      }, false, { requireKey: true, secureOrigin: body.allowExternal === true })
+      const result = privateResult(response, nameSuggestionSchema, 'Name suggestion')
+      if (result.source === 'deepseek' && !body.allowExternal) throw protocolError('Unexpected suggestion source')
+      return result
     },
     async search(input, opts = {}) {
       const body = parseRequest(input, toolSearchRequestSchema)

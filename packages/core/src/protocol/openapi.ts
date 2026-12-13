@@ -34,6 +34,8 @@ import {
   toolSearchSourceSchema,
   treeJsonSchema,
 } from './wire'
+import { nameSuggestionInputSchema, nameSuggestionSchema } from './nameSuggestionWire'
+import { discoverInputSchema, discoverResultSchema } from './discoverWire'
 import { pairingInputs, pairingResults } from './pairingWire'
 
 type JsonObject = Record<string, unknown>
@@ -50,6 +52,8 @@ const schemas = {
   DeviceOperationRenewRequest: deviceOperationRenewRequestSchema,
   DeviceOperationRenewResponse: deviceOperationRenewResponseSchema,
   DeviceOperationSummary: deviceOperationSummarySchema,
+  DiscoverInput: discoverInputSchema,
+  DiscoverResult: discoverResultSchema,
   Error: tbErrorBodySchema,
   FeedbackDetail: feedbackDetailSchema,
   FeedbackList: feedbackListSchema,
@@ -61,6 +65,8 @@ const schemas = {
   Health: healthResponseSchema,
   Help: helpJsonSchema,
   Liveness: livenessResponseSchema,
+  NameSuggestionInput: nameSuggestionInputSchema,
+  NameSuggestion: nameSuggestionSchema,
   NodeInput: nodeInputSchema,
   OAuthAuthorizeRequest: oauthAuthorizeRequestSchema,
   OAuthAuthorizeResponse: oauthAuthorizeResponseSchema,
@@ -219,6 +225,22 @@ export const fixedControlPlaneOpenApi = {
         }],
         'responses': { 200: jsonResponse('Subtree', 'Tree'), ...errorResponses },
         'x-tool-bridge-greedy-path': true,
+      },
+    },
+    '/~assistant/name': {
+      post: {
+        operationId: 'suggestName',
+        security: bearerSecurity,
+        requestBody: { required: true, content: jsonContent('NameSuggestionInput') },
+        responses: { 200: jsonResponse('Resource name preview', 'NameSuggestion'), ...errorResponses },
+      },
+    },
+    '/~discover': {
+      post: {
+        operationId: 'discover',
+        security: bearerSecurity,
+        requestBody: { required: true, content: jsonContent('DiscoverInput') },
+        responses: { 200: jsonResponse('Visible resource matches', 'DiscoverResult'), ...errorResponses },
       },
     },
     '/~search': {
