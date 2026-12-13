@@ -25,6 +25,7 @@ export function reportError(asJson: boolean, err: unknown, exitCode = 1, jsonStr
         code: cli?.code,
         kind: cli?.kind,
         outcome: cli?.outcome,
+        requestId: cli?.requestId,
         retryable: cli?.retryable,
         hint: cli?.hint,
         feedback: cli?.feedback,

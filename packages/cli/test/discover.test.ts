@@ -209,6 +209,15 @@ describe('resource help and grants', () => {
     expect(listProjectGrants(origin, deviceId)).toHaveLength(0)
   })
 
+  it('grants a registered offline agent access by its key ID, never its profile ID', async () => {
+    const agentId = randomUUID()
+    mock(found({ ...agent, agentId, presence: 'offline' }))
+    expect(await invoke('share', root, '--to', agent.uri, '--device-id', deviceId, '--json', '--yes')).toEqual({ ok: true })
+    const grants = listProjectGrants(origin, deviceId)
+    expect(grants).toMatchObject([{ keyId: agent.keyId }])
+    expect(JSON.stringify(grants)).not.toContain(agentId)
+  })
+
   it('does not grant access from incomplete, ambiguous or mismatched identities even with --yes', async () => {
     for (const page of [
       { ...found(agent, { ...agent, keyId: randomUUID() }), state: 'ambiguous' },

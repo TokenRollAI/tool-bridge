@@ -18,6 +18,8 @@ export class CliError extends Error {
   readonly retryable?: boolean
   kind?: ClientErrorKind
   outcome?: 'unknown'
+  /** Caller-generated idempotency key for recovering a task receipt. */
+  requestId?: string
   /** 附加提示(如 ~feedback 已知坑),reportError 在主错误后落地。 */
   hint?: string
   /** 该 path 的 feedback 头部条目(--json 时结构化输出)。 */

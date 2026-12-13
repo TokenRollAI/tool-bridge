@@ -1,0 +1,216 @@
+import { type AgentProfile, type AgentTask, parseAgentTarget, type TaskCreateInput } from '@tool-bridge/sdk/client'
+import { stripVTControlCharacters } from 'node:util'
+import { Command, Option } from 'commander'
+import { readFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod/v4'
+import { closeSession, isAgentSessionFile, openSession, renewSession, withSession } from '../agentSession'
+import { parsePageOpts, withGlobalOpts, withPageOpts } from '../args'
+import { CliError, type Target, withClient } from '../http'
+import { printJson, printLine, table } from '../output'
+import { deviceApiTarget } from '../pairingCredentials'
+import { readStdinRaw } from '../stdin'
+
+const sessionHelp = 'Private file for this window in a 0700 directory (or TB_AGENT_SESSION_FILE)'
+const pageLimit = 100
+
+function plain(s: string) {
+  return stripVTControlCharacters(s).replace(/[\p{Cc}\p{Cf}]/gu, c => c === '\n' ? c : ' ')
+}
+
+function cell(s: string) {
+  return plain(s).replace(/\s+/g, ' ')
+}
+
+function showAgent(agent: AgentProfile) {
+  printLine(`${agent.uri}  ${agent.presence}  ${cell(agent.description)}`.trim())
+  printLine(`  Agent ID: ${agent.id}  Recipient key ID: ${agent.keyId}`)
+  for (const s of agent.sessions) printLine(`  ${s.uri}  expires ${s.expiresAt}`)
+}
+
+function showTask(task: AgentTask, json: boolean) {
+  if (json) return printJson(task)
+  printLine(`${task.id}  ${task.state}  → ${task.to}`)
+  printLine(`Request ID: ${task.requestId}`)
+  printLine(`From key: ${task.senderId}  To agent: ${task.recipientId}`)
+  printLine(`Updated: ${task.updatedAt}  Expires: ${task.expiresAt}`)
+  if (task.claimantId) printLine(`Claimed by session: ${task.claimantId}`)
+  if (task.reference && task.version) printLine(`Reference: ${cell(task.reference)} @ ${cell(task.version)}`)
+  printLine(`Instruction: ${plain(task.instruction)}`)
+  if (task.report) printLine(`Report: ${plain(task.report)}`)
+  if (task.state === 'needs_review') printLine('Check what the original session already did before proceeding.')
+}
+
+function showSession(session: Awaited<ReturnType<typeof openSession>>, json: boolean) {
+  if (json) return printJson(session)
+  printLine(`${session.uri}  expires ${session.expiresAt}`)
+  printLine('Keep this window’s session file private. Use tb agent heartbeat before expiry.')
+}
+
+export function agentCommand() {
+  const group = new Command('agent')
+    .description('Register a receiving agent and manage one private session per window')
+  group.addCommand(withGlobalOpts(new Command('register'))
+    .description('Register a name for this login (requires register on system/agent/<name>)')
+    .argument('<name>', 'Lowercase agent name, e.g. reviewer')
+    .option('--description <text>', 'Describe what this agent can receive (up to 200 characters)')
+    .action(async (name, opts) => {
+      const target = deviceApiTarget(opts)
+      const agent = await withClient(target, client => client.agents.register({ name, description: opts.description }))
+      if (opts.json) printJson(agent)
+      else showAgent(agent)
+    }))
+  group.addCommand(withPageOpts(withGlobalOpts(new Command('ls')), pageLimit)
+    .description('List visible agents and the session addresses that can receive tasks')
+    .option('--name <name>', 'Exact registered agent name')
+    .action(async (opts) => {
+      if (opts.name !== undefined && opts.cursor !== undefined) throw new CliError('Use --name or --cursor, not both.', 'invalid_argument')
+      const input = { ...parsePageOpts(opts, pageLimit), name: opts.name }
+      const page = await withClient(deviceApiTarget(opts), client => client.agents.list(input))
+      if (opts.json) return printJson(page)
+      page.items.forEach(showAgent)
+      if (!page.items.length) printLine('No visible agents on this page.')
+      if (page.cursor) printLine(`next cursor: ${cell(page.cursor)}`)
+    }))
+  group.addCommand(withGlobalOpts(new Command('open'))
+    .description('Open a receiving session and save its proof in a new 0600 file. Does not start a worker.')
+    .argument('<name>', 'Registered agent name')
+    .option('--session-file <file>', sessionHelp)
+    .action(async (name, opts) => {
+      showSession(await openSession(deviceApiTarget(opts), opts.sessionFile, name), opts.json)
+    }))
+  group.addCommand(withGlobalOpts(new Command('heartbeat'))
+    .description('Renew the active session in this window before expiry')
+    .option('--session-file <file>', sessionHelp)
+    .action(async (opts) => {
+      showSession(await renewSession(deviceApiTarget(opts), opts.sessionFile), opts.json)
+    }))
+  group.addCommand(withGlobalOpts(new Command('close'))
+    .description('Close this window and remove its session file after confirmation. Finish claimed tasks first.')
+    .option('--session-file <file>', sessionHelp)
+    .action(async (opts) => {
+      const result = await closeSession(deviceApiTarget(opts), opts.sessionFile)
+      if (opts.json) printJson(result)
+      else printLine('Session closed.')
+    }))
+  return group
+}
+
+async function taskText(kind: 'instruction' | 'report', inline: string | undefined, file: string | undefined, target: Target) {
+  if ((inline === undefined) === (file === undefined)) {
+    throw new CliError(`Supply exactly one ${kind} or --${kind}-file.`, 'invalid_argument')
+  }
+  let text = inline
+  if (file !== undefined) {
+    try {
+      text = file === '-' ? await readStdinRaw() : await readFile(file, 'utf8')
+    } catch {
+      throw new CliError(`Cannot read --${kind}-file.`, 'invalid_argument')
+    }
+  }
+  const limit = kind === 'instruction' ? 4000 : 8000
+  if (!text?.trim() || text.length > limit || text.includes('\0')) {
+    throw new CliError(`Expected a nonempty ${kind} of up to ${limit} characters.`, 'invalid_argument')
+  }
+  if (isAgentSessionFile(text) || (target.sk && text.includes(target.sk))) {
+    throw new CliError('Do not send credentials in a task.', 'invalid_argument')
+  }
+  return text
+}
+
+async function delegate(target: Target, input: TaskCreateInput) {
+  try {
+    return await withClient(target, client => client.tasks.create(input))
+  } catch (error) {
+    // A lost receipt may represent a persisted task. Never generate a second
+    // request ID as part of recovery, even for a retryable transport error.
+    if (error instanceof CliError) {
+      error.requestId = input.requestId
+      error.hint = `Check tb task ls --box sent --json for request ${input.requestId}. To recover, reuse --request-id ${input.requestId} with the same inputs and login.`
+    }
+    throw error
+  }
+}
+
+export function delegateCommand() {
+  return withGlobalOpts(new Command('delegate'))
+    .description('Send work to an agent or a specific window. This never grants resource access.')
+    .argument('<to>', 'agent://<name> or session://<name>/<session-id>')
+    .argument('[instruction]', 'Task instructions (up to 4000 characters)')
+    .option('--instruction-file <file>', 'Read UTF-8 instructions from a file or - for stdin instead of [instruction]')
+    .option('--request-id <uuid>', 'Reuse this ID and identical inputs after a lost receipt (default: new UUID)')
+    .option('--reference <uri>', 'Resource URI to describe the work, requires --revision')
+    .option('--revision <value>', 'Version of the referenced material, requires --reference')
+    .addHelpText('after', `
+Examples:
+  tb delegate agent://reviewer "Review this change" --reference context://bridge --revision a1b2c3
+  tb delegate agent://reviewer --instruction-file review.md --json
+  tb task ls --box sent`)
+    .action(async (to, message, opts) => {
+      const target = deviceApiTarget(opts)
+      parseAgentTarget(to)
+      if ((opts.reference === undefined) !== (opts.revision === undefined)) {
+        throw new CliError('Supply --reference and --revision together.', 'invalid_argument')
+      }
+      const requestId = opts.requestId?.toLowerCase() ?? randomUUID()
+      if (!z.uuid().safeParse(requestId).success) throw new CliError('--request-id must be a UUID.', 'invalid_argument')
+      const instruction = await taskText('instruction', message, opts.instructionFile, target)
+      const task = await delegate(target, { to, requestId, instruction, reference: opts.reference, version: opts.revision })
+      showTask(task, opts.json)
+    })
+}
+
+export function taskCommand() {
+  const group = new Command('task').description('Inspect, claim and finish delegated tasks')
+  group.addCommand(withPageOpts(withGlobalOpts(new Command('ls')), pageLimit)
+    .description('List tasks received by this login or sent from it')
+    .addOption(new Option('--box <box>', 'Task mailbox').choices(['inbox', 'sent'] as const).default('inbox' as const))
+    .action(async (opts) => {
+      const input = { ...parsePageOpts(opts, pageLimit), box: opts.box }
+      const page = await withClient(deviceApiTarget(opts), client => client.tasks.list(input))
+      if (opts.json) return printJson(page)
+      if (page.items.length) {
+        printLine(table(['TASK ID', 'STATE', 'TO', 'INSTRUCTION'], page.items.map(task =>
+          [task.id, task.state, task.to, cell(task.instruction).slice(0, 60)])))
+        printLine('Use tb task get <id> for the full instruction and report.')
+      } else printLine('No tasks on this page.')
+      if (page.cursor) printLine(`next cursor: ${cell(page.cursor)}`)
+    }))
+  for (const action of ['get', 'cancel'] as const) {
+    group.addCommand(withGlobalOpts(new Command(action))
+      .description(action === 'get' ? 'Inspect a task and its report' : 'Cancel a pending task as its sender')
+      .argument('<id>', 'Task ID')
+      .action(async (id, opts) => {
+        const task = await withClient(deviceApiTarget(opts), client => client.tasks[action]({ id }))
+        showTask(task, opts.json)
+      }))
+  }
+  group.addCommand(withGlobalOpts(new Command('claim'))
+    .description('Claim a pending task for this window. Check the referenced revision and access before working.')
+    .argument('<id>', 'Task ID')
+    .option('--session-file <file>', sessionHelp)
+    .action(async (id, opts) => {
+      const target = deviceApiTarget(opts)
+      const task = await withSession(target, opts.sessionFile, session =>
+        withClient(target, client => client.tasks.claim({ id, session })))
+      showTask(task, opts.json)
+    }))
+  for (const action of ['complete', 'decline'] as const) {
+    group.addCommand(withGlobalOpts(new Command(action))
+      .description(action === 'complete' ? 'Submit a report from the claiming window' : 'Decline from the claiming window with a reason')
+      .argument('<id>', 'Claimed task ID')
+      .argument('[report]', 'Report or reason (up to 8000 characters)')
+      .option('--report-file <file>', 'Read UTF-8 text from a file or - for stdin instead of [report]')
+      .option('--session-file <file>', sessionHelp)
+      .action(async (id, message, opts) => {
+        const target = deviceApiTarget(opts)
+        const report = await taskText('report', message, opts.reportFile, target)
+        const task = await withSession(target, opts.sessionFile, (session) => {
+          if (report.includes(session.token)) throw new CliError('Do not send credentials in a task.', 'invalid_argument')
+          return withClient(target, client => client.tasks[action]({ id, report, session }))
+        })
+        showTask(task, opts.json)
+      }))
+  }
+  return group
+}

@@ -111,6 +111,25 @@ describe('CLI help 参数契约', () => {
     expect(help).toContain('--tools-file <file>')
   })
 
+  it('explains task addressing, private session files and receipt recovery', () => {
+    const delegate = fullHelpAt('delegate')
+    for (const hint of ['agent://<name>', 'session://<name>/<session-id>', '--request-id <uuid>', '--instruction-file <file>', '--reference <uri>', '--revision <value>']) {
+      expect(delegate).toContain(hint)
+    }
+    for (const group of ['agent', 'task']) expect(fullHelpAt(group, 'ls')).toContain('Page size (1-100)')
+    expect(fullHelpAt('agent', 'open')).toContain('0600')
+    for (const [group, sub] of [
+      ['agent', 'open'], ['agent', 'heartbeat'], ['agent', 'close'],
+      ['task', 'claim'], ['task', 'complete'], ['task', 'decline'],
+    ] as const) {
+      const help = fullHelpAt(group, sub)
+      expect(help).toContain('--session-file <file>')
+      expect(help).toContain('TB_AGENT_SESSION_FILE')
+      expect(help).not.toContain('--token')
+    }
+    expect(fullHelpAt('task', 'complete')).toContain('--report-file <file>')
+  })
+
   it('search help 标明 compact/full 与排名筛选参数', () => {
     const help = fullHelpAt('search')
     expect(help).toContain('default, including --json: compact')
