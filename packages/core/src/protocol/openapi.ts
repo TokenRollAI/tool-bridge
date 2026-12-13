@@ -34,6 +34,7 @@ import {
   toolSearchSourceSchema,
   treeJsonSchema,
 } from './wire'
+import { pairingInputs, pairingResults } from './pairingWire'
 
 type JsonObject = Record<string, unknown>
 
@@ -63,6 +64,13 @@ const schemas = {
   NodeInput: nodeInputSchema,
   OAuthAuthorizeRequest: oauthAuthorizeRequestSchema,
   OAuthAuthorizeResponse: oauthAuthorizeResponseSchema,
+  PairingDecisionInput: pairingInputs.approve,
+  PairingInspectInput: pairingInputs.inspect,
+  PairingPollInput: pairingInputs.poll,
+  PairingPollResult: pairingResults.poll,
+  PairingReview: pairingResults.inspect,
+  PairingStartInput: pairingInputs.start,
+  PairingStartResult: pairingResults.start,
   Readiness: readinessResponseSchema,
   RegistryNode: registryNodeSchema,
   SearchRelevance: toolSearchRelevanceSchema,
@@ -296,6 +304,46 @@ export const fixedControlPlaneOpenApi = {
           ...errorResponses,
         },
         'x-tool-bridge-greedy-path': true,
+      },
+    },
+    '/~device/pair/start': {
+      post: {
+        operationId: 'pairStart',
+        security: [],
+        requestBody: { required: true, content: jsonContent('PairingStartInput') },
+        responses: { 200: jsonResponse('Device pairing request with a private polling code', 'PairingStartResult'), ...errorResponses },
+      },
+    },
+    '/~device/pair/poll': {
+      post: {
+        operationId: 'pairPoll',
+        security: [],
+        requestBody: { required: true, content: jsonContent('PairingPollInput') },
+        responses: { 200: jsonResponse('Pairing state or a one-time device credential', 'PairingPollResult'), ...errorResponses },
+      },
+    },
+    '/~device/pair/inspect': {
+      post: {
+        operationId: 'pairInspect',
+        security: bearerSecurity,
+        requestBody: { required: true, content: jsonContent('PairingInspectInput') },
+        responses: { 200: jsonResponse('Device registration request to review', 'PairingReview'), ...errorResponses },
+      },
+    },
+    '/~device/pair/approve': {
+      post: {
+        operationId: 'pairApprove',
+        security: bearerSecurity,
+        requestBody: { required: true, content: jsonContent('PairingDecisionInput') },
+        responses: { 200: jsonResponse('Approved device registration request', 'PairingReview'), ...errorResponses },
+      },
+    },
+    '/~device/pair/deny': {
+      post: {
+        operationId: 'pairDeny',
+        security: bearerSecurity,
+        requestBody: { required: true, content: jsonContent('PairingDecisionInput') },
+        responses: { 200: jsonResponse('Denied device registration request', 'PairingReview'), ...errorResponses },
       },
     },
     '/~device/operations/get': {

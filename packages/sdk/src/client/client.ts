@@ -24,6 +24,15 @@ import {
   nodeInputSchema,
   oauthAuthorizeRequestSchema,
   oauthAuthorizeResponseSchema,
+  type PairingDecisionInput,
+  pairingInputs,
+  type PairingInspectInput,
+  type PairingPollInput,
+  type PairingPollResult,
+  pairingResults,
+  type PairingReview,
+  type PairingStartInput,
+  type PairingStartResult,
   readinessResponseSchema,
   registryNodeSchema,
   tbErrorBodySchema,
@@ -227,6 +236,13 @@ export interface ToolBridgeClient {
     opts: ClientRequestOptions,
     schema?: ClientResponseSchema<T>,
   ): Promise<T>
+  pairApprove(input: PairingDecisionInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
+  pairDeny(input: PairingDecisionInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
+  pairInspect(input: PairingInspectInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
+  /** One poll only. The caller owns the waiting interval and cancellation. */
+  pairPoll(input: PairingPollInput, opts?: { signal?: AbortSignal }): Promise<PairingPollResult>
+  /** Starts a device-only flow without resolving or forwarding the client's credential. */
+  pairStart(input: PairingStartInput, opts?: { signal?: AbortSignal }): Promise<PairingStartResult>
   raw(opts: ClientRequestOptions): Promise<ClientRawResponse>
   registerNode(
     input: WireNodeInput,
@@ -240,6 +256,24 @@ export interface ToolBridgeClient {
   ): Promise<WireOAuthAuthorizeResponse>
   text(opts: ClientRequestOptions): Promise<string>
   validateConnection(opts?: { signal?: AbortSignal }): Promise<void>
+}
+
+/** Pairing can return a long-lived key. Require an unambiguous HTTPS origin, except on loopback. */
+export function pairingOrigin(baseUrl: string): string | null {
+  const value = baseUrl === ''
+    ? (globalThis as { location?: { origin?: string } }).location?.origin
+    : baseUrl
+  // Check the literal authority first: URL alone normalizes dot segments, extra slashes and IPv4 aliases.
+  if (!value || !/^https?:\/\/[^/\\@?#\s]+\/?$/i.test(value)) return null
+  try {
+    const url = new URL(value)
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return null
+    if (!/^[a-z0-9._-]+$/.test(url.hostname) && !url.hostname.startsWith('[')) return null
+    if (url.protocol === 'https:') return url.origin
+    return /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\/?$/i.test(value) ? url.origin : null
+  } catch {
+    return null
+  }
 }
 
 function normalizeBaseUrl(value: string): string {
@@ -472,7 +506,8 @@ function responseError(
 
 /** 建立 Web-standard、宿主中立的 Tool Bridge 固定控制面 client。 */
 export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBridgeClient {
-  const baseUrl = normalizeBaseUrl(options.baseUrl)
+  const configuredUrl = options.baseUrl
+  const baseUrl = normalizeBaseUrl(configuredUrl)
   const fetcher = options.fetcher ?? globalThis.fetch
   const responseSecrets = new WeakMap<ClientRawResponse, readonly string[]>()
   if (typeof fetcher !== 'function') {
@@ -504,10 +539,20 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
   const requestRaw = async (
     request: ClientRequestOptions,
     generatedPath = false,
+    pairing?: 'device' | 'review',
   ): Promise<ClientRawResponse> => {
+    const target = pairing ? pairingOrigin(configuredUrl) : baseUrl
+    if (target === null) {
+      throw new ToolBridgeClientError(
+        'invalid_argument', 0, 'Device pairing requires an HTTPS origin (HTTP only on loopback)', false, 'invalid',
+      )
+    }
     const timeoutMs = request.timeoutMs ?? options.timeoutMs
     if (timeoutMs !== undefined && !validTimeout(timeoutMs)) throw invalidRequest()
     const sk = request.authenticated === false ? undefined : await resolveSk()
+    if (pairing === 'review' && sk === undefined) {
+      throw new ToolBridgeClientError('permission_denied', 401, 'A Tool Bridge credential is required', false, 'invalid')
+    }
     const secrets = sk === undefined ? [] : [sk, `Bearer ${sk}`]
     const headers = new Headers()
     try {
@@ -528,7 +573,7 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
 
     const query = queryString(request.query)
     const path = normalizeRequestPath(request.path, generatedPath)
-    const url = query === '' ? `${baseUrl}${path}` : `${baseUrl}${path}?${query}`
+    const url = query === '' ? `${target}${path}` : `${target}${path}?${query}`
     let body: string | undefined
     if (request.body !== undefined) {
       try {
@@ -736,6 +781,26 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     return opts.schema === undefined ? value as T : parsed(value, opts.schema)
   }
 
+  const pair = async <T>(
+    action: keyof typeof pairingInputs,
+    input: unknown,
+    schema: ClientResponseSchema<T>,
+    signal?: AbortSignal,
+  ): Promise<T> => {
+    const review = action !== 'start' && action !== 'poll'
+    const body = parseRequest<Record<string, unknown>>(input, pairingInputs[action])
+    const response = await requestRaw({
+      path: `/~device/pair/${action}`, method: 'POST', accept: 'application/json',
+      body, signal, authenticated: review,
+    }, false, review ? 'review' : 'device')
+    if (!response.ok) {
+      const error = responseError(response, responseSecrets.get(response) ?? [])
+      // Pairing responses may echo either code. Only expose the stable failure category.
+      throw new ToolBridgeClientError(error.code, error.status, `Device pairing failed (${error.code})`, error.retryable)
+    }
+    return parsed(parseJson(response.text), schema)
+  }
+
   const getReadiness = async (opts: { signal?: AbortSignal } = {}): Promise<WireReadinessResponse> => {
     const response = await raw({ path: '/readyz', authenticated: false, signal: opts.signal })
     if (response.status !== 200 && response.status !== 503) throw responseError(response, [])
@@ -758,6 +823,11 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     text,
     invoke,
     invokeJson,
+    pairStart: (input, opts) => pair('start', input, pairingResults.start, opts?.signal),
+    pairPoll: (input, opts) => pair('poll', input, pairingResults.poll, opts?.signal),
+    pairInspect: (input, opts) => pair('inspect', input, pairingResults.inspect, opts?.signal),
+    pairApprove: (input, opts) => pair('approve', input, pairingResults.approve, opts?.signal),
+    pairDeny: (input, opts) => pair('deny', input, pairingResults.deny, opts?.signal),
     events: {
       create: (path, description = 'Event topic', opts) => registerNode({ path: path.trim().replace(/^\/+|\/+$/g, '').toLowerCase(), kind: 'topic', description }, opts),
       publish: (path, input, opts = {}) => requestJson({
