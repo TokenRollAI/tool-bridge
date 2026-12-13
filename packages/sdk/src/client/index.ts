@@ -1,6 +1,7 @@
 /** @tool-bridge/sdk/client — Web-standard 固定控制面 client。 */
 export {
   createToolBridgeClient,
+  pairingOrigin,
   ToolBridgeClientError,
 } from './client'
 export type {
@@ -138,6 +139,13 @@ export type {
   WireOAuthAuthorizeRequest as OAuthAuthorizeRequest,
   WireOAuthAuthorizeResponse as OAuthAuthorizeResponse,
   WirePage as Page,
+  PairingDecisionInput,
+  PairingInspectInput,
+  PairingPollInput,
+  PairingPollResult,
+  PairingReview,
+  PairingStartInput,
+  PairingStartResult,
   WirePresence as Presence,
   WirePresenceState as PresenceState,
   WireReadinessResponse as ReadinessResponse,
