@@ -1,10 +1,11 @@
 ---
-description: 公开 Agent Skill 与 UI 入口（tool-bridge-skill 仓库）。按需加载资源发现、设备配对、项目授权、任务评审与分页指引，核对 realtime/Mailbox、反馈与跨仓验收。
+description: 公开 Agent Skill 与 UI 入口（tool-bridge-skill 仓库）。按需加载当前窗口工作区、资源发现、设备配对、项目授权、任务评审与分页指引，核对 realtime/Mailbox、反馈与跨仓验收。
 kind: guide
 relations:
   requires:
     - cli/argument-contract.mdx
   related:
+    - cli/workspace.mdx
     - protocol/resource-discovery.mdx
     - protocol/agent-collaboration.mdx
     - device/pairing.mdx
@@ -20,6 +21,8 @@ code:
     - packages/cli/src/commands/project.ts
     - packages/cli/src/commands/collaboration.ts
     - packages/cli/src/commands/watch.ts
+    - packages/cli/src/commands/workspace.ts
+    - packages/cli/src/workspace/mcp.ts
     - packages/cli/src/project/pi.ts
     - packages/cli/src/project/reviewMcp.ts
     - packages/cli/src/project/reviewOutput.ts
@@ -53,6 +56,7 @@ code:
 
 ## 项目与协作指引
 
+- `workspace.md` 指引 Herdr 已启动的 Codex 或 Pi 留在[当前窗口](workspace.mdx)。先用 `tb_workspace` 的 `resources` 查绑定，按确切 URI 取材料或在远端项目读搜，绑定变化后刷新。无需登记 Agent、开任务或另起窗口。仅在用户要求时更改宿主配置。
 - `cli-reference.md` 说明用 `tb discover` 解析[资源名称和 URI](../protocol/resource-discovery.mdx)。同名、截断或权限不足时不得猜测目标。查询可调用命令仍用 `tb search` 与 `tb help`。
 - `projects.md` 说明[设备配对](../device/pairing.mdx)、按接收方密钥 ID 授权和打开实时项目。联网、共享目录、批准编辑或执行是不同决定。已有绑定窗口直接用相对路径，不在错误后切回本地文件。
 - `collaboration.md` 说明[委托](../protocol/agent-collaboration.mdx)、提醒与只读评审。先选领取窗口，证明不离开宿主。查看提醒不授权接单、模型调用或对外提交。浏览器领取后留在原窗口，使用 Codex 或 Pi 时先在终端领取。
@@ -60,7 +64,8 @@ code:
 
 ## Agent 运行时流程
 
-在同一次任务中，目标、登录档案和身份均不变时，认证调用只用 `tb whoami --json` 验证一次。任一项变化后重新核对 `authenticated` 与 `status`。即使退出成功，若 `authenticated:false` 也要停止业务调用。按需加载专题说明，避免为已知的只读调用预读无关资料。
+现成的 `tb_workspace` 工具和本机 `tb workspace show --json` 不需要先调用 CLI 探测身份。
+经 CLI 发起网关认证调用时，同一任务内目标、登录档案和身份均不变，只用 `tb whoami --json` 验证一次。任一项变化后重新核对 `authenticated` 与 `status`。即使退出成功，若 `authenticated:false` 也要停止业务调用。按需加载专题说明，避免为已知的只读调用预读无关资料。
 
 区分两种帮助:本机 CLI 参数不确定时用 `tb <command> --help`;目标实例的节点/工具契约不确定时用
 `tb help <path> --json` 获取 `~help`。不能把 `tb help store` 当成本机 Store 子命令手册,也不能用本机
@@ -156,7 +161,7 @@ desired revision，`apply` 后还须核对 appliedRevision/effective/state；部
 
 ## 验收
 
-在 Skill 仓库验证 `npx --yes skills add . --list` 只发现 `tool-bridge`。使用本次检出的 Skill 与隔离凭据，按 `tests/skill-scenarios.md` 记录实际调用和回答。重点覆盖同名或不完整结果、丢失回执、跨页版本变化、旧设备不支持分页和 Codex 仅检查配置等分支。场景说明本身不能代替执行记录。常规调用还需核对以下行为。
+在 Skill 仓库验证 `npx --yes skills add . --list` 只发现 `tool-bridge`。使用本次检出的 Skill 与隔离凭据，按 `tests/skill-scenarios.md` 记录实际调用和回答。当前窗口场景放置内容不同的同名本机文件，核对读取的是远端项目，嵌套 Git 仓库不继承外层绑定。另覆盖同名或不完整结果、丢失回执、跨页版本变化、旧设备不支持分页和 Codex 仅检查配置等分支。场景说明本身不能代替执行记录。常规调用还需核对以下行为。
 
 1. 已知只读路径在 target 已验证后直接 `call`,并断言没有冗余 discovery、help 或 feedback 命令。
 2. 未知只读能力覆盖 `search <query> --schemas --json → call`;首次 target 可在前面出现且只出现一次 `whoami`。

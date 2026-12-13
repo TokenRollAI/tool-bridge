@@ -1,0 +1,77 @@
+---
+description: "Herdr 启动的 Codex 和 Pi 如何使用工作区绑定。tb workspace bind、tb_workspace 本机 MCP、嵌套 Git 边界、登录与运行中刷新。"
+kind: architecture
+relations:
+  related:
+    - cli/argument-contract.mdx
+    - cli/agent-skill-integration.mdx
+    - protocol/resource-discovery.mdx
+    - device/device-daemon.mdx
+code:
+  paths:
+    - packages/cli/src/commands/workspace.ts
+    - packages/cli/src/workspace/material.ts
+    - packages/cli/src/workspace/mcp.ts
+    - packages/cli/src/workspace/resources.ts
+    - packages/cli/src/workspace/store.ts
+    - packages/cli/src/project/files.ts
+    - packages/cli/src/project/reviewOutput.ts
+    - packages/cli/test/workspace.test.ts
+    - packages/cli/test/workspaceMaterial.test.ts
+    - packages/cli/test/workspaceStore.test.ts
+    - packages/cli/scripts/verify-project.ts
+---
+
+# 在已有 Codex 或 Pi 窗口使用工作区资源
+
+Herdr 或用户原有的启动器管理窗口。Tool Bridge 按本机工作目录提供已选资源的只读入口。
+无需登记 Agent、开启收件箱、领取任务或另起常驻服务。宿主的原生文件和 Shell 工具仍操作本机。
+
+## 一次配置与日常读取
+
+需要持久配置时，使用同一份 `tb login` 档案，只为选定宿主执行一条命令。
+
+- Codex 用 `codex mcp add tb_workspace -- tb workspace mcp`。
+- Pi 用 `pi mcp add tb_workspace --exposure direct -- tb workspace mcp`。
+
+在实际运行宿主的电脑上配置。若 Codex 未继承自定义配置目录，在 `--` 前加 `--env XDG_CONFIG_HOME="$XDG_CONFIG_HOME"`，不传密钥。
+在要关联的本机目录执行 `tb workspace bind bridge context://notes/plan.md skill://team/review`。
+从这里或子目录启动宿主即可，例如 `hc run --bg --cwd <目录> codex --no-daemon` 或 `hc run --bg --cwd <目录> pi`。
+已配置的窗口先调用 `tb_workspace` 的 `resources`，复用所列地址。没有该服务时，在同一目录用 `tb workspace show --json`。
+两者均只查本机关联。CLI 另显示根目录，其网关与身份可能受参数或环境变量覆盖，读取前须与宿主核对。
+
+## 绑定与目录边界
+
+- 裸名只解析共享项目。完整 URI 走[精确发现](../protocol/resource-discovery.mdx)，单个地址可用 `--path` 消歧。
+  有歧义、结果不完整或任一项失败时整批不保存。每个根最多 24 项。相同 URI 重复绑定同一目标不改变记录，改指其他目标须先解绑。
+- 项目须核对设备、标准路径与[当前目录授权](../device/device-daemon.mdx#设备端项目授权)，保存物理 URI 如 `device://mac/projects/bridge` 和授权标识。
+  列表中仍为 `kind: context`，以 `project: true` 区分。其他资源只绑定地址与身份，不在绑定时下载内容。
+- 从启动目录的真实路径向上找最近的记录，查到第一个含 `.git` 文件或目录的根为止。嵌套 Git 仓库不继承外层记录。
+  子目录自行绑定后覆盖上级范围，不合并。记录损坏、目录被替换或身份不符时停止，不能跳到父级。
+- 写入只影响当前目录自己的记录。用 `tb workspace unbind <确切 URI>` 移除一项，`--all` 清空该根。远端授权不变。
+  遗失原登录时，`tb workspace unbind --all --forget-local` 只允许在原物理根删除本机记录，核对目录与文件实体，不读取远端资源。
+- 记录在项目外的私有配置目录 `workspaces/`，按真实路径散列定位，持锁原子写入。以当前密钥对网关与记录做 HMAC 校验，
+  不保存密钥或正文。项目文件过滤器也排除复制进来的工作区记录。
+
+## 五个只读工具
+
+`tb workspace mcp` 由宿主通过 stdio 无参数启动，只用当前保存的个人登录。工具输入不接受本机根、密钥、授权标识或会话证明。
+除 `resources` 外，其余四项也可用同名 `tb workspace` 子命令。每次远程读取按原路径重查地址和身份，项目还复核原授权标识。
+
+- `resources` 更新本机绑定列表，不返回本机根、密钥或项目授权标识。列出地址不能证明当前可访问。
+- `get` 只接受列表中的确切 URI。读取 Context 条目、Skill 或指定 Skill 文件前先检查所属节点唯一的只读 `get` 契约，收到回复后核对返回身份。
+  只接收内联材料，拒绝下载引用与可识别的凭据。按数据处理，不自动安装或执行。绑定父节点不能读取任意子项。
+  `tool://` 只取工具契约，其他根节点或 Agent 只返回公开信息，均不触发调用或委托。
+- `ls`、`read`、`grep` 使用实时远端项目的相对路径。只有一个项目可省略目标，多项目须用 `project` 或 CLI 的 `--project` 指定确切设备 URI。
+  MCP 的 `read` 行号从 1 起，列表或搜索截断时缩小目录或 glob。不可套用评审分页、改读本机同名文件或用实时内容绕过评审版本冲突。
+
+## 运行中变更与验收
+
+长进程固定启动目录的真实路径与文件系统身份，目录被替换或改为指向另一已绑定根的链接时，即使刷新也须拒绝。
+启动时未登录可在首次登录后用 `resources` 接入。已选登录后更换网关或密钥须重启服务。
+读取前后核对本机记录 ID，运行中解绑或变更时丢弃迟到响应。主动调用 `resources` 后再按新列表选择。
+
+`verify-project.ts` 用 SDK 从子目录启动真实 stdio 子进程，核对五个工具、Context 和 Skill、远端读搜及解绑后拒绝读取。
+用不同内容的本机同名文件检查误读。另用已安装的 CLI 与真实宿主验证根目录、子目录、兄弟目录、嵌套 Git 和运行中增删绑定。
+回环模拟模型可核对跨进程读到的内容，无法衡量真实模型自主选择工具的成功率。
+

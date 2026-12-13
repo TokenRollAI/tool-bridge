@@ -94,6 +94,9 @@
     "protocol/agent-collaboration.mdx": {
       "validatedRevision": "d16b308bfe23442c0704de98b2bc3598e02b2240",
       "verifiedAt": "2026-12-13T11:38:41.514Z"
+    },
+    "cli/workspace.mdx": {
+      "validatedRevision": null
     }
   },
   "convergence": {
