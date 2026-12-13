@@ -1,7 +1,7 @@
 import { type AgentTask, parseAgentTarget, sessionProofOf } from '@tool-bridge/sdk/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Spinner } from '@tokenroll/juice/primitives'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import { useKeyBase } from '@/lib/queries'
 import { withClient } from '@/lib/api'
 import { collaborationError, localTime, useCollaborationAction } from './shared'
 import { useAgentWindow } from './agent-window-context'
+import { ReviewFiles } from './ReviewFiles'
 import { Address } from './Address'
 
 const states: Record<AgentTask['state'], string> = {
@@ -69,7 +70,7 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
 }) {
   const conn = useConn()
   const { session } = useAgentWindow()
-  const { busy, run, error } = useCollaborationAction()
+  const { busy, run, error, clearError } = useCollaborationAction()
   const [report, setReport] = useState('')
   const [confirm, setConfirm] = useState<'cancel' | 'decline'>()
   const cache = useQueryClient()
@@ -84,6 +85,13 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
   const matching = session && target && session.name === target.name && (!target.sessionId || session.sessionId === target.sessionId)
   const canReport = inbox && matching && task?.state === 'claimed' && task.claimantId === session.sessionId
   const disabled = busy || detail.isFetching
+  const { refetch } = detail
+  const deadline = canReport && task.project ? task.expiresAt : undefined
+  useEffect(() => {
+    if (!deadline) return
+    const timer = window.setTimeout(() => void refetch(), Math.max(0, Date.parse(deadline) - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [deadline, refetch])
   const update = (result: AgentTask) => {
     cache.setQueryData(queryKey, result)
     refresh()
@@ -91,7 +99,11 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
 
   function finish(action: 'complete' | 'decline') {
     if (!session || !canReport || !report.trim()) return
-    void run((client, options) => client.tasks[action]({ id, session: sessionProofOf(session), report: report.trim() }, options), update)
+    void run(
+      (client, options) => client.tasks[action]({ id, session: sessionProofOf(session), report: report.trim() }, options),
+      update,
+      task?.project && action === 'complete' ? 'complete' : undefined,
+    )
   }
 
   function confirmEnd() {
@@ -138,6 +150,27 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
                   <p className="text-xs text-muted-foreground">{'版本 · ' + task.version}</p>
                 </div>
               )}
+              {task.project && (
+                <div className="space-y-1">
+                  <h3 className="font-medium">设备可见文本版本</h3>
+                  <Address label="复制项目地址" value={task.project.uri} />
+                  <Address label="复制版本摘要" value={task.project.revision} />
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {`${task.project.files.toLocaleString('zh-CN')} 个文本文件 · ${task.project.bytes.toLocaleString('zh-CN')} 字节`}
+                  </p>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    此摘要仅覆盖设备可见的文本，非 Git 提交。网关不保存文件副本，访问仍需设备单独授权。领取和提交报告时会重新核验。
+                  </p>
+                </div>
+              )}
+              {canReport && session && task.project && !disabled && !confirm && !error && Date.parse(task.expiresAt) > Date.now() && (
+                <ReviewFiles
+                  id={id}
+                  key={JSON.stringify([id, session.sessionId, task.project.revision, detail.dataUpdatedAt])}
+                  revision={task.project.revision}
+                  session={session}
+                />
+              )}
               {task.report && (
                 <div className="space-y-2 border-t border-border/60 pt-4">
                   <h3 className="font-medium">{task.state === 'declined' ? '拒绝原因' : '交付报告'}</h3>
@@ -163,8 +196,8 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
               </div>
             </>
           )}
-          {error && <Alert role="alert" tone="danger">{error}</Alert>}
         </SheetBody>
+        {error && !confirm && <div className="px-6 pb-3"><Alert role="alert" tone="danger">{error}</Alert></div>}
         {confirm
           ? (
               <SheetFooter className="sm:flex-col">
@@ -179,7 +212,16 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
             )
           : (
               <SheetFooter>
-                <Button disabled={disabled} onClick={() => void detail.refetch()} variant="ghost">刷新状态</Button>
+                <Button
+                  disabled={disabled}
+                  onClick={() => {
+                    clearError()
+                    void refetch()
+                  }}
+                  variant="ghost"
+                >
+                  刷新状态
+                </Button>
                 {task?.state === 'pending' && !inbox && (
                   <Button disabled={disabled} onClick={() => setConfirm('cancel')} variant="outline">取消委托</Button>
                 )}
@@ -187,7 +229,16 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
                   <Button disabled={disabled} onClick={() => openSession(target.name)}>打开会话</Button>
                 )}
                 {inbox && task?.state === 'pending' && matching && session && (
-                  <Button disabled={disabled} onClick={() => void run((client, options) => client.tasks.claim({ id, session: sessionProofOf(session) }, options), update)}>领取任务</Button>
+                  <Button
+                    disabled={disabled}
+                    onClick={() => void run(
+                      (client, options) => client.tasks.claim({ id, session: sessionProofOf(session) }, options),
+                      update,
+                      task.project ? 'claim' : undefined,
+                    )}
+                  >
+                    领取任务
+                  </Button>
                 )}
                 {canReport && (
                   <>
