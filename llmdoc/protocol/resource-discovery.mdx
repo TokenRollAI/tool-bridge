@@ -3,6 +3,7 @@ description: "资源发现与五类资源 URI。/~discover、tb discover、tb_di
 kind: architecture
 relations:
   related:
+    - protocol/agent-collaboration.mdx
     - protocol/htbp-contract.mdx
     - app-runtime/mcp-interop.mdx
     - cli/argument-contract.mdx
@@ -17,6 +18,8 @@ code:
     - packages/core/test/protocol/discoverWire.test.ts
     - packages/core/test/tree/path.test.ts
     - packages/app/src/discovery.ts
+    - packages/app/src/agentProfiles.ts
+    - packages/app/test/collaboration.test.ts
     - packages/app/src/routes/discover.ts
     - packages/app/src/routes/help.ts
     - packages/app/src/helpModel.ts
@@ -60,7 +63,7 @@ URI 只在当前网关解析。短名通常来自节点路径末段，同名节�
 | `tool://git/diff` | 定位工具节点，单段选择器请求命令。命令是否存在由 Help 核实。 |
 | `context://bridge/src/App.ts` | 定位 Context 或共享项目，保留条目大小写。项目本身用 `context://bridge`。 |
 | `device://mac/projects/bridge` | 从设备 ID 和相对路径定位已声明的资源。项目返回 `context://bridge`、设备 ID 与完整路径。 |
-| `agent://reviewer` | 定位 owner 为 `agent:reviewer` 的可见密钥，仅返回公开标识，不接受选择器。 |
+| `agent://reviewer` | 定位可见的已登记 Agent 或同名密钥别名，不接受选择器。任务委托只接受已登记的目标。 |
 | `skill://team/Review/SKILL.md` | 定位 SkillHub，选择器保留大小写。发现成功不证明技能条目存在。 |
 
 使用 SDK 的 `parseResourceUri` 和 `formatResourceUri`，不可让 URL 解析器把名称当成主机或折叠路径。
@@ -73,15 +76,16 @@ URI 只在当前网关解析。短名通常来自节点路径末段，同名节�
   不展开联邦挂载，也不将普通目录或事件主题投影成资源。
 - 设备子节点须与设备根、注册密钥及挂载路径相符。存在 `advertisedPaths` 时还要检查最近一次 hello 的相对路径。
   只读到子节点的调用者仍可发现它。项目要求真实设备工具标记、标准路径及完整项目命令集，不能只看路径前缀。
-- 同时具备 `system/sk` 的 `read` 与 `admin` 才能查询其他有效 Agent 密钥。其余调用者最多看见自己的 Agent 密钥。
-  同一 owner 下的多把密钥独立列出。
+- [已登记 Agent](agent-collaboration.mdx) 的命中包含 `agentId`、公开 `keyId` 与在线状态。登记人或有对应路径 `read` 的调用者可见。
+  旧 `agent:<name>` 密钥别名仍只对自身或兼具 `system/sk` 的 `read` 与 `admin` 的身份可见。
+  同一 URI 与同一密钥只保留登记档案，其他同名密钥仍独立列出。会话地址通过 Agent 目录查询，不增加资源类型。
 - 普通关键词可匹配名称、路径、说明或设备 ID。`exact` 精确匹配名称，`path` 限定单个注册节点。
   普通查询的 `found` 可能含多项。URI 或精确名称有多个匹配时为 `ambiguous`，完整查询无可见结果才为 `not_found`。
   节点快照、密钥扫描或返回条数任一截断，均以 `partial` 为准。即使只返回一项也不能自动选中。
 
 ## 解析之后
 
-CLI 解析别名只接受完整且唯一的精确结果，设备状态为 stale 或 offline 时停止。项目短名和接收方别名的绑定见
+CLI 解析别名只接受完整且唯一的精确结果。设备状态为 stale 或 offline 时停止，已登记 Agent 离线仍能接收项目授权。项目短名和接收方别名的绑定见
 [CLI 项目契约](../cli/argument-contract.mdx#远程项目与-pi)。发现不授予目录访问权。
 
 `tb help` 对 Context 和 Skill 的条目只取所属节点帮助，对 Agent 只显示公开身份。

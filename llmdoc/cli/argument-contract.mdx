@@ -5,6 +5,7 @@ relations:
   requires:
     - protocol/htbp-contract.mdx
   related:
+    - protocol/agent-collaboration.mdx
     - protocol/resource-discovery.mdx
     - app-runtime/name-suggestion.mdx
     - device/durable-mailbox.mdx
@@ -34,6 +35,10 @@ code:
     - packages/cli/src/commands/call.ts
     - packages/cli/src/commands/help.ts
     - packages/cli/src/commands/discover.ts
+    - packages/cli/src/commands/collaboration.ts
+    - packages/cli/src/agentSession.ts
+    - packages/cli/test/collaboration.test.ts
+    - packages/cli/scripts/verify-collaboration.ts
     - packages/cli/src/commands/assistant.ts
     - packages/cli/src/commands/share.ts
     - packages/cli/src/commands/search.ts
@@ -139,6 +144,17 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 它不复用 `tb device op` 的 durable operation 身份，也不是 `tb daemon logs` 的服务日志；完整边界见
 [Device 进程会话](../device/process-sessions.mdx)。
 
+## Agent 协作
+
+`tb agent register` 登记长期接收方，`tb agent open` 为单个窗口创建私有会话。`--session-file` 优先于
+`TB_AGENT_SESSION_FILE`。每个窗口单独使用新文件，限制目录和文件权限，绑定网关和登录密钥摘要。
+从读取到请求完成全程持锁，`heartbeat` 成功后原子更新，`close` 确认成功后删除。即使使用 JSON 输出也不显示会话 token。
+
+`tb delegate` 可指定登记名 URI 或某个会话 URI。`--reference` 与 `--revision` 成对提供。说明或报告可从相应文件参数读取，
+`-` 表示 stdin。创建回执未知时保留 `requestId`，用 `tb task ls --box sent --json` 核对后按原输入和 `--request-id` 恢复。
+接收方先 `tb task claim`，再用原窗口 `complete` 或 `decline`。状态与越权边界见[任务委托](../protocol/agent-collaboration.mdx)。
+`verify:collaboration` 用 HTTPS 和两个接收窗口验证丢失回执恢复、竞争领取、交付和失联。
+
 ## 远程项目与 Pi
 
 项目网关要求 HTTPS origin，回环测试允许 HTTP。凭据、路径前缀、查询和片段不能混入地址。
@@ -156,8 +172,9 @@ Pi 复用原生工具输入，实际操作走远端项目。不能只把工作�
 不支持或断线的文件操作、搜索、终端命令落回本地执行。编辑前须读取版本。Pi 扩展由宿主加载，
 CLI 打包需保留独立扩展入口。握手成功不证明宿主进程具有操作系统级隔离。
 `packages/cli/scripts/verify-project.ts` 分开验证最小注册权限的手动登录与无登录设备的配对。
-后者先确认首次挂载为空，再验证接收方别名、项目短名、URI 与完整路径绑定一致。接收方仅有项目读取、调用权限，
-以真实离线 Pi RPC 验证获准命令、未授权命令及运行中撤销。最后禁用设备密钥，验证即使没有后续请求，空闲连接也会终止。
+后者先确认首次挂载为空，再验证接收方别名、项目短名、URI 与完整路径绑定一致。接收方有各自的 Agent 登记权限和项目读取、调用权限，
+仍须单独获得目录授权。真实离线 Pi RPC 验证[委托版本与报告](../protocol/agent-collaboration.mdx#跨项目验收)、命令限制和运行中撤销。
+最后禁用设备密钥，验证即使没有后续请求，空闲连接也会终止。
 保留 `strictParsing` 对新增叶子命令的未知参数拒绝检查。
 
 `tb project doctor` 只对照本机 Tailscale 状态与目标地址解析。脚本检查返回的 `status`，

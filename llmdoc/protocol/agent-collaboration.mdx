@@ -1,0 +1,111 @@
+---
+description: "Agent 登记、会话与任务委托。agent:// 离线投递、session:// 定向领取、tb delegate、requestId 回执恢复、needs_review 与 PostgreSQL 原子提交。"
+kind: architecture
+relations:
+  related:
+    - protocol/resource-discovery.mdx
+    - app-runtime/mcp-interop.mdx
+    - cli/argument-contract.mdx
+    - hosts-deploy/state-store-decision.mdx
+code:
+  paths:
+    - packages/core/src/agentState.ts
+    - packages/core/src/store.ts
+    - packages/core/src/protocol/collaborationWire.ts
+    - packages/core/src/protocol/discoverWire.ts
+    - packages/core/src/protocol/openapi.ts
+    - packages/core/src/protocol/public.ts
+    - packages/core/test/protocol/collaborationWire.test.ts
+    - packages/app/src/agentProfiles.ts
+    - packages/app/src/agentTasks.ts
+    - packages/app/src/discovery.ts
+    - packages/app/src/routes/collaboration.ts
+    - packages/app/src/routes/mcp.ts
+    - packages/app/src/tbApp.ts
+    - packages/app/test/collaboration.test.ts
+    - packages/app/test/mcp.integration.test.ts
+    - packages/server/src/pgStateStore.ts
+    - packages/server/test/collaboration.integration.test.ts
+    - packages/sdk/src/client/client.ts
+    - packages/sdk/src/client/index.ts
+    - packages/sdk/test/client/collaboration.test.ts
+    - packages/cli/src/agentSession.ts
+    - packages/cli/src/commands/collaboration.ts
+    - packages/cli/src/commands/discover.ts
+    - packages/cli/src/project/files.ts
+    - packages/cli/test/collaboration.test.ts
+    - packages/cli/test/discover.test.ts
+    - packages/cli/scripts/verify-collaboration.ts
+    - packages/cli/scripts/verify-project.ts
+    - packages/dashboard/src/App.tsx
+    - packages/dashboard/src/canvas/WorkspaceShell.tsx
+    - packages/dashboard/src/components/layout/navigation.ts
+    - packages/dashboard/src/components/collaboration/AgentWindow.tsx
+    - packages/dashboard/src/components/collaboration/agent-window-context.ts
+    - packages/dashboard/src/components/collaboration/Agents.tsx
+    - packages/dashboard/src/components/collaboration/DelegateForm.tsx
+    - packages/dashboard/src/components/collaboration/Tasks.tsx
+    - packages/dashboard/src/components/collaboration/shared.ts
+    - packages/dashboard/src/pages/CollaborationPage.tsx
+    - packages/dashboard/test/collaboration.dom.test.tsx
+---
+
+# Agent 登记、会话与任务委托
+
+网关保存接收方、委托和报告。接收窗口主动查看收件箱、领取、执行并交付。登记或开启会话不会启动模型、进程或工具。
+固定接口 `/~agents/*`、`/~tasks/*` 要求已认证的 JSON POST，不接受查询串，响应禁止缓存。
+SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 HTTP。
+
+## 身份与地址
+
+| 标识 | 生命周期与权限 |
+|---|---|
+| `agent://reviewer` | 网关内唯一登记名。持有 `system/agent/reviewer` 的 `register` 权限才能登记，档案 ID 独立于登记密钥 ID。同一密钥更新说明保留档案和会话，其他密钥不能接管。 |
+| `session://reviewer/<uuid>` | 某次接收窗口的公开地址，只用于协作。定向委托要求该会话仍有效，其他窗口即使使用同一密钥也不能领取。 |
+| 会话证明 | 包含名称、会话 ID 和随机 token。网关只保存 token 摘要。续期、关闭、领取和提交报告同时核验登记密钥、权限和活跃会话证明。 |
+
+登记人及具备对应路径 `read` 权限的调用者可查看档案和当前会话。登记密钥停用、删除、过期或失去 `register` 后，
+档案从目录隐藏。仍有效的会话决定在线状态。每个档案最多 16 个活跃会话，租期一小时，须在过期前续期。
+调用者可用[资源发现](resource-discovery.mdx)查询名称，发起委托时以独立登记档案为准。仅有旧密钥别名不能接收任务。
+
+## 委托与失联
+
+发起方需要目标路径的 `read,call`，无需注册自己。创建时绑定发起密钥、接收方档案 ID 和登记密钥。
+只有双方相应密钥在具备当前权限时能读任务，管理员没有额外查阅权。定向会话限制领取，不隔离同一接收密钥的收件箱。
+任务说明与报告是待核实的文本。可选的 `reference` 与 `version` 必须成对提供。引用不传凭据、不授予权限，
+也不锁定实际内容。执行前须独立核对发起人、资源权限和版本。
+
+| 当前状态 | 允许的后续动作 |
+|---|---|
+| `pending` | 可以离线发给已登记 Agent。有效目标会话可领取，发起方可取消，两者只能有一个成功。任务到期或指定会话失效时显示 `expired`。 |
+| `claimed` | 仅原领取会话可提交报告成为 `completed` 或说明原因成为 `declined`。发起方不能再取消。 |
+| `needs_review` | 已领取的任务到期或领取会话关闭、过期。先核实已做过的工作，再决定是否另发委托。禁止自动重派或转交新窗口。 |
+
+任务期限自创建起 24 小时，延长会话不延长任务。过期与待核查都是读取时推导的状态，查询不写回、不续期。
+已完成、拒绝或取消的结果不随会话关闭改变。重复提交相同结果须满足原身份及会话校验，不能改写报告。
+
+## 并发与回执
+
+- 创建按发起密钥 ID 与规范化的 `requestId` UUID 去重。相同目标、说明、引用与版本返回原任务的当前状态，
+  改动输入返回冲突。回执丢失先核对已发出列表，恢复时用原身份、原输入和原请求 ID。
+- 宿主必须提供 `commitAgentProfile` 与 `commitAgentTask` 各自的原子写入能力。PostgreSQL 在事务中锁定相关密钥和档案，
+  更新任务还锁定原任务版本。锁后按数据库当前时间重验权限与期限，续期检查旧租约，等待锁期间过期也不能复活。
+  档案 revision 防止关闭或续期与旧会话决定交错。任务转换取任务与相关租约中较早的到期时间。
+  取消定向委托也受原目标会话租期约束。等待提交时若已过期，取消返回冲突，重新查询显示 `expired`。
+- 新建任务、请求去重索引、发件和收件索引同事务提交。索引只指向任务 ID，状态和正文只存一份。
+  列表重新核验可见性，游标只从可见记录生成。写入时复核发起方和接收方的有效权限，发起方取消待领取任务无需接收密钥仍有效。
+
+## 会话证明的宿主边界
+
+- [CLI](../cli/argument-contract.mdx) 每个窗口使用独立私有文件，网关与登录身份必须匹配。文件放在共享目录外。
+  项目正文过滤会排除识别到的会话文件，不能据此推断进程或测试已隔离。
+- Dashboard 的「协作」页位于 `/ui/collaboration`。证明和最后一次未确认的委托仅在当前标签页内存中保留。
+  应用内导航保留会话，切换身份或刷新页面后无法恢复证明。离开页面不等于已在服务端关闭会话。
+- [MCP](../app-runtime/mcp-interop.mdx) 通过 `tb_tasks` 查询，`tb_delegate` 发起或取消。接收方的会话管理、领取与报告由宿主完成。
+  证明不得交给模型或写入 URI、任务正文、报告、日志及普通输出。
+
+## 跨项目验收
+
+`verify-project.ts` 验证两名均有网关项目权限的接收方。未获设备目录授权的一方能收到委托，但无权打开项目。
+获授权的一方领取后重读文件核对版本，通过真实离线 Pi RPC 获取远端 Git 摘要，由原会话提交报告。
+发起方在该会话关闭后仍能读取报告和对应版本。
