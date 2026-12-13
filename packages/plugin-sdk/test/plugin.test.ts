@@ -168,6 +168,24 @@ describe('tools export', () => {
     expect(calls).toEqual(['create:Spec:actions:upstream-token'])
   })
 
+  it('uses the host request signal without adding it to wire or enumerable context fields', async () => {
+    const controller = new AbortController()
+    const request = new Request(envelope({
+      tool: 'call', arguments: { name: 'watch', args: {} },
+    }, { caller: withExport('actions') }), { signal: controller.signal })
+    const plugin = createPlugin<Env>({ token: env => env.PLUGIN_TOKEN })
+    plugin.tools('actions', { description: 'Watch' }).register('watch', {}, (_, ctx) => {
+      expect(ctx.signal).toBe(request.signal)
+      expect(ctx.caller).not.toHaveProperty('signal')
+      expect(Object.keys(ctx)).not.toContain('signal')
+      controller.abort(new Error('local-only reason'))
+      return { aborted: ctx.signal?.aborted }
+    })
+    const response = await plugin.fetch(request, ENV)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ content: { aborted: true } })
+  })
+
   it('入参不合 schema → invalid_argument,消息含字段名', async () => {
     const res = await makePlugin().fetch(
       envelope(

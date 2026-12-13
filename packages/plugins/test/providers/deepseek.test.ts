@@ -94,6 +94,14 @@ describe('请求拼装', () => {
     expect(sent(mock).url).toBe('https://api.deepseek.com/user/balance')
   })
 
+  it.each(['deepseek-flash', 'deepseek-v4-pro'])('accepts %s for JSON naming previews', async (model) => {
+    const mock = mockDeepseek(200, { choices: [] })
+    const args = { model, messages: [{ role: 'user', content: 'Return JSON' }], response_format: { type: 'json_object' } }
+    const result = await call('create_chat_completion', args)
+    expect(result.status).toBe(200)
+    expect(await sent(mock).json()).toMatchObject(args)
+  })
+
   it('create_chat_completion:POST /chat/completions,入参原样进 JSON body', async () => {
     const mock = mockDeepseek(200, { id: 'chat-1', choices: [] })
     const res = await call('create_chat_completion', {
@@ -140,6 +148,43 @@ describe('请求拼装', () => {
       model: 'deepseek-chat',
       messages: [{ role: 'assistant', content: null }],
     })
+  })
+})
+
+describe('DeepSeek request lifetime', () => {
+  it('propagates cancellation through the real plugin envelope and guarded transport without leaking it', async () => {
+    const controller = new AbortController()
+    const invoke = plugin.fetch.bind(plugin)
+    const spy = vi.spyOn(plugin, 'fetch').mockImplementationOnce((request, env) =>
+      invoke(new Request(request, { signal: controller.signal }), env))
+    try {
+      const mock = stubFetch((request: Request) => {
+        expect(request.signal.aborted).toBe(false)
+        controller.abort(new Error('private cancellation reason'))
+        return new Promise<Response>(() => {})
+      })
+      const res = await call('create_chat_completion', {
+        model: 'deepseek-flash', messages: [{ role: 'user', content: 'hi' }],
+      })
+      expect(mock).toHaveBeenCalledTimes(1)
+      const req = sent(mock)
+      expect(req.signal.aborted).toBe(true)
+      expect(await req.json()).toEqual({ model: 'deepseek-flash', messages: [{ role: 'user', content: 'hi' }] })
+      expect(res.status).toBe(503)
+      expect(await res.json()).toEqual({ code: 'unavailable', message: 'deepseek request cancelled', retryable: false })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it.each([301, 302, 303, 307, 308])('does not follow a same-origin %d or replay a completion', async (status) => {
+    const mock = stubFetch(() => new Response(null, { status, headers: { location: '/redirected' } }))
+    const res = await call('create_chat_completion', {
+      model: 'deepseek-flash', messages: [{ role: 'user', content: 'hi' }],
+    })
+    expect(res.status).toBe(400)
+    expect(mock).toHaveBeenCalledTimes(1)
+    expect(sent(mock).redirect).toBe('manual')
   })
 })
 

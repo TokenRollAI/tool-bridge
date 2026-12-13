@@ -22,11 +22,11 @@ import type { z } from 'zod/v4'
 import { TBError } from '@tool-bridge/plugin-sdk'
 import type {
   createAnthropicMessageInput,
-  createChatCompletionInput,
   getUserBalanceInput,
   listModelsInput,
 } from './schema'
 import type { ProviderHttpErrorContext, ResponseBodyKind } from '../_runtime/providerHttp'
+import type { createChatCompletionInput } from './schema.handwritten'
 import type { ProviderContext } from '../_runtime/plugin'
 import { compactDefined as compact, asJsonObject as record, trimmedText as text } from '../_runtime/jsonValue'
 import { createAuthedClient } from '../_runtime/authedClient'
@@ -57,6 +57,8 @@ function mapDeepseekError({ bodyKind, data: payload, status }: ProviderHttpError
 /** OpenAI 兼容面:认证走 `authorization: Bearer`。 */
 const openaiHttp = createAuthedClient({
   baseUrl: API_BASE,
+  // Never replay a chargeable request on a same-origin 307/308.
+  maxRedirects: 0,
   service: SERVICE,
   auth: { kind: 'bearer' },
   headers: { 'content-type': 'application/json' },
@@ -91,6 +93,7 @@ async function request(ctx: ProviderContext, options: RequestOptions): Promise<u
   const client = options.anthropic === true ? anthropicHttp : openaiHttp
   const { data } = await client.request(ctx, {
     path: options.path,
+    signal: ctx.signal,
     method: options.method ?? 'GET',
     ...(options.body === undefined ? {} : { json: options.body }),
     invalidJsonMessage: 'deepseek returned malformed JSON',

@@ -57,6 +57,8 @@ export interface ProviderHttpRequest {
   readonly responseType?: ResponseType
   /** 额外需要从错误中抹掉的值；常规认证头/query 会自动识别。 */
   readonly sensitiveValues?: readonly string[]
+  /** Optional caller cancellation, composed with the independent provider deadline. */
+  readonly signal?: AbortSignal
   readonly timeoutMs?: number
 }
 
@@ -203,10 +205,7 @@ interface RequestTimeout {
 // 不是“很久后超时”而是几乎立即失败。
 const MAX_TIMEOUT_MS = 2_147_483_647
 
-function requestTimeout(timeoutMs: number | undefined, service: string): RequestTimeout {
-  if (timeoutMs === undefined) {
-    return { cancel: () => {}, race: operation => operation, signal: undefined }
-  }
+function timeoutSignal(timeoutMs: number, service: string): AbortSignal {
   if (
     !Number.isFinite(timeoutMs)
     || !Number.isInteger(timeoutMs)
@@ -218,12 +217,22 @@ function requestTimeout(timeoutMs: number | undefined, service: string): Request
       `${service} timeoutMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`,
     )
   }
-  let signal: AbortSignal
   try {
-    signal = AbortSignal.timeout(timeoutMs)
+    return AbortSignal.timeout(timeoutMs)
   } catch {
     throw new TBError('invalid_argument', `${service} timeoutMs is outside the supported range`)
   }
+}
+
+function cancelled(service: string): TBError {
+  return new TBError('unavailable', `${service} request cancelled`, { retryable: false })
+}
+
+function requestTimeout(timeoutMs: number | undefined, service: string, caller?: AbortSignal): RequestTimeout {
+  if (caller?.aborted) throw cancelled(service)
+  const deadline = timeoutMs === undefined ? undefined : timeoutSignal(timeoutMs, service)
+  const signal = deadline && caller ? AbortSignal.any([deadline, caller]) : deadline ?? caller
+  if (!signal) return { cancel: () => {}, race: operation => operation, signal: undefined }
   // Request/clone 对 AbortSignal 的转发在部分 runtime isolate 里并不可靠；直接监听真源并
   // 与 transport 竞争，既能中止真实 fetch，也能保证 timeout 分类不依赖底层抛错形态。
   let onAbort: () => void
@@ -347,7 +356,7 @@ export function createProviderHttpClient(options: ProviderHttpClientOptions): Pr
       if (hasJson) collectJsonSecrets(request.json, secrets)
 
       if (hasJson && !headers.has('content-type')) headers.set('content-type', 'application/json')
-      const timeout = requestTimeout(request.timeoutMs, options.service)
+      const timeout = requestTimeout(request.timeoutMs, options.service, request.signal)
       const signal = timeout.signal
 
       // timeout 是整个响应消费的 deadline，而不只是“等到响应头”。部分 transport 会很快
@@ -372,6 +381,8 @@ export function createProviderHttpClient(options: ProviderHttpClientOptions): Pr
             return { parsed, response }
           })())
         } catch (error) {
+          // Never forward a caller's abort reason to a provider mapper, log or retry.
+          if (request.signal?.aborted) throw cancelled(options.service)
           // response.text() 在原生 fetch 中可能先因 signal abort 抛错并被 readResponse
           // 归一成 TBError；只要 deadline 已触发，仍必须稳定归类为 timeout。
           if (isTBError(error) && signal?.aborted !== true) throw error
