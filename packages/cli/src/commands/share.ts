@@ -9,11 +9,12 @@ import {
   revokeProjectGrant,
   saveProjectGrant,
 } from '../project/grants'
-import { parsePositiveInt, resolveTarget, withGlobalOpts } from '../args'
 import { projectNameSchema, projectOrigin } from '../project/address'
-import { CliError, requireTarget } from '../http'
+import { parsePositiveInt, withGlobalOpts } from '../args'
+import { deviceGateway } from '../pairingCredentials'
 import { printJson, printLine } from '../output'
 import { resolveDeviceId } from '../deviceId'
+import { CliError } from '../http'
 
 function shareOptions(name: string) {
   return withGlobalOpts(new Command(name))
@@ -31,8 +32,8 @@ function target(opts: ShareTarget) {
   if (opts.sk !== undefined || opts.timeout !== undefined) {
     throw new CliError('--sk and --timeout do not apply to local project shares')
   }
-  const { baseUrl } = requireTarget(resolveTarget(opts))
-  return { origin: projectOrigin(baseUrl), deviceId: resolveDeviceId(opts.deviceId) }
+  const deviceId = resolveDeviceId(opts.deviceId)
+  return { origin: projectOrigin(deviceGateway(deviceId, opts.baseUrl)), deviceId }
 }
 
 function recipient(value: string): string {
@@ -105,8 +106,8 @@ function addShareCommand() {
         ...(expiresAt ? { expiresAt } : {}),
       }, input => approve(input, opts))
       const hint = [
-        `Device: tb connect --projects --device-id ${deviceId} (or on Linux: tb daemon install --projects --device-id ${deviceId})`,
-        `Recipient: tb project open device/${deviceId}/projects/${name}`,
+        `Device: tb connect --projects --device-id ${deviceId} --base-url '${origin}' (or on Linux: tb daemon install --projects --device-id ${deviceId} --base-url '${origin}')`,
+        `Recipient: tb project open device/${deviceId}/projects/${name} --base-url '${origin}'`,
       ].join('\n')
       if (opts.json) printJson({ grant, hint })
       else printLine(`Approved locally: ${summary(grant)}\n${hint}`)

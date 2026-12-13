@@ -10,7 +10,7 @@ npm install -g @tool-bridge/cli
 pnpm add -g @tool-bridge/cli
 ```
 
-也可以把全部 `tb` 子命令编译进一个 Bun 独立二进制，不需要在目标机器安装 Node.js：
+也可以用 Bun 构建设备端独立二进制。启动 Pi 和运行 Node 测试仍有单独的运行时要求。
 
 ```sh
 pnpm --filter @tool-bridge/cli build
@@ -85,31 +85,56 @@ tb help docs/context7            # 节点级 ~help(工具索引)
 tb call docs/context7/resolve-library-id --args '{"query":"react"}'
 ```
 
-## 用 Pi 打开另一台设备上的项目
+## 用设备码连接
 
-本地分支试用时在仓库根运行 `pnpm --filter @tool-bridge/cli build`，用 `node packages/cli/dist/index.js` 代替下文的 `tb`。启动 Pi 要求 Node 22+ 的 npm 版 CLI 和同目录的 `dist/project-pi.js`。本轮验证了 Pi 1.5.2。设备端正文搜索需要 `rg`。设备使用独立二进制时，运行 Node 测试还需要在 PATH 中提供 `node`。
+本地分支试用需要同时更新网关和 CLI。仓库根运行 `pnpm --filter @tool-bridge/cli build`，用 `node packages/cli/dist/index.js` 代替下文的 `tb`。要在同一台机器上完整试一遍，运行 `pnpm --filter @tool-bridge/cli verify:project`，它使用临时网关与独立的管理员、设备、接收方身份，不会连接生产环境。
 
-**先准备两个身份。** 当前版本沿用已配置的网关和密钥。网关地址必须是 HTTPS 根地址，只有回环测试可用 HTTP。管理员在受信任终端执行以下命令，分别保管两次签发的凭据。不要把明文密钥写进参数、共享文件或日志。
+**1. 在要接入的设备上申请。** 使用网关的 HTTPS 根地址。只有本机回环可用 HTTP。若网关由反向代理终止 TLS，请在网关配置中设置对外 HTTPS 的 canonical origin。
 
 ```sh
-tb sk create --owner device:mac --scope 'device/mac/**:register' --register-path device/mac
+tb connect https://bridge.example --device-id mac --pair
+```
+
+未配对且没有显式凭据时，直接运行 `tb connect https://bridge.example` 即可，默认采用本机名称。加 `--pair` 可以明确选择设备码流程，忽略个人档案与环境中的密钥。默认长期有效。只用两小时可在首次申请时加 `--ttl 7200`，接受 60 到 86400 秒，期限从领取算起。
+
+**2. 在已登录的管理端确认。** 在「设备 → 连接设备」中输入终端显示的 8 位代码，或使用下面的 CLI。两种方式都需要 `system/sk` 的 admin 权限。只批准自己正在接入的设备，核对网关、设备 ID、短码和期限。短码五分钟后失效。
+
+```sh
+tb device inspect M7KF-W2QP
+tb device approve M7KF-W2QP
+# 若申请非本人发起，改用 tb device deny M7KF-W2QP
+```
+
+确认后保持设备终端开启，看到 `connected mac -> device/mac` 才说明已经在线。批准和领取不代表设备已经连通。若审批响应丢失，用 `inspect` 核对状态。设备私有领取码和新密钥都不会显示。若领取回执丢失，用 `tb sk list` 核对 `device:mac`，管理员须清理无法使用的密钥后再发起同名配对。
+
+**3. 之后直接重连。** 首次连接只有设备目录，没有文件、命令或通用 Shell。前台按 Ctrl+C 可下线，已保存的配对仍有效。以后运行 `tb connect --device-id mac` 即可。Linux 长期配对可改用 `tb daemon install --device-id mac`。后台安装需要显式执行，限时配对只支持前台。不要让同一设备的两个进程同时争用连接。
+
+- 设备凭据与个人登录档案分开，保存在 `$XDG_CONFIG_HOME/tool-bridge/pairings/devices.json`，未设置时位于 `~/.config/tool-bridge/` 下。文件按当前用户权限保存，不要上传或共享。
+- 设备端先使用命令行或 `TB_BASE_URL` 指定的目标，再找该 ID 唯一的配对，最后才取当前登录档案的地址。多个网关存在同名配对时指定 `--base-url`。管理端和接收方使用自己的登录档案。检查终端里的 `TB_SK` 和 `TB_BASE_URL` 是否指向预期账户。
+- 对已有部署，裸 `tb connect` 不再自动把个人登录档案的密钥拿来注册设备。显式指定专用凭据的旧连接方式仍可用。通用 FS、Shell、结构化命令与自定义挂载继续使用独立的专用设备密钥和设备 ID。
+- 配对密钥的注册范围、设备名和期限固定。管理员可以在密钥页禁用或删除该密钥。禁用可恢复，仍然占用设备名。删除或过期后，还要等待旧设备路由回收才能复用原名。重新配对用 `--pair`，已批准的目录需要重新授权。仅停止某个目录请使用 `tb share revoke`。
+
+## 用 Pi 打开另一台设备上的项目
+
+先完成上面的设备配对。启动 Pi 需要 Node 22+ 的 npm 版 CLI 和同目录的 `dist/project-pi.js`。本轮验证了 Pi 1.5.2。设备端正文搜索需要 `rg`，独立二进制运行 Node 测试还需要 PATH 中的 `node`。
+
+**管理员**可以复用已有的接收方身份，也可以为评审助手签发仅能调用本项目的密钥。只在可信终端接收并保管密钥。设备端只需要接收方的公开密钥 ID，即返回的 UUID。
+
+```sh
 tb sk create --owner agent:reviewer --scope 'device/mac/projects/bridge:read,call'
 ```
 
-在设备和调用端分别使用可信终端。先检查 `TB_SK` 和 `TB_BASE_URL`，它们会覆盖本地档案。使用交互式登录时，先在当前终端运行 `unset TB_SK TB_BASE_URL`，按提示粘贴对应密钥。
-
-**在设备上**，用第一把密钥登录同一个网关。把接收方的公开密钥 ID（第二次返回的 UUID，可由管理员用 `tb sk list` 核对）填入下方变量。不要填写密钥本身。
+**在设备上**，先按 Ctrl+C 结束首次空连接，再授权项目并重连。
 
 ```sh
-tb login --profile device --base-url https://bridge.example
 REVIEWER_ID='<接收方密钥 ID>'
 tb share ./my-repo --device-id mac --name bridge --to "$REVIEWER_ID"
 tb connect --device-id mac --projects
 ```
 
-首次预览后确认。默认长期、只读、不开 Shell。重复相同授权无需再批。前台退出会离线，原授权保留。Linux 用户服务可在分享后用 `tb daemon install --device-id mac --projects` 代替前台连接。请使用独立设备 ID，不与既有普通设备连接争用。新增项目名须重新连接以更新目录。已连接项目每次请求都会检查本地授权。
+首次预览后确认。默认长期、只读、不开 Shell。重复相同授权无需再批。Linux 长期配对可在分享后用 `tb daemon install --device-id mac --projects` 代替前台连接。新增项目名须重新连接以更新目录。已连接项目每次请求都会检查本地授权。
 
-**在调用端**，用第二把密钥登录。先验证绑定再打开会话。日常只需最后一条命令。
+**在调用端**，用接收方的密钥登录，按提示粘贴密钥。先验证绑定再打开会话。日常只需最后一条命令。
 
 ```sh
 tb login --profile reviewer --base-url https://bridge.example
@@ -137,8 +162,7 @@ tb share revoke bridge --device-id mac --to "$REVIEWER_ID"
 
 ## 把 Linux 机器作为 daemon 接入
 
-Linux + systemd 上不需要手写 unit。先用一把只允许注册该设备路径的 Device SK 建立独立
-profile，再一条命令安装用户级服务：
+在 Linux + systemd 上，项目连接可直接复用长期配对。以下示例是另一种配置，用专用设备密钥和独立 ID 提供带白名单的通用 Shell。
 
 ```sh
 tb login --profile device --base-url https://your-gateway.example.com

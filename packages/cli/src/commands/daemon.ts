@@ -96,6 +96,8 @@ Installs a user service, enables login linger, and starts it immediately.
 The resolved gateway/SK are frozen in a private 0600 daemon config; the unit never contains the SK.
 
 Examples:
+  tb daemon install --device-id mac             # paired device, no shares
+  tb daemon install --projects                 # reuse an approved pairing and shares
   tb daemon install --allow git --allow npm
   tb daemon install --path device/build-01 --allow '*' --yes  # trusted machines only
   tb daemon install --no-shell --command-profile ./device-ops.json
@@ -105,6 +107,9 @@ Examples:
       const asJson = Boolean(opts.json)
       await confirmAllowAll(opts)
       const prepared = prepareConnect({ ...opts, url })
+      if (prepared.pairingExpiresAt) {
+        throw new CliError('Temporary pairings must use foreground tb connect. Use a permanent pairing for a daemon.')
+      }
       const status = await installDaemon(prepared)
       if (asJson) printJson(status)
       else {

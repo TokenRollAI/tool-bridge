@@ -5,6 +5,7 @@ import type {
 import { Command } from 'commander'
 import type { Node, Page } from '../types'
 import { collect, parsePageOpts, resolveTarget, withGlobalOpts, withPageOpts } from '../args'
+import { decidePairingCommand, inspectPairingCommand } from './devicePair'
 import { operationMeaning, printDeviceOperation } from '../deviceOutput'
 import { callDirect, CliError, withClient } from '../http'
 import { printJson, printLine, table } from '../output'
@@ -155,6 +156,9 @@ export function deviceCommand() {
   return new Command('device')
     .description('Manage reverse-connected devices')
     .addCommand(deviceLsCommand())
+    .addCommand(inspectPairingCommand())
+    .addCommand(decidePairingCommand('approve'))
+    .addCommand(decidePairingCommand('deny'))
     .addCommand(deviceOperationCommand())
     .addCommand(deviceSessionCommand())
 }

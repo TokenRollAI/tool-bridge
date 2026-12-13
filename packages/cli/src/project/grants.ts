@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import writeFileAtomic from 'write-file-atomic'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod/v4'
+import { devicePairing, pairingExpired } from '../pairingCredentials'
 import { deviceNameSchema, projectOrigin } from './address'
 import { projectResults } from './contract'
 import { configDir } from '../config'
@@ -12,6 +13,7 @@ import { configDir } from '../config'
 const grantSchema = projectResults.info.extend({
   origin: z.string(),
   keyId: z.uuid(),
+  pairingKeyId: z.uuid().optional(),
   root: z.string().refine(isAbsolute),
   dev: z.string(),
   ino: z.string(),
@@ -115,6 +117,9 @@ function sameDirectory(grant: ProjectGrant, current: ReturnType<typeof directory
 export function projectGrantStatus(grant: ProjectGrant): 'active' | 'expired' | 'unavailable' {
   if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) return 'expired'
   try {
+    const pairing = devicePairing(grant.origin, grant.deviceId)
+    if (pairing?.keyId !== grant.pairingKeyId) return 'unavailable'
+    if (pairing && pairingExpired(pairing)) return 'expired'
     assertSeparateRoot(grant)
     if (sameDirectory(grant, directory(grant.root))) return 'active'
   } catch {
@@ -147,7 +152,12 @@ export async function saveProjectGrant(
   confirm: (grant: ProjectGrant) => Promise<void>,
 ): Promise<ProjectGrant> {
   const scope = scopeFor(baseUrl, deviceId)
-  const parsed = grantSchema.safeParse({ ...request, ...scope, ...directory(request.root), binding: randomUUID() })
+  const pairing = devicePairing(scope.origin, deviceId)
+  if (pairing && pairingExpired(pairing)) throw new TBError('permission_denied', 'Device pairing expired. Run tb connect --pair first.')
+  const parsed = grantSchema.safeParse({
+    ...request, ...scope, ...directory(request.root), binding: randomUUID(),
+    ...(pairing ? { pairingKeyId: pairing.keyId } : {}),
+  })
   if (!parsed.success) throw new TBError('invalid_argument', 'Invalid project share')
   const grant = parsed.data
   const lookup = (grants: ProjectGrant[]) => {
@@ -158,10 +168,11 @@ export async function saveProjectGrant(
     return peers.find(g => g.keyId === grant.keyId)
   }
   const previous = lookup(load(scope))
-  if (previous && !previous.expiresAt && grant.expiresAt) {
+  const sameIdentity = previous?.pairingKeyId === grant.pairingKeyId
+  if (sameIdentity && previous && !previous.expiresAt && grant.expiresAt) {
     throw new TBError('conflict', 'A permanent share already exists. Revoke it first or use a different key ID for temporary access.')
   }
-  if (!previous || !covers(previous, grant)) {
+  if (!previous || !sameIdentity || !covers(previous, grant)) {
     await confirm(grant)
   } else if (covers(grant, previous) && projectGrantStatus(previous) === 'active') {
     return previous

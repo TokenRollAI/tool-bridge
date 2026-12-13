@@ -8,6 +8,7 @@ import {
 } from '@tool-bridge/core'
 import { createStructuredCommandRuntime } from '@tool-bridge/core/node'
 import { listProjectGrants, type ProjectGrant, requireProjectGrant } from './grants'
+import { devicePairing } from '../pairingCredentials'
 import { projectInputs } from './contract'
 import { projectOrigin } from './address'
 import { ProjectFiles } from './files'
@@ -83,9 +84,12 @@ function projectOperations(first: ProjectGrant) {
     })
 }
 
-export function createProjectRuntime(baseUrl: string, deviceId: string) {
+export function createProjectRuntime(baseUrl: string, deviceId: string, deviceKey?: string) {
   const origin = projectOrigin(baseUrl)
+  const pairing = devicePairing(origin, deviceId)
+  if (pairing && pairing.secret !== deviceKey) throw new TBError('permission_denied', 'Projects require the current device pairing.')
   const grants = listProjectGrants(origin, deviceId)
+  if (grants.some(g => g.pairingKeyId !== pairing?.keyId)) throw new TBError('conflict', 'Device pairing changed. Reconnect.')
   if (!grants.length) throw new TBError('not_found', 'No active shares for this gateway and device. Run tb share first.')
   const projects = new Map<string, { first: ProjectGrant, name: string, ops: ReturnType<typeof projectOperations> }>()
   const nodes: NonNullable<DeviceExpose['nodes']> = []
@@ -117,7 +121,7 @@ export function createProjectRuntime(baseUrl: string, deviceId: string) {
         }
         const grant = requireProjectGrant(origin, deviceId, project.name, ctx.caller.keyId)
         const { first } = project
-        if (grant.root !== first.root || grant.ino !== first.ino || grant.dev !== first.dev
+        if (grant.pairingKeyId !== first.pairingKeyId || grant.root !== first.root || grant.ino !== first.ino || grant.dev !== first.dev
           || grant.birthtimeNs !== first.birthtimeNs || (command !== 'info' && grant.binding !== call.arguments.binding)) {
           throw new TBError('conflict', 'Project binding changed. Inspect the project and reopen it.')
         }

@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openProject, projectPath } from '../project/client'
 import { projectNetworkCommand } from '../project/network'
-import { resolveTarget, withGlobalOpts } from '../args'
+import { deviceApiTarget } from '../pairingCredentials'
 import { printJson, printLine } from '../output'
 import { CliError, type Target } from '../http'
+import { withGlobalOpts } from '../args'
 
 /** No user arguments, @file expansion, local repository hooks or default local tools in a remote launch. */
 async function startPi(path: string, target: Target, binding: string, check: boolean): Promise<void> {
@@ -78,7 +79,7 @@ export function projectCommand() {
     .argument('<path>', 'device/<device-id>/projects/<name>')
     .description('Check your current device grant without opening an agent')
     .action(async (path, opts) => {
-      const { info } = await openProject(resolveTarget(opts), path)
+      const { info } = await openProject(deviceApiTarget(opts), path)
       if (opts.json) printJson(info)
       else printLine([
         `Remote: ${info.deviceId} / ${info.name}`,
@@ -96,7 +97,7 @@ export function projectCommand() {
         throw new CliError('Interactive Pi needs a terminal. Use --check for an unattended test.')
       }
       const path = projectPath(value)
-      const target = resolveTarget(opts)
+      const target = deviceApiTarget(opts)
       const { info } = await openProject(target, path)
       await startPi(path, target, info.binding, Boolean(opts.check))
       if (opts.check) {

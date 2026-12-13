@@ -3,7 +3,7 @@ import ReconnectingWebSocket from 'partysocket/ws'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startDeviceConnection } from '../src/deviceRuntime'
+import { runDeviceConnection, startDeviceConnection } from '../src/deviceRuntime'
 import { CliError } from '../src/http'
 import { runCli } from './cliHarness'
 
@@ -189,6 +189,25 @@ describe('网关拒绝帧(error + close 1008)', () => {
 })
 
 describe('SDK device supervisor 的 Node adapter', () => {
+  it('ends a temporary foreground connection at its deadline, even when idle', async () => {
+    vi.useFakeTimers()
+    try {
+      const states: string[] = []
+      const running = runDeviceConnection({
+        baseUrl: 'https://gw.example', sk: 'tbk_temp', deviceId: 'temp', expose: {},
+        pairingExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+        onStateChange: state => states.push(state),
+      })
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(states).not.toContain('closed')
+      await vi.advanceTimersByTimeAsync(1)
+      await running
+      expect(states).toContain('closed')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('原样发送 legacy expose，保留 shell device kind 与 fs readOnly 服务端语义', async () => {
     const root = tmpConfig
     if (root === undefined) throw new Error('missing temp root')
