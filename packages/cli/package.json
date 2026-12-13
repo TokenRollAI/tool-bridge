@@ -1,6 +1,6 @@
 {
   "name": "@tool-bridge/cli",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "description": "tb \u2014 Tool Bridge CLI: one gateway for HTBP/MCP/HTTP tools, contexts, and device shells",
   "type": "module",
   "license": "MIT",
@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.7.0",
+    "@modelcontextprotocol/server": "catalog:",
     "commander": "~15.0.0",
     "ignore": "^7.0.6",
     "marked": "^15.0.12",
@@ -51,6 +52,7 @@
   "devDependencies": {
     "@commander-js/extra-typings": "15.0.0",
     "@hono/node-server": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
     "@tool-bridge/app": "workspace:*",
     "@tool-bridge/core": "workspace:*",
     "@tool-bridge/sdk": "workspace:*",

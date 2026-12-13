@@ -93,6 +93,25 @@ describe('Pi project adapter', () => {
     })
   })
 
+  it('shows the reviewed revision and cannot invoke edits or shell escape from a review', async () => {
+    const { project, emit, run, pi, ctx } = fixture()
+    project.info.editable = false
+    project.info.commands = []
+    const revision = 'tb-project-v1:' + '1'.repeat(64)
+    open.mockResolvedValue({ ...project, review: { revision } })
+    await emit('session_start')
+    expect(pi.getActiveTools()).toEqual(['read', 'ls', 'grep'])
+    expect(ctx.ui.setStatus).toHaveBeenCalledWith('tool-bridge', expect.stringContaining('review 111111111111'))
+    expect(emit('before_agent_start', { systemPrompt: '' })).toMatchObject({ systemPrompt: expect.stringContaining(revision) })
+    await expect(emit('user_bash', { command })).rejects.toThrow('not allowed')
+    await expect(run('edit', { path, edits })).rejects.toThrow('disabled')
+    await expect(run('bash', { command })).rejects.toThrow('disabled')
+    project.read.mockRejectedValueOnce(new Error('Project revision changed'))
+    await expect(run('read', { path })).rejects.toThrow('revision changed')
+    expect(project.run).not.toHaveBeenCalled()
+    expect(project.edit).not.toHaveBeenCalled()
+  })
+
   it('requires a prior read, checks versions and rejects stale edits until a new read', async () => {
     const { project, emit, run } = fixture()
     await emit('session_start')

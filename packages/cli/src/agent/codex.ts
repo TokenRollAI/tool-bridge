@@ -4,7 +4,7 @@ import { CliError } from '../http'
 
 // Resolve the local Codex installation and its session store. Never forward
 // gateway credentials, session proofs, provider secrets, or remote overrides.
-function codexEnv(): NodeJS.ProcessEnv {
+export function codexEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const key of [
     'PATH', 'HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',

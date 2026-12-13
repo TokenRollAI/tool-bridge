@@ -120,8 +120,8 @@ function readProof(file: string, target: Account) {
   return { stat, proof }
 }
 
-// Waiting for a notification must not hold the lock used by claim, heartbeat and close.
-export function watchSession(target: Account, file: string) {
+// Long-running subscribers and Pi must not hold the lock used by claim, heartbeat and close.
+export function readSessionProof(target: Account, file?: string) {
   return locked(file, false, async path => readProof(path, target).proof)
 }
 

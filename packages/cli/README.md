@@ -162,7 +162,7 @@ tb assistant name --tools-file tools.json --deepseek models/deepseek
 
 ## 委托一次评审
 
-两端使用同一 HTTPS 网关，各自登录。只有接收工作的一方需要注册。以下示例中，评审者需要 `system/agent/reviewer:register`，发起方需要 `system/agent/reviewer:read,call`。若要检查实际项目，请另外批准评审者的目录权限。委托只传递任务说明和可选的资源引用，不会转交凭据、复制文件或授予访问权。
+两端使用同一 HTTPS 网关，各自登录。只有接收工作的一方需要注册。以下示例中，评审者需要 `system/agent/reviewer:register`，发起方需要 `system/agent/reviewer:read,call`。要核验共享项目 `bridge`，设备需以 `--projects` 在线，两方都要有 `device/mac/projects/bridge:read,call`，并分别获得设备端 `tb share` 批准。给评审者只读权限就够了。委托不转交凭据，也不授权访问。
 
 **接收方**先登记一次，再为当前窗口开启会话。会话文件放在项目外的私有目录中。每个接收窗口使用独立文件。
 
@@ -176,12 +176,11 @@ tb agent open reviewer
 
 ```sh
 tb agent ls --name reviewer
-tb delegate agent://reviewer '核对价格计算改动并给出测试结果' \
-  --reference context://bridge --revision a1b2c3
+tb delegate agent://reviewer '核对价格计算改动和测试覆盖' --project bridge
 tb task ls --box sent
 ```
 
-发起后会得到任务 ID 和请求 ID。资源地址和版本要一起提供，也可以都省略。版本是发起方声明的核对依据，网关不会冻结目录或自动验证版本。内容较长时，用 `--instruction-file review.md` 替代命令行中的任务说明。
+发起后会得到任务 ID、请求 ID、设备地址、可见文本的摘要、文件数和字节数。`--project` 接受短名或 `context://bridge`。若重名或发现不完整，请核实后使用 `--project device://mac/projects/bridge`。内容较长时，用 `--instruction-file review.md` 替代命令行中的任务说明。
 
 **接收方**在原窗口主动查看并领取任务。只有领取成功的窗口可以完成或拒绝。核对发起人、资料权限和实际版本后再执行。注册和开启会话都不会自动运行模型或命令。
 
@@ -189,10 +188,29 @@ tb task ls --box sent
 tb task ls
 TASK_ID='<任务 ID>'
 tb task claim "$TASK_ID"
-# 执行评审后提交报告，无法执行时可改用 tb task decline "$TASK_ID" '缺少读取权限'
+# 二选一，进入评审后只需使用相对路径
+tb task open "$TASK_ID" --codex
+# tb task open "$TASK_ID"    # Pi
+# 退出后回到原窗口，提交本地准备好的报告
 tb task complete "$TASK_ID" --report-file report.md
 tb agent close
 ```
+
+| 入口 | 评审时可用的操作 | 不调用模型的检查 |
+|---|---|---|
+| Codex CLI | 以当前保存的 `tb login` 身份新开窗口，`tb_review` 提供 `ls`、`read`、`grep` | `tb task open "$TASK_ID" --codex --check` 核验项目和 Codex 生效配置 |
+| Pi | 隔离窗口内的原生 `ls`、`read`、`grep` | `tb task open "$TASK_ID" --check` 实际启动离线 Pi 验证工具 |
+| 已有终端 | `tb task ls-files "$TASK_ID"`、`tb task grep "$TASK_ID" price --literal`、`tb task read "$TASK_ID" src/price.ts`，可加 `--json` | `tb task check "$TASK_ID"` 核验项目 |
+
+Codex 使用本次启动的临时配置，保留本地 Codex 登录。它以只读沙箱运行，关闭内置 Shell 和网页搜索，通过 [MCP 标准输入输出](https://developers.openai.com/codex/mcp/) 启动 `tb task mcp <任务 ID>`。不修改全局配置，也不会给已有线程追加工具。用户另行配置的其他 MCP 服务和扩展仍可能可用。使用单独的评审身份，并核对宿主已有权限。现有终端的网络受限时，优先从已登录的终端启动该窗口。
+
+两种宿主都不自动发送任务正文。开始评审时自行给出要核对的问题。评审工具只读，没有编辑、Shell 或本地回退。普通 `tb project open` 是独立的实时项目入口，按已有授权提供操作，不绑定评审版本。
+
+设备按当前工作副本计算摘要，包含可见目录、路径及最多 256 KiB 的单个 UTF-8 文本文件。忽略项、隐藏文件、受保护的文件名、链接、二进制和过大的文件不在范围内。每次核验都重新扫描。超过 32 MiB 检查预算、8,192 个条目或 32 层时，请共享更小的目录。没有冻结 Git 提交或保存历史副本。
+
+- 发送、首次领取、每次读取和交付时核验。待领取时版本变化，发起方可取消并另发。领取后发现不一致，保留草稿，运行 `tb task decline "$TASK_ID" '项目已变，请按新版本重发'`。设备暂时离线时可等重连后再核验。
+- 纯文字委托省去 `--project` 即可。需要自行核对其他资料时可改用 `--reference context://bridge --revision a1b2c3`。这对参数不能和 `--project` 混用。
+- 请一起升级设备、网关与客户端并重连设备。旧设备缺少核验能力时会拒绝创建项目评审。
 
 **发起方**用 `tb task get <任务 ID>` 查看状态和报告。只在待领取时可以用 `tb task cancel <任务 ID>` 取消。
 

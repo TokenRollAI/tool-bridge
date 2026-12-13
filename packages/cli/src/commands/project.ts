@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { Command } from 'commander'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openProject, projectPath } from '../project/client'
+import { openProject, type ProjectAccess, projectPath } from '../project/client'
 import { projectNetworkCommand } from '../project/network'
 import { deviceApiTarget } from '../pairingCredentials'
 import { projectNameSchema } from '../project/address'
@@ -16,14 +16,15 @@ import { uniqueResource } from './discover'
 import { withGlobalOpts } from '../args'
 
 /** No user arguments, @file expansion, local repository hooks or default local tools in a remote launch. */
-async function startPi(path: string, target: Target, binding: string, check: boolean): Promise<void> {
+export async function startPi(path: string, target: Target, access: ProjectAccess, check: boolean): Promise<void> {
   const extension = fileURLToPath(new URL('./project-pi.js', import.meta.url))
   if (!existsSync(extension)) throw new CliError('Pi extension missing. Use the built npm CLI with dist/project-pi.js.')
   const cwd = await mkdtemp(join(tmpdir(), 'tb-pi-'))
   try {
     const env: NodeJS.ProcessEnv = { ...process.env, TB_PROJECT_PATH: path, TB_PROJECT_READY_FD: '3' }
-    delete env.TB_SK
-    delete env.TB_BASE_URL
+    for (const key of Object.keys(process.env)) {
+      if (key.startsWith('TB_') && key !== 'TB_PROJECT_PATH' && key !== 'TB_PROJECT_READY_FD') delete env[key]
+    }
     const child = spawn('pi', [
       '--no-builtin-tools', '--no-extensions', '--no-mcp', '--no-skills', '--no-prompt-templates',
       '--no-themes', '--no-context-files', '--no-approve', '--no-session', '-e', extension,
@@ -68,7 +69,7 @@ async function startPi(path: string, target: Target, binding: string, check: boo
         clearTimeout(timer)
         if (check) child.kill()
       })
-      secret.end(JSON.stringify({ ...target, binding }))
+      secret.end(JSON.stringify({ ...target, ...access }))
     })
   } finally {
     await rm(cwd, { recursive: true, force: true })
@@ -77,7 +78,7 @@ async function startPi(path: string, target: Target, binding: string, check: boo
 
 const projectArgument = 'Project name, context://<name>, device://<device-id>/projects/<name> or device/<device-id>/projects/<name>'
 
-async function resolveProject(target: Target, input: string) {
+export async function resolveProject(target: Target, input: string) {
   if (input.startsWith('device/')) return projectPath(input)
   const ref = parseResourceUri(input)
   if (ref?.kind === 'device') return projectPath(`device/${ref.name}/${ref.selector ?? ''}`)
@@ -121,7 +122,7 @@ export function projectCommand() {
       const target = deviceApiTarget(opts)
       const path = await resolveProject(target, value)
       const { info } = await openProject(target, path)
-      await startPi(path, target, info.binding, Boolean(opts.check))
+      await startPi(path, target, { binding: info.binding }, Boolean(opts.check))
       if (opts.check) {
         if (opts.json) printJson({ ok: true, path, info })
         else printLine(`Pi remote tools ready: ${path}`)
