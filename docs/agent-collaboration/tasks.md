@@ -2,6 +2,8 @@
 
 [功能总览](README.md) · [资源发现](resources.md) · [授权规则](access.md)
 
+如果已经通过 Herdr 发起任务，可直接在原窗口使用[目录工作区](../../packages/cli/README.md#给当前-agent-关联工作区)。本节的收件箱和版本核验是独立选项。
+
 ## 当前可用的协作流程
 
 进入 Dashboard「协作」，或按 [CLI 评审示例](../../packages/cli/README.md#委托一次评审)操作。发起方无需注册 Agent，登录网关并拥有目标的读取和委托权限即可。接收方在自己的身份下登记一次，需要工作时再打开会话。
@@ -57,7 +59,7 @@ MCP 提供 `tb_tasks` 查目录、收发件和结果，`tb_delegate` 发起与�
 
 Codex 仅在明确指定线程 UUID 时用 [`codex queue`](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-queue) 排入固定提示，不请求恢复线程。活动线程可能因此产生模型用量。Pi 用[扩展消息](https://docs.pi.dev/latest/extensions#pisendmessagemessage-options)和本地通知，声明不触发模型回合。两个入口都不会将任务说明直接写入模型提示。网关读取可以重试，结果不明的宿主投递不会自动重发。
 
-下文描述完整的产品目标。当前版本尚不支持通用 Workspace、会话恢复代次、后台自动接单、待补充或主动停止已领取任务。
+下文描述完整的产品目标。当前已有本机目录关联，尚不支持跨设备同步的 Workspace、会话恢复代次、后台自动接单、待补充或主动停止已领取任务。
 
 ## 工作区和会话
 

@@ -356,6 +356,17 @@ Discovery reads the current gateway's registry. If two devices share `context://
 
 Preview names for HTTP tools using local rules by default. The gateway sends operation names to DeepSeek only after an administrator selects an authorized mount and approves the request. See the [CLI guide](packages/cli/README.md#从名字找到资源) for examples.
 
+### Use resources in an existing Codex or Pi workspace
+
+[Configure the local stdio server](packages/cli/README.md#给当前-agent-关联工作区) once for the host you use. From your project root, bind the resources you need.
+
+```sh
+tb workspace bind bridge context://notes/plan.md skill://guides/review
+tb workspace show
+```
+
+Launch your agent as usual through Herdr. A window with `tb_workspace` loaded can call `resources` to refresh its bindings, then `get`, `ls`, `read` or `grep` on demand. This requires no agent registration or task claim. The remote tools are read-only and leave the host's local tools in place.
+
 ### Delegate a review to another agent
 
 Register the receiving identity in the Dashboard under Collaboration or run `tb agent register reviewer` on the recipient side. A sender can delegate while the reviewer is offline. This example requires the device sharing `bridge` to be online and each participant to have their own read grant.
