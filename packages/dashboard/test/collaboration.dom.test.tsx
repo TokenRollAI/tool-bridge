@@ -1,5 +1,5 @@
-import type { AgentProfile, AgentTask, TaskCreateInput } from '@tool-bridge/sdk/client'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { AgentProfile, AgentTask, ResourceHit, TaskCreateInput } from '@tool-bridge/sdk/client'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentWindowProvider } from '@/components/collaboration/AgentWindow'
@@ -27,6 +27,18 @@ const pending: AgentTask = {
   recipientId: reviewer.id, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   expiresAt: expiry(), instruction: '检查项目 <script>run()</script>', reference: 'tool://git/status',
   version: 'rev-123', state: 'pending',
+}
+
+const bound = { uri: 'device://mac/projects/bridge', revision: 'tb-project-v1:' + 'a'.repeat(64), files: 4, bytes: 2048 }
+const claimed: AgentTask = { ...pending, reference: undefined, version: undefined, project: bound, state: 'claimed', claimantId: sessionId }
+const fileText = 'private preview\nconst keyword = "<script>run()</script>"\n'
+const fileResult = { action: 'read', revision: bound.revision, content: fileText, version: 'v1' }
+function projectHit(deviceId: string, presence: ResourceHit['presence'] = 'online'): ResourceHit {
+  return { kind: 'context', name: 'bridge', uri: 'context://bridge', path: 'device/' + deviceId + '/projects/bridge', deviceId, presence, project: true }
+}
+
+function conflict() {
+  return Response.json({ code: 'conflict', message: 'private version metadata', retryable: false }, { status: 409 })
 }
 
 let cache: QueryClient
@@ -74,16 +86,31 @@ beforeEach(() => {
   fetcher.mockImplementation(async (url, options) => {
     const body = JSON.parse(String(options?.body))
     switch (String(url).slice(origin.length)) {
+      case '/~discover':
+        return Response.json({ items: [projectHit('mac'), projectHit('linux')], partial: false, state: 'found' })
       case '/~agents/list': return Response.json({ items: [reviewer] })
       case '/~agents/register': return Response.json(reviewer)
       case '/~agents/open':
       case '/~agents/heartbeat': return Response.json({ ...proof, expiresAt: expiry() })
       case '/~agents/close': return Response.json({ closed: true })
       case '/~tasks/list': return Response.json({ items: task ? [task] : [] })
-      case '/~tasks/create':
-        task = { ...pending, reference: undefined, version: undefined, ...body as TaskCreateInput }
+      case '/~tasks/create': {
+        const { project, ...input } = body as TaskCreateInput
+        task = { ...pending, reference: undefined, version: undefined, ...input, project: project ? { ...bound, uri: project } : undefined }
         return Response.json(task)
+      }
       case '/~tasks/get': return Response.json(task)
+      case '/~tasks/review': {
+        const { revision } = bound
+        if (body.action === 'list') {
+          const entries = body.path ? [{ kind: 'file', name: 'index.ts' }] : [{ kind: 'directory', name: 'src' }, { kind: 'file', name: 'notes.txt' }]
+          return Response.json({ action: 'list', revision, entries, truncated: false })
+        }
+        if (body.action === 'grep') {
+          return Response.json({ action: 'grep', revision, matches: [{ path: 'src/index.ts', line: 2, text: 'const keyword' }], truncated: true })
+        }
+        return Response.json(fileResult)
+      }
       case '/~tasks/cancel':
         task = { ...pending, ...task, state: 'cancelled' }
         return Response.json(task)
@@ -107,6 +134,213 @@ afterEach(() => {
 })
 
 describe('Agent collaboration workspace', () => {
+  it('reads only on demand, searches literal text and rechecks the selected file without caching', async () => {
+    task = claimed
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await screen.findByText(bound.revision)
+    expect(calls('/~tasks/review')).toEqual([])
+    await click('查看项目文件')
+    await click('打开目录 src')
+    await click('读取文件 index.ts')
+    expect((await screen.findByLabelText('文件正文')).textContent).toBe(fileText)
+    expect(document.querySelector('script')).toBeNull()
+    await click('上一级')
+    await click('根目录')
+    await screen.findByText('notes.txt')
+    fill('项目关键词', 'keyword')
+    await click('搜索')
+    await screen.findByText(/结果不完整/)
+    await click('读取文件 src/index.ts 第 2 行')
+    const body = await screen.findByLabelText('文件正文')
+    expect(body.querySelector('mark')?.textContent).toContain('const keyword')
+    const base = { id: claimed.id, session: proof }
+    expect(calls('/~tasks/review')).toEqual([
+      { ...base, action: 'list' },
+      { ...base, action: 'list', path: 'src' },
+      { ...base, action: 'read', path: 'src/index.ts' },
+      { ...base, action: 'list', path: 'src' },
+      { ...base, action: 'list' },
+      { ...base, action: 'grep', pattern: 'keyword', literal: true, ignoreCase: true, limit: 40 },
+      { ...base, action: 'read', path: 'src/index.ts' },
+    ])
+    const cached = JSON.stringify(cache.getQueriesData({}))
+    for (const value of [token, 'private preview', 'keyword']) expect(cached).not.toContain(value)
+    expect(cache.getMutationCache().getAll()).toHaveLength(0)
+    expect(write).not.toHaveBeenCalled()
+    await click('刷新状态')
+    await screen.findByText('查看项目文件')
+    expect(document.body.textContent).not.toContain('private preview')
+    expect(calls('/~tasks/review')).toHaveLength(7)
+  })
+
+  it('clears prior content and refuses a mismatched revision, denied response or a late reply after identity change', async () => {
+    task = claimed
+    const view = render(page())
+    await openWindow()
+    await click('查看委托')
+    await click('查看项目文件')
+    await click('读取文件 notes.txt')
+    await screen.findByLabelText('文件正文')
+    fill('项目关键词', 'keyword')
+    fetcher.mockResolvedValueOnce(Response.json({
+      action: 'grep', revision: 'tb-project-v1:' + 'f'.repeat(64), truncated: false,
+      matches: [{ path: 'other.ts', line: 1, text: 'wrong revision' }],
+    }))
+    await click('搜索')
+    await screen.findByText(/请刷新状态并核对委托版本/)
+    expect(document.body.textContent).not.toContain('wrong revision')
+    expect(document.body.textContent).not.toContain('private preview')
+    await click('根目录')
+    await screen.findByText('notes.txt')
+    fetcher.mockResolvedValueOnce(Response.json({ code: 'permission_denied', message: token, retryable: false }, { status: 403 }))
+    await click('读取文件 notes.txt')
+    await screen.findByText(/读取失败/)
+    expect(document.body.textContent).not.toContain(token)
+    await click('根目录')
+    await screen.findByText('notes.txt')
+    let resolve!: (value: Response) => void
+    fetcher.mockImplementationOnce(() => new Promise<Response>((done) => {
+      resolve = done
+    }))
+    await click('读取文件 notes.txt')
+    await waitFor(() => expect(resolve).toBeDefined())
+    view.rerender(page({ ...account, revision: 2, conn: { ...profile, sk: 'tbk_other' } }))
+    await act(async () => resolve(Response.json(fileResult)))
+    expect(document.body.textContent).not.toContain('private preview')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('limits project reads to the claimant and removes the viewer after delivery', async () => {
+    task = { ...claimed, claimantId: crypto.randomUUID() }
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await screen.findByText(/只有领取任务的会话/)
+    expect(screen.queryByText('查看项目文件')).toBeNull()
+    await click('关闭')
+    task = claimed
+    await click('已发出', 'tab')
+    await click('查看委托')
+    await screen.findByText(bound.revision)
+    expect(screen.queryByText('查看项目文件')).toBeNull()
+    await click('关闭')
+    await click('收件箱', 'tab')
+    await click('查看委托')
+    await click('查看项目文件')
+    await click('读取文件 notes.txt')
+    await screen.findByLabelText('文件正文')
+    fill('报告或拒绝原因', '已核对')
+    await click('提交报告')
+    await screen.findByText('交付报告')
+    expect(screen.queryByText('查看项目文件')).toBeNull()
+    expect(document.body.textContent).not.toContain('private preview')
+  })
+
+  it('binds only explicitly selected physical projects, retries the same URI idempotently and shows the returned digest', async () => {
+    render(page())
+    await screen.findByText('暂无收到的委托')
+    await click('发起委托')
+    fill('接收方', 'reviewer')
+    fill('任务说明', 'review')
+    fill('资源引用（可选）', 'context://bridge')
+    fill('资源版本', 'manual')
+    expect(calls('/~discover')).toHaveLength(0)
+    await click('核验项目版本', 'checkbox')
+    await screen.findByText(/有同名项目/)
+    expect(calls('/~discover')).toEqual([{ project: true, kind: 'context', limit: 40 }])
+    expect(screen.queryByLabelText('资源版本')).toBeNull()
+    await click('发送委托')
+    expect(calls('/~tasks/create')).toHaveLength(0)
+    await click('device://linux/projects/bridge')
+    fetcher.mockRejectedValueOnce(new Error('lost reply'))
+    await click('发送委托')
+    await screen.findByText(/无法确认结果/)
+    await click(bound.uri)
+    fetcher.mockRejectedValueOnce(new Error('lost reply'))
+    await click('发送委托')
+    await waitFor(() => expect(calls('/~tasks/create')).toHaveLength(2))
+    await click('取消')
+    await click('发起委托')
+    await click(bound.uri)
+    await click('发送委托')
+    await screen.findByText('待领取')
+    const [first, second, retry] = calls('/~tasks/create')
+    expect(first.project).toBe('device://linux/projects/bridge')
+    expect(first.requestId).not.toEqual(second.requestId)
+    expect(second).toEqual({ to: reviewer.uri, instruction: 'review', requestId: expect.any(String), project: bound.uri })
+    expect(retry).toEqual(second)
+    await click('查看委托')
+    await screen.findByText(bound.revision)
+    expect(screen.getByText(bound.uri)).toBeDefined()
+    expect(screen.getByText('4 个文本文件 · 2,048 字节')).toBeDefined()
+    expect(screen.getByText(/非 Git 提交/)).toBeDefined()
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('warns about incomplete searches, filters stale and mismatched devices, and clears hidden selections after a failed search', async () => {
+    render(page())
+    await screen.findByText('暂无收到的委托')
+    await click('发起委托')
+    fill('接收方', 'reviewer')
+    fill('任务说明', 'review')
+    fill('资源引用（可选）', 'context://bridge')
+    fill('资源版本', 'manual')
+    fetcher.mockResolvedValueOnce(Response.json({
+      items: [projectHit('mac'), projectHit('old', 'offline'), projectHit('slow', 'stale'), { ...projectHit('wrong'), deviceId: 'other' }],
+      state: 'partial', partial: true,
+    }))
+    await click('核验项目版本', 'checkbox')
+    await screen.findByText(/结果不完整/)
+    expect(within(screen.getByRole('list', { name: '在线项目' })).getAllByRole('button')).toHaveLength(1)
+    await click(bound.uri)
+    fill('项目名称或设备地址', 'other')
+    fetcher.mockResolvedValueOnce(Response.json({ code: 'permission_denied', message: token, retryable: false }, { status: 403 }))
+    await click('查找项目')
+    await screen.findByText(/当前连接无权发现项目/)
+    expect(calls('/~discover').at(-1).query).toBe('other')
+    expect(document.body.innerHTML).not.toContain(token)
+    await click('发送委托')
+    expect(calls('/~tasks/create')).toHaveLength(0)
+    await click('核验项目版本', 'checkbox')
+    await click('发送委托')
+    await screen.findByText('待领取')
+    expect(calls('/~tasks/create')[0]).toEqual({
+      to: reviewer.uri, instruction: 'review', requestId: expect.any(String), reference: 'context://bridge', version: 'manual',
+    })
+  })
+
+  it('keeps the task and report intact on revision conflict and accepts a separate decline reason', async () => {
+    task = { ...pending, project: bound, reference: undefined, version: undefined }
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await screen.findByText(bound.revision)
+    fetcher.mockResolvedValueOnce(conflict())
+    await click('领取任务')
+    await screen.findByText(/请联系委托方取消原任务/)
+    expect(screen.queryByLabelText('报告或拒绝原因')).toBeNull()
+    await click('领取任务')
+    await screen.findByLabelText('报告或拒绝原因')
+    await click('查看项目文件')
+    await click('读取文件 notes.txt')
+    await screen.findByLabelText('文件正文')
+    fill('报告或拒绝原因', '原始评审')
+    fetcher.mockResolvedValueOnce(conflict())
+    await click('提交报告')
+    await screen.findByText(/可填写原因并拒绝任务/)
+    expect(document.body.textContent).not.toContain('private preview')
+    expect(screen.queryByText('查看项目文件')).toBeNull()
+    expect((screen.getByLabelText('报告或拒绝原因') as HTMLTextAreaElement).value).toBe('原始评审')
+    expect(document.body.textContent).not.toContain('private version metadata')
+    fill('报告或拒绝原因', '版本已变化，请重新发起。')
+    await click('拒绝任务')
+    await click('确认拒绝')
+    await screen.findByText('拒绝原因')
+    expect(calls('/~tasks/decline')).toEqual([{ id: pending.id, session: proof, report: '版本已变化，请重新发起。' }])
+  })
+
   it('targets an exact session, pairs the resource and version, and reuses a lost request after reopening', async () => {
     render(page())
     await screen.findByText('暂无收到的委托')
