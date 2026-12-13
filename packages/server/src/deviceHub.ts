@@ -24,6 +24,7 @@ import {
   encodeDeviceFrame,
   identify,
   isTBError,
+  KEY_DEVICE_META,
   type MutableSearchIndex,
   NodeRegistryStore,
   type StateStore,
@@ -49,7 +50,6 @@ export type DeviceLocalCall = (
 ) => Promise<DeviceCallAttempt>
 
 export const DEVICE_WS_PATH = '/system/device/ws'
-const KEY_DEVICE_META = 'devicemeta:'
 const DEFAULT_HEARTBEAT_MS = 30_000
 
 interface DeviceMeta {
@@ -86,6 +86,7 @@ interface Conn {
   keyId?: string
   /** hello 落库后的挂载路径;invoke 热路径复核 register 授权收紧用。 */
   mountPath?: TreePath
+  paired?: boolean
   session: DeviceGatewaySession
   ws: WebSocket
 }
@@ -398,7 +399,7 @@ export class DeviceHub {
     hello: { deviceId: string, expose: DeviceMetaExpose, mountPath?: TreePath },
   ): Promise<void> {
     const now = new Date().toISOString()
-    const { mountPath, keyId, searchIndexed } = await processDeviceHello({
+    const { mountPath, keyId, searchIndexed, paired } = await processDeviceHello({
       store: this.store,
       authorization: conn.authorization,
       deviceIdHint: conn.deviceId,
@@ -412,6 +413,7 @@ export class DeviceHub {
     const meta: DeviceMeta = { deviceId: conn.deviceId, mountPath, keyId, connectedAt: now }
     await this.store.put(KEY_DEVICE_META + conn.deviceId, meta)
     conn.advertises = advertisedRoutes(hello.expose)
+    conn.paired = paired
     conn.keyId = keyId
     conn.mountPath = mountPath
     this.cancelReclaim(conn.deviceId)
@@ -503,6 +505,15 @@ export class DeviceHub {
       }
       conn.isAlive = false
       conn.ws.ping()
+      // A paired device with zero shared projects may never receive a call.
+      // Do not let an expired or revoked credential keep reporting as online.
+      if (conn.paired && conn.keyId && conn.mountPath) {
+        void reverifyDeviceAuthority({
+          store: this.store, keyId: conn.keyId, mountPath: conn.mountPath, authorization: conn.authorization,
+        }).then((valid) => {
+          if (!valid && this.activeByDevice.get(conn.deviceId) === conn) conn.session.reject(TBError.unauthenticated())
+        }).catch(() => conn.ws.terminate())
+      }
     }
   }
 }

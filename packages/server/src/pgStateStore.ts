@@ -13,7 +13,10 @@
  */
 
 import type { ISql, Sql } from 'postgres'
-import { prefixUpperBound, type StateStore, TBError, type TreeNode } from '@tool-bridge/core'
+import {
+  canIssueDeviceKey, KEY_DEVICE_META, KEY_DEVICE_OWNER, KEY_NODE, KEY_PAIRINGS, KEY_SK_HASH, KEY_SK_ID,
+  type PairingCommit, prefixUpperBound, type SecretKey, type StateStore, TBError, type TreeNode,
+} from '@tool-bridge/core'
 
 const DEFAULT_LIST_LIMIT = 1000
 
@@ -111,6 +114,35 @@ export class PgStateStore implements StateStore {
         await this.syncContextReference(tx, key, next.config)
       }
       return next
+    })
+  }
+
+  // A lost HTTPS response must never allow a second SK to be issued on another replica.
+  async commitDevicePairing(change: PairingCommit): Promise<boolean | 'denied'> {
+    const { deviceId, expectedRevision, expiresAt, key, next } = change
+    return this.sql.begin(async (tx) => {
+      // Serialize the decision with revoking or narrowing the approving key.
+      const [admin] = await tx<{ value: SecretKey }[]>`
+        SELECT sk.value FROM tb_kv idx
+        JOIN tb_kv sk ON sk.key = ${KEY_SK_HASH} || (idx.value #>> '{}')
+        WHERE idx.key = ${KEY_SK_ID + change.approvedBy} FOR SHARE OF sk
+      `
+      if (!canIssueDeviceKey(admin?.value, change.approvedBy)) return 'denied' as const
+      const rows = await tx`
+        UPDATE tb_kv SET value = ${tx.json(next as never)}
+        WHERE key = ${KEY_PAIRINGS} AND value->>'revision' = ${String(expectedRevision)}
+          AND clock_timestamp() < ${expiresAt}::timestamptz
+      `
+      if (!rows.count) return false
+      const occupied = await tx`
+        SELECT 1 FROM tb_kv WHERE key IN (${KEY_NODE + 'device/' + deviceId}, ${KEY_DEVICE_META + deviceId})
+      `
+      if (occupied.length) throw new TBError('conflict', 'Device is registered. Choose another device ID.')
+      await tx`INSERT INTO tb_kv(key,value) VALUES
+        (${KEY_SK_HASH + key.hash}, ${tx.json(key as never)}),
+        (${KEY_SK_ID + key.id}, ${tx.json(key.hash)})`
+      await this.upsert(tx, KEY_DEVICE_OWNER + deviceId, key.id)
+      return true
     })
   }
 

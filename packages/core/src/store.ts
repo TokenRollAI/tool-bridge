@@ -20,12 +20,36 @@
  *   store:share:<id>   → ShareGrant(token 仅存 hash)
  */
 
-import type { TreeNode } from './types'
+import type { SecretKey, TreeNode } from './types'
+import { isKeyActive } from './auth/keyValidity'
+import { checkScopes } from './auth/scope'
+import { TBError } from './errors'
 
 /** A synchronous node edit. Storage holds the row stable until the edit commits. */
 export type NodeEdit = (current: TreeNode) => TreeNode
 
+export const KEY_PAIRINGS = 'sys:device-pairings'
+export const KEY_DEVICE_OWNER = 'deviceowner:'
+export const KEY_DEVICE_META = 'devicemeta:'
+
+/** Only the winning poll may create the device identity and its two SK indexes. */
+export interface PairingCommit {
+  approvedBy: string
+  deviceId: string
+  expectedRevision: number
+  expiresAt: string
+  key: SecretKey
+  next: { revision: number, tickets: unknown[] }
+}
+
+export function canIssueDeviceKey(key: SecretKey | undefined, id: string): boolean {
+  return !!key && key.id === id && isKeyActive(key, new Date().toISOString())
+    && checkScopes(key.scopes, 'system/sk', 'admin')
+}
+
 export interface StateStore {
+  /** Atomic together with the pairing revision. No fallback to multiple independent puts. */
+  commitDevicePairing?(change: PairingCommit): Promise<boolean | 'denied'>
   /**
    * 可选原子 compare-and-swap 原语，供带 `revision` 的权威记录做跨副本状态转换。
    *
@@ -106,6 +130,23 @@ export function prefixUpperBound(prefix: string): string | undefined {
 /** 进程内存实现:单测与 SDK 内嵌宿主用。 */
 export class MemoryStateStore implements StateStore {
   private m = new Map<string, unknown>()
+
+  async commitDevicePairing(change: PairingCommit): Promise<boolean | 'denied'> {
+    const { deviceId, expectedRevision, expiresAt, key, next } = change
+    const current = this.m.get(KEY_PAIRINGS) as { revision: number } | undefined
+    if (current?.revision !== expectedRevision || !(Date.parse(expiresAt) > Date.now())) return false
+    if (this.m.has(KEY_NODE + 'device/' + deviceId) || this.m.has(KEY_DEVICE_META + deviceId)) {
+      throw new TBError('conflict', 'Device is registered. Choose another device ID.')
+    }
+    const hash = this.m.get(KEY_SK_ID + change.approvedBy)
+    const admin = typeof hash === 'string' ? this.m.get(KEY_SK_HASH + hash) as SecretKey | undefined : undefined
+    if (!canIssueDeviceKey(admin, change.approvedBy)) return 'denied'
+    this.m.set(KEY_PAIRINGS, next)
+    this.m.set(KEY_SK_HASH + key.hash, key)
+    this.m.set(KEY_SK_ID + key.id, key.hash)
+    this.m.set(KEY_DEVICE_OWNER + deviceId, key.id)
+    return true
+  }
 
   async updateNode(key: string, edit: NodeEdit): Promise<TreeNode | null> {
     const current = this.m.get(key) as TreeNode | undefined

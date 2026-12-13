@@ -42,6 +42,8 @@ export interface CallContext {
   /** 平台→Plugin envelope 专用:本次调用来自哪个挂载节点(同一 plugin 可多路径挂载)。 */
   mountPath?: TreePath
   owner: OwnerRef
+  /** Immutable device identity on a paired credential. Never accepted as user input. */
+  pairedDeviceId?: string
   /** 反向注册路径收紧规则;缺省按非保留根放行。 */
   registerPaths?: TreePath[]
   scopes: Scope[]
@@ -75,6 +77,8 @@ export interface SecretKey {
   /** key id(可公开,审计用)。 */
   id: string
   owner: OwnerRef
+  /** Immutable device identity on a paired credential. Never accepted as user input. */
+  pairedDeviceId?: string
   /** 反向注册路径约束;缺省见规则 b。 */
   registerPaths?: TreePath[]
   /** 空数组 = 无任何权限。 */

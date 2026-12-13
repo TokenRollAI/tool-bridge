@@ -19,8 +19,11 @@ import {
 import { KEY_SK_HASH, KEY_SK_ID, type StateStore } from '../store'
 import { base64urlEncode } from '../encoding/base64url'
 import { crypto, TextEncoder } from '../webGlobals'
+import { isKeyActive } from './keyValidity'
 import { TBError } from '../errors'
 import { omit } from '../omit'
+
+export { isKeyActive }
 
 const SECRET_PREFIX = 'tbk_'
 const BEARER_PREFIX = 'Bearer '
@@ -80,7 +83,7 @@ export async function mintKey(
  * SK 对外投影(hash 永不出网关)。SKRegistry List/Get/Update 与 write 返回的 key
  * 都是这个形状;CLI/Dashboard 经 SDK 消费同一命名,不再各自手抄。
  */
-export type SecretKeyView = Omit<SecretKey, 'hash'>
+export type SecretKeyView = Omit<SecretKey, 'hash' | 'pairedDeviceId'>
 
 /** SKRegistry.Write 返回:密钥投影 + 明文(仅此一次)。 */
 export interface SecretKeyCreated {
@@ -90,7 +93,7 @@ export interface SecretKeyCreated {
 
 /** 投影:剥离 hash(hash 永不出网关)。 */
 export function projectKey(key: SecretKey): SecretKeyView {
-  return omit(key, 'hash')
+  return omit(key, 'hash', 'pairedDeviceId')
 }
 
 /** Admin SK 引导输入(Case 1):owner user:admin,全动作 ** scope。 */
@@ -99,18 +102,6 @@ export function adminBootstrapInput(): SecretKeyInput {
     owner: 'user:admin',
     scopes: [{ pattern: '**', actions: ['read', 'write', 'call', 'register', 'admin'] }],
   }
-}
-
-/** 认证层有效性:disabled 或 expiresAt 已过 → 视同禁用。 */
-export function isKeyActive(key: SecretKey, now: Timestamp): boolean {
-  if (key.disabled) return false
-  const nowTimestamp = Date.parse(now)
-  if (!Number.isFinite(nowTimestamp)) return false
-  if (key.expiresAt !== undefined) {
-    const expiresTimestamp = Date.parse(key.expiresAt)
-    if (!Number.isFinite(expiresTimestamp) || expiresTimestamp <= nowTimestamp) return false
-  }
-  return true
 }
 
 function clampLimit(limit?: number): number {
@@ -140,7 +131,7 @@ export class SKRegistryStore {
     return rec ? (rec as SecretKey) : null
   }
 
-  async list(opts?: ListOptions): Promise<Page<Omit<SecretKey, 'hash'>>> {
+  async list(opts?: ListOptions): Promise<Page<SecretKeyView>> {
     const listOpts: { cursor?: string, limit: number } = { limit: clampLimit(opts?.limit) }
     if (opts?.cursor !== undefined) listOpts.cursor = opts.cursor
     const page = await this.store.list(KEY_SK_ID, listOpts)
@@ -155,7 +146,7 @@ export class SKRegistryStore {
       )
       for (const [key, value] of chunk) records.set(key, value)
     }
-    const items: Array<Omit<SecretKey, 'hash'>> = []
+    const items: Array<SecretKeyView> = []
     for (const hash of hashes) {
       const rec = records.get(KEY_SK_HASH + hash)
       if (rec) items.push(projectKey(rec as SecretKey))
@@ -163,7 +154,7 @@ export class SKRegistryStore {
     return page.cursor !== undefined ? { items, cursor: page.cursor } : { items }
   }
 
-  async get(id: string): Promise<Omit<SecretKey, 'hash'>> {
+  async get(id: string): Promise<SecretKeyView> {
     const rec = await this.recordById(id)
     if (!rec) throw TBError.notFound(`secret key '${id}' not found`)
     return projectKey(rec)
@@ -173,7 +164,7 @@ export class SKRegistryStore {
   async write(
     input: SecretKeyInput,
     now: Timestamp,
-  ): Promise<{ key: Omit<SecretKey, 'hash'>, secret: string }> {
+  ): Promise<{ key: SecretKeyView, secret: string }> {
     const { key, secret } = await mintKey(input, now)
     await this.store.put(KEY_SK_HASH + key.hash, key)
     await this.store.put(KEY_SK_ID + key.id, key.hash)
@@ -181,9 +172,13 @@ export class SKRegistryStore {
   }
 
   /** 部分更新(patch);hash / id / createdAt 不可变。不存在 → not_found。 */
-  async update(id: string, patch: SKUpdatePatch): Promise<Omit<SecretKey, 'hash'>> {
+  async update(id: string, patch: SKUpdatePatch): Promise<SecretKeyView> {
     const rec = await this.recordById(id)
     if (!rec) throw TBError.notFound(`secret key '${id}' not found`)
+    if (rec.pairedDeviceId && (patch.owner !== undefined || patch.scopes !== undefined
+      || patch.registerPaths !== undefined || patch.expiresAt !== undefined)) {
+      throw new TBError('permission_denied', 'Device identity, registration scope and lifetime are fixed at pairing')
+    }
     const updated: SecretKey = { ...rec }
     if (patch.owner !== undefined) updated.owner = patch.owner
     if (patch.description !== undefined) updated.description = patch.description
@@ -222,6 +217,7 @@ export async function identify(
   if (!isKeyActive(key, now)) return null
   return {
     keyId: key.id,
+    ...(key.pairedDeviceId !== undefined ? { pairedDeviceId: key.pairedDeviceId } : {}),
     owner: key.owner,
     scopes: key.scopes,
     ...(key.registerPaths !== undefined ? { registerPaths: key.registerPaths } : {}),
