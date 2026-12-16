@@ -116,6 +116,22 @@ curl -X POST \
 
 `~help` returns Markdown by default. Send `Accept: text/plain` for the compact Help DSL, or `Accept: application/json` for a structured representation with JSON Schema.
 
+## Start with a manager workspace
+
+CLI 0.46.0 can create a self-contained [starter folder](packages/cli/examples/manager/README.md). The exercise runs on local disk without an account, gateway, or model call.
+
+```sh
+tb workspace init manager
+cd manager
+node scripts/brief.mjs --demo
+```
+
+Open the folder in your usual agent. For existing projects, use **工作空间** in Dashboard 0.41.0 to select visible resource URIs, save the downloaded file as `.tbconfig`, then run `tb workspace plan`. Review the directory, gateway, and addresses before using the printed apply command. Each worker uses its own login. Bindings do not grant access.
+
+**工作台** brings received and sent tasks together for the current identity. Open an item to see the report or check what happened after a lost session. Local hook observations stay on the host. Only enable scripts, hooks, or schedules you have reviewed.
+
+[Workbench](docs/screenshots/dashboard-workbench.png) · [Mobile layout](docs/screenshots/dashboard-workbench-mobile.png) · [Workspace](docs/screenshots/dashboard-workspace.png)
+
 ## Browser Dashboard
 
 After installing a gateway, open `<gateway-url>/ui`; no separate desktop client is needed. The Dashboard and `tb` CLI use the same permissions. Tools hidden from the current SK remain hidden in the browser.
@@ -126,7 +142,7 @@ After installing a gateway, open `<gateway-url>/ui`; no separate desktop client 
 
 1. Open your own Dashboard, for example `http://127.0.0.1:8787/ui`.
 2. Keep the same-origin connection to use the current gateway. For another instance, fill in “其他网关地址” (other gateway address), such as `https://gateway.example.com`, without `/ui`.
-3. Enter your Secret Key, give the connection profile a recognizable name, and click “连接工作区” (connect to workspace).
+3. Enter your Secret Key, give the connection profile a recognizable name, and click “进入工作台” (connect to workspace).
 
 <details>
 <summary>View the browser connection page</summary>

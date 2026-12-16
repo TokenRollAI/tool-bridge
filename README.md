@@ -116,6 +116,23 @@ curl -X POST \
 
 `~help` 默认返回 Markdown；使用 `Accept: text/plain` 可获得紧凑 Help DSL，使用 `Accept: application/json` 可获得包含 JSON Schema 的结构化描述。
 
+## 先在本机试用管理者模板
+
+使用 CLI 0.46.0 或以上版本。还没有网关时，也可以直接复制[模板目录](packages/cli/examples/manager/README.md)，进入该目录执行最后一行。演练只使用内置样例，不需要账号或模型。
+
+```sh
+tb workspace init manager
+cd manager
+node scripts/brief.mjs --demo
+```
+
+在这个目录打开常用 Agent，请它读 `AGENTS.md`，按管理者技能检查哪些工作需要你判断。实际接入时，给每个 worker 单独的低权限身份，参见[目录绑定](packages/cli/README.md#给当前-agent-关联工作区)与[存储选择](docs/workspace/storage.md)。
+
+- **工作台** 汇总当前身份收到和发出的委托，优先显示待核查、需跟进和待领取的工作。点开看报告，返回继续处理。这里只展示网关委托，本地 Hook 记录留在采集机器上。
+- **工作空间** 在 Dashboard 0.41.0 选择可见资料、工具、设备项目和协作者，把清单保存为项目根目录的 `.tbconfig`。每台机器分别预览和绑定。共享文件本身不会授予访问权。
+
+[工作台](docs/screenshots/dashboard-workbench.png) · [手机宽度](docs/screenshots/dashboard-workbench-mobile.png) · [工作空间](docs/screenshots/dashboard-workspace.png)
+
 ## 浏览器 Dashboard
 
 安装网关后，打开 `<网关地址>/ui` 即可使用，无需单独安装桌面客户端。Dashboard 与 `tb` CLI 使用同一套权限：当前 SK 看不到的工具，也不会因为进入浏览器就变得可见。
@@ -125,8 +142,8 @@ curl -X POST \
 ### 连接你的网关
 
 1. 打开自己部署的 Dashboard，例如 `http://127.0.0.1:8787/ui`。
-2. 使用当前网关时，保留同源连接；连接另一套实例时，填写「其他网关地址」，例如 `https://gateway.example.com`，不带 `/ui`。
-3. 输入访问密钥（Secret Key），为连接填写易辨认的档案名，再点击「连接工作区」。连接成功后进入工作台。
+2. 使用当前网关时，保留同源连接；连接另一套实例时，点击「切换网关」并填写「其他网关地址」，例如 `https://gateway.example.com`，不带 `/ui`。
+3. 输入访问密钥（Secret Key），为连接填写易辨认的档案名，再点击「进入工作台」。连接成功后进入工作台。
 
 <details>
 <summary>查看浏览器连接页</summary>
