@@ -207,7 +207,13 @@ try {
     const skillUri = 'skill://team/review'
     const workspace = (...args: string[]) => execute(['workspace', ...args], env, checkout)
     assert.equal((await workspace('bind', 'bridge')).state, 'bound')
-    await workspace('bind', contextUri, skillUri)
+    await writeFile(join(checkout, '.tbconfig'), JSON.stringify({
+      version: 1, workspace: 'review', resources: ['device://mac/projects/bridge', contextUri, skillUri],
+    }))
+    const reviewed = await execute(['workspace', 'plan'], env, nested)
+    assert.equal(reviewed.root, await realpath(checkout))
+    assert.equal(reviewed.existing.length, 1)
+    assert.equal((await execute(['workspace', 'apply', '--approve', reviewed.approval], env, nested)).items.length, 3)
     assert.deepEqual(await workspace('get', contextUri), { uri: contextUri, content: plan })
     assert.deepEqual(await workspace('get', skillUri), { uri: skillUri, content: guide })
     const hostTools = new Client({ name: 'workspace-check', version: '1.0' })

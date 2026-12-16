@@ -9,6 +9,7 @@ import { deploymentCommand } from './commands/deployment'
 import pkg from '../package.json' with { type: 'json' }
 import { assistantCommand } from './commands/assistant'
 import { workspaceCommand } from './commands/workspace'
+import { activityCommand } from './commands/activity'
 import { discoverCommand } from './commands/discover'
 import { feedbackCommand } from './commands/feedback'
 import { connectCommand } from './commands/connect'
@@ -103,6 +104,7 @@ Operational feedback (when troubleshooting):
   program.addCommand(feedbackCommand())
   program.addCommand(discoverCommand())
   program.addCommand(workspaceCommand())
+  program.addCommand(activityCommand())
   program.addCommand(agentCommand())
   program.addCommand(delegateCommand())
   program.addCommand(taskCommand())
