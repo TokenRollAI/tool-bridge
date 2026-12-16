@@ -137,6 +137,7 @@ const nodeInputSchema = z
 
 const deviceExposeSchema = z.object({
   environment: deviceEnvironmentSchema.optional(),
+  runAs: z.enum(['root', 'user']).optional(),
   shell: z
     .object({
       description: z.string().optional(),

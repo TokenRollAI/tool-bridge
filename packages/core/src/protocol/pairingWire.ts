@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { TextEncoder } from '../webGlobals'
 
 /** The printed code locates a request. Only its separate deviceCode can collect a key. */
 export const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -16,16 +17,51 @@ const intervalSeconds = z.int().positive()
 const requestId = z.uuid()
 const decision = z.strictObject({ userCode, requestId })
 
+/** Filesystem restrictions apply to the FS API only. Shell is an independent grant. */
+export interface PairingAccess {
+  fs?: { readOnly: boolean, roots: string[] }
+  runAs: 'root' | 'user'
+  shell?: { allow: string[] }
+}
+
+// Review only literal, printable paths and executable names. No globs except
+// the standalone wildcard, path aliases, terminal escapes or bidi overrides.
+const directory = z.string().min(2).max(512)
+  .regex(/^\/[^\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]+$/u)
+  .refine(value => value.slice(1).split('/').every(part => part && part !== '.' && part !== '..' && part === part.trim()))
+const commands = z.array(z.string().regex(/^(?:\*|[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,127})$/)).min(1).max(32)
+  .refine(items => new Set(items).size === items.length && (!items.includes('*') || items.length === 1))
+const directories = z.array(directory).min(1).max(8)
+  .refine(items => new Set(items.map(path => path.split('/').at(-1))).size === items.length)
+
+export const pairingAccessSchema = z.strictObject({
+  runAs: z.enum(['root', 'user']).describe('Effective identity reported by the device.'),
+  shell: z.strictObject({ allow: commands }).optional(),
+  fs: z.strictObject({ roots: directories, readOnly: z.boolean() }).optional(),
+}).refine(value => !!(value.shell || value.fs))
+  // Leave room for the device ID, lifetime and decision fields in the 2 KiB body.
+  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 1536)
+  .meta({ anyOf: [{ required: ['shell'] }, { required: ['fs'] }] })
+
+export function samePairingAccess(a?: PairingAccess, b?: PairingAccess): boolean {
+  if (!a || !b) return a === b
+  const left = pairingAccessSchema.safeParse(a)
+  const right = pairingAccessSchema.safeParse(b)
+  return left.success && right.success && JSON.stringify(left.data) === JSON.stringify(right.data)
+}
+
+const access = pairingAccessSchema.optional()
+
 export const pairingInputs = {
-  start: z.strictObject({ deviceId, ttlSeconds }),
+  start: z.strictObject({ deviceId, ttlSeconds, access }),
   poll: z.strictObject({ deviceCode }),
   inspect: z.strictObject({ userCode }),
-  approve: decision,
+  approve: decision.extend({ access }),
   deny: decision,
 } as const
 
 const review = z.object({
-  requestId, deviceId, expiresAt, ttlSeconds,
+  requestId, deviceId, expiresAt, ttlSeconds, access,
   status: z.enum(['pending', 'approved', 'denied', 'consumed']),
 })
 
@@ -38,7 +74,7 @@ export const pairingResults = {
     z.object({ status: z.literal('pending'), intervalSeconds }),
     z.object({ status: z.enum(['denied', 'expired', 'consumed']) }),
     z.object({
-      status: z.literal('issued'), deviceId, keyId: z.uuid(),
+      status: z.literal('issued'), deviceId, keyId: z.uuid(), access,
       secret: z.string().regex(/^[A-Za-z0-9_-]+$/), expiresAt: expiresAt.optional(),
     }),
   ]),
@@ -49,6 +85,7 @@ export const pairingResults = {
 
 // Public SDK consumers should not need to import Zod to type a pairing flow.
 export interface PairingStartInput {
+  access?: PairingAccess
   deviceId: string
   /** Omit for a persistent device registration. */
   ttlSeconds?: number
@@ -66,13 +103,17 @@ export interface PairingPollInput {
 export type PairingPollResult
   = | { intervalSeconds: number, status: 'pending' }
     | { status: 'consumed' | 'denied' | 'expired' }
-    | { deviceId: string, expiresAt?: string, keyId: string, secret: string, status: 'issued' }
+    | { access?: PairingAccess, deviceId: string, expiresAt?: string, keyId: string, secret: string, status: 'issued' }
 
 export interface PairingInspectInput {
   userCode: string
 }
-export interface PairingDecisionInput extends PairingInspectInput {
+export interface PairingDenialInput extends PairingInspectInput {
   requestId: string
+}
+export interface PairingDecisionInput extends PairingDenialInput {
+  /** Must exactly match the request displayed to the administrator. */
+  access?: PairingAccess
 }
 export interface PairingReview extends PairingStartInput {
   /** Expiry of the approval request, not the resulting device registration. */

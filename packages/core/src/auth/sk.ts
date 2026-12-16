@@ -83,7 +83,7 @@ export async function mintKey(
  * SK 对外投影(hash 永不出网关)。SKRegistry List/Get/Update 与 write 返回的 key
  * 都是这个形状;CLI/Dashboard 经 SDK 消费同一命名,不再各自手抄。
  */
-export type SecretKeyView = Omit<SecretKey, 'hash' | 'pairedDeviceId'>
+export type SecretKeyView = Omit<SecretKey, 'hash' | 'pairedDeviceId' | 'pairedAccessHash'>
 
 /** SKRegistry.Write 返回:密钥投影 + 明文(仅此一次)。 */
 export interface SecretKeyCreated {
@@ -93,7 +93,7 @@ export interface SecretKeyCreated {
 
 /** 投影:剥离 hash(hash 永不出网关)。 */
 export function projectKey(key: SecretKey): SecretKeyView {
-  return omit(key, 'hash', 'pairedDeviceId')
+  return omit(key, 'hash', 'pairedDeviceId', 'pairedAccessHash')
 }
 
 /** Admin SK 引导输入(Case 1):owner user:admin,全动作 ** scope。 */
@@ -199,7 +199,7 @@ export class SKRegistryStore {
 }
 
 /** Keep the pairing restriction in the authentication layer, outside the plugin caller contract. */
-export type IdentifiedCaller = CallContext & Pick<SecretKey, 'pairedDeviceId'>
+export type IdentifiedCaller = CallContext & Pick<SecretKey, 'pairedDeviceId' | 'pairedAccessHash'>
 
 /**
  * 认证:Bearer 明文 → sha256 → 查 SK → 构造 CallContext。
@@ -221,6 +221,7 @@ export async function identify(
   return {
     keyId: key.id,
     ...(key.pairedDeviceId !== undefined ? { pairedDeviceId: key.pairedDeviceId } : {}),
+    ...(key.pairedAccessHash !== undefined ? { pairedAccessHash: key.pairedAccessHash } : {}),
     owner: key.owner,
     scopes: key.scopes,
     ...(key.registerPaths !== undefined ? { registerPaths: key.registerPaths } : {}),

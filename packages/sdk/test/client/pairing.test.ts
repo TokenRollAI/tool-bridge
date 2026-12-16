@@ -11,6 +11,25 @@ const review: PairingReview = { requestId, deviceId, expiresAt, status: 'pending
 const start = { userCode, deviceCode, expiresAt, intervalSeconds: 5 }
 
 describe('device pairing client', () => {
+  it('preserves reviewed permissions on approval and never sends administrator credentials on start or collection', async () => {
+    const access = { runAs: 'root' as const, shell: { allow: ['*'] }, fs: { roots: ['/srv/目录'], readOnly: true } }
+    const responses = [
+      start, { ...review, access }, { ...review, access, status: 'approved' },
+      { deviceId, access, keyId: requestId, status: 'issued', secret: 'device_secret' },
+    ]
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(responses.shift()))
+    const client = createToolBridgeClient({ baseUrl, sk: 'approval-key', fetcher })
+    await client.pairStart({ deviceId, access })
+    const inspected = await client.pairInspect({ userCode })
+    expect(inspected.access).toEqual(access)
+    await client.pairApprove({ userCode, requestId, access: inspected.access })
+    expect(await client.pairPoll({ deviceCode })).toMatchObject({ status: 'issued', access })
+    expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { deviceId, access }, { userCode }, { userCode, requestId, access }, { deviceCode },
+    ])
+    expect(fetcher.mock.calls.map(([, init]) => new Headers(init?.headers).has('authorization'))).toEqual([false, true, true, false])
+  })
+
   it('never resolves profile credentials for start/poll and performs one POST per call', async () => {
     const issued = { status: 'issued', secret: 'test_key', deviceId, keyId: requestId }
     const responses = [start, { status: 'pending', intervalSeconds: 5 }, issued]

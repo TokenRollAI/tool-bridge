@@ -43,6 +43,7 @@ import {
   oauthAuthorizeRequestSchema,
   oauthAuthorizeResponseSchema,
   type PairingDecisionInput,
+  type PairingDenialInput,
   pairingInputs,
   type PairingInspectInput,
   type PairingPollInput,
@@ -284,7 +285,7 @@ export interface ToolBridgeClient {
     schema?: ClientResponseSchema<T>,
   ): Promise<T>
   pairApprove(input: PairingDecisionInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
-  pairDeny(input: PairingDecisionInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
+  pairDeny(input: PairingDenialInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
   pairInspect(input: PairingInspectInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
   /** One poll only. The caller owns the waiting interval and cancellation. */
   pairPoll(input: PairingPollInput, opts?: { signal?: AbortSignal }): Promise<PairingPollResult>

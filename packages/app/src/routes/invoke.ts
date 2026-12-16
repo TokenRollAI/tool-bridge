@@ -36,7 +36,6 @@ import {
   attemptDevice,
   deviceCallContextFrom,
   deviceMarkerOf,
-  deviceParentMount,
   deviceToolMarker,
   invokeDevice,
   relativeDevicePath,
@@ -70,6 +69,7 @@ import { invalidateToolCache } from '../providers/toolCache'
 import { isProjectRead, liveProjectRead } from './workspace'
 import { rejectStoreCapabilityBodyFields } from './store'
 import { remotePassthroughIfMatch } from '../federation'
+import { invokeDeviceExposure } from './deviceExposure'
 import { resolveStoreRequestOrigin } from '../store'
 import { decodePath, scopeForCmd } from '../paths'
 import { projectOf } from '../discovery'
@@ -256,13 +256,7 @@ export async function handleInvoke(c: AppContext, env: RouteEnv): Promise<Respon
     if (command !== 'exec') {
       throw new TBError('invalid_argument', `unknown cmd '${command}' on '${node.path}'`)
     }
-    const result = await invokeDevice(deps, node.config.deviceId, {
-      expectedRegistration: { keyId: node.registeredBy, mountPath: deviceParentMount(node, 'shell') },
-      path: 'shell/exec',
-      arguments: args,
-      context: deviceCallContextFrom(ctx),
-    })
-    return renderResult(result, negotiate(c.req.header('accept')))
+    return await invokeDeviceExposure(c, deps, node, node.config.deviceId, 'call', command, args)
   }
 
   // --- context namespace 数据面:四动词 + Search/Delete,cmd→scope 静态表判定。 ---
@@ -293,13 +287,7 @@ export async function handleInvoke(c: AppContext, env: RouteEnv): Promise<Respon
     }
     if (cfg.provider === 'device-fs') {
       const forwardedArgs = parseContextCmdArgs(command, args)
-      const result = await invokeDevice(deps, deviceIdForDeviceFs(cfg), {
-        expectedRegistration: { keyId: node.registeredBy, mountPath: deviceParentMount(node, 'fs') },
-        path: `fs/${command}`,
-        arguments: forwardedArgs,
-        context: deviceCallContextFrom(ctx),
-      })
-      return renderResult(result, negotiate(c.req.header('accept')))
+      return await invokeDeviceExposure(c, deps, node, deviceIdForDeviceFs(cfg), scope, command, forwardedArgs)
     }
     // device 自定义 context 节点:标记命中 → 相对路径转发到设备。
     const contextMarker = deviceMarkerOf(cfg.providerConfig)

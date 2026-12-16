@@ -81,6 +81,7 @@ const schemas = {
   OAuthAuthorizeRequest: oauthAuthorizeRequestSchema,
   OAuthAuthorizeResponse: oauthAuthorizeResponseSchema,
   PairingDecisionInput: pairingInputs.approve,
+  PairingDenialInput: pairingInputs.deny,
   PairingInspectInput: pairingInputs.inspect,
   PairingPollInput: pairingInputs.poll,
   PairingPollResult: pairingResults.poll,
@@ -431,7 +432,7 @@ export const fixedControlPlaneOpenApi = {
       post: {
         operationId: 'pairDeny',
         security: bearerSecurity,
-        requestBody: { required: true, content: jsonContent('PairingDecisionInput') },
+        requestBody: { required: true, content: jsonContent('PairingDenialInput') },
         responses: { 200: jsonResponse('Denied device registration request', 'PairingReview'), ...errorResponses },
       },
     },

@@ -1,6 +1,6 @@
 import {
-  PAIRING_CODE_ALPHABET, type PairingDecisionInput, type PairingPollResult, pairingResults,
-  type PairingReview, type PairingStartInput, type PairingStartResult,
+  PAIRING_CODE_ALPHABET, type PairingAccess, pairingAccessSchema, type PairingDecisionInput, type PairingPollResult, pairingResults,
+  type PairingReview, type PairingStartInput, type PairingStartResult, samePairingAccess,
 } from '@tool-bridge/core/protocol'
 import {
   base64urlEncode, isTBError, KEY_DEVICE_META, KEY_DEVICE_OWNER, KEY_NODE,
@@ -11,6 +11,12 @@ import { z } from 'zod/v4'
 const lifetime = 300_000
 const intervalSeconds = 3
 const startsPerMinute = 12
+// Use the schema's field order for both the approved request and each hello.
+// The key never needs a second copy of the device paths or commands.
+export function pairingAccessHash(access: PairingAccess) {
+  return sha256Hex(JSON.stringify(pairingAccessSchema.parse(access)))
+}
+
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
 const ticketSchema = pairingResults.inspect.extend({
   deviceHash: digest,
@@ -124,6 +130,11 @@ export async function decidePairing(
 ): Promise<PairingReview> {
   const { ticket, ledger } = await findRequest(store, input.userCode)
   if (ticket.requestId !== input.requestId) throw changed()
+  // Legacy clients discard unfamiliar review fields. They must never approve
+  // an access request while showing the administrator a registration-only UI.
+  if (decision === 'approve' && !samePairingAccess(input.access, ticket.access)) {
+    throw new TBError('conflict', 'Review the exact requested device access before approving. Update the approval client if necessary.')
+  }
   const status = decision === 'approve' ? 'approved' : 'denied'
   if (ticket.status === status || (status === 'approved' && ticket.status === 'consumed')) return display(ticket)
   if (ticket.status !== 'pending') throw changed()
@@ -151,7 +162,7 @@ export async function pollPairing(store: StateStore, deviceCode: string): Promis
   // Issuance happens only on collection. The approving administrator may have
   // been revoked between the confirmation and this poll.
   if (!ticket.approvedBy) throw new TBError('unavailable', 'Invalid pairing approval')
-  const { deviceId, ttlSeconds } = ticket
+  const { access, deviceId, ttlSeconds } = ticket
   try {
     await assertAvailable(store, deviceId)
   } catch (error) {
@@ -163,16 +174,19 @@ export async function pollPairing(store: StateStore, deviceCode: string): Promis
     throw error
   }
   const path = 'device/' + deviceId
+  const children = access
+    ? [access.shell && 'shell', access.fs && 'fs'].filter(Boolean)
+    : ['projects/*']
   const now = Date.now()
   const expiry = ttlSeconds === undefined ? {} : { expiresAt: new Date(now + ttlSeconds * 1000).toISOString() }
   const { key, secret } = await mintKey({
     owner: 'device:' + deviceId, registerPaths: [path], description: 'Paired device ' + deviceId,
-    scopes: [{ pattern: path, actions: ['register'] }, { pattern: path + '/projects/*', actions: ['register'] }],
+    scopes: [path, ...children.map(name => path + '/' + name)].map(pattern => ({ pattern, actions: ['register'] })),
     ...expiry,
   }, new Date(now).toISOString())
   const committed = await store.commitDevicePairing!({
     approvedBy: ticket.approvedBy, deviceId, expectedRevision: ledger.revision, expiresAt: ticket.expiresAt,
-    key: { ...key, pairedDeviceId: deviceId },
+    key: { ...key, pairedDeviceId: deviceId, ...(access && { pairedAccessHash: await pairingAccessHash(access) }) },
     next: replace(ledger, { ...ticket, status: 'consumed' }),
   })
   if (committed === 'denied') {
@@ -188,5 +202,5 @@ export async function pollPairing(store: StateStore, deviceCode: string): Promis
     if (latest.status === 'consumed' || latest.status === 'denied') return { status: latest.status }
     return pending
   }
-  return { status: 'issued', deviceId, keyId: key.id, secret, ...expiry }
+  return { status: 'issued', deviceId, keyId: key.id, secret, ...(access && { access }), ...expiry }
 }
