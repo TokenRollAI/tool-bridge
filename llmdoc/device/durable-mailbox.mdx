@@ -1,7 +1,5 @@
 ---
-description: >-
-  统一 device delivery 下 durable pull-only Mailbox 的调用策略、authority、状态/租约、journal
-  barrier、执行歧义与宿主清理边界。
+description: Device Mailbox 离线投递、delivery 与 fallback 准入、操作状态、租约、journal 恢复、result_unknown 与宿主清理。
 kind: architecture
 relations:
   requires:
@@ -9,6 +7,7 @@ relations:
   related:
     - protocol/security-boundaries.mdx
     - device/websocket-sessions.mdx
+    - device/pairing.mdx
     - device/device-daemon.mdx
     - hosts-deploy/state-store-decision.mdx
     - hosts-deploy/node-docker-and-helm.mdx
@@ -19,6 +18,7 @@ code:
     - packages/server/src/pgMailboxRepository.ts
     - packages/core/src/device/session.ts
     - packages/app/src/deviceMailbox.ts
+    - packages/app/src/tbApp.ts
     - packages/app/src/routes/deviceMailbox.ts
     - packages/app/src/routes/invoke.ts
     - packages/app/src/mcpServer.ts
@@ -48,50 +48,35 @@ code:
 ---
 # Durable Device Mailbox
 
-Mailbox 是离线设备的 durable operation ledger：调用方在普通 command invoke 上显式选择 `mailbox` 或
-`fallback`，设备在自己的运行时机主动 pull。它不是 FIFO queue、系统推送或 WebSocket 会话的替代品；
-没有 APNs/FCM 或 WS hint。Node CLI 在设备 ready 后主动持续拉取，只有明确未分发的 realtime fallback 才会入队。
-WebSocket/presence/generation 归
-[设备会话](websocket-sessions.mdx)；固定 wire 与路径归 [HTBP 契约](../protocol/htbp-contract.mdx)。
-Presence 只表示 realtime 当前是否可路由,不是设备身份或 Mailbox 能力的可见性条件；offline 设备及其
-mailbox-capable command 仍须可发现并允许入队。
+Mailbox 持久保存离线操作，由设备主动拉取，不依赖系统推送或 WebSocket 提醒。[实时会话](websocket-sessions.mdx)的 presence 只决定实时路由，离线设备仍可被发现，已声明支持 Mailbox 的命令仍可入队。路径与消息格式见 [HTBP 契约](../protocol/htbp-contract.mdx)。
 
 ## 能力与公开面
 
-设备 command metadata 的 `delivery` 描述能力：缺省 `realtime`，`mailbox` 只支持 durable 入队，`both`
-同时支持 realtime 与 Mailbox。请求 body 的保留 `~delivery` 则是每次调用的 policy：缺省 `realtime`，
-可选 `realtime|mailbox|fallback`。两层不能混同；metadata 随既有 hello command metadata 进入 Help
-JSON/DSL/Markdown 与 structured profile；MCP 通过 `tb_help` 按需披露，不增加 frame 类型或逐工具 schema 投影。
+[邀请或设备码配对](pairing.mdx#注册与重连)只允许设备通道与 `/~help` 探测，配对密钥不能领取 Mailbox 操作。即使批准 `--allow '*'`，Shell 也只支持实时调用，离线时不能用 `fallback` 排队。
+
+命令的 `delivery` 声明能力，默认 `realtime`，`mailbox` 只支持入队，`both` 两者都支持。设备随 hello 上报结构化命令的投递能力，Help 的 JSON、DSL、Markdown 和 MCP `tb_help` 均可查询，无需新增帧或逐工具 schema。调用者用请求体中的 `~delivery` 选择本次策略，默认 `realtime`。
 
 | 面 | 入口 | 责任 |
 |---|---|---|
-| caller invoke | `POST /<完整 command path>` | arguments 顶层可带 `~delivery`；TTL 在 query，幂等键在 header |
-| caller 管理 | `POST /~device/operations/get|list|cancel` | owner/admin 查询、分页与取消 |
-| MCP caller | `tb_call` + `tb_device_operations` | 同一 delivery、TTL、幂等键与 operation 管理语义，见 [MCP 入口](../app-runtime/mcp-interop.mdx) |
-| device 数据 | `POST /~device/mailbox/claim|renew|complete` | Bearer 鉴权、lease 与四种设备终态 |
-| SDK device | `createDeviceMailboxProcessor` | 宿主显式调用 `pullOnce`/`drain`；不自启 timer |
+| caller invoke | `POST /<完整 command path>` | arguments 顶层可带 `~delivery`，TTL 在 query，幂等键在 header |
+| caller 管理 | `POST /~device/operations/get\|list\|cancel` | owner/admin 查询、分页与取消 |
+| MCP caller | `tb_call` + `tb_device_operations` | 同一投递、TTL、幂等与操作管理语义，见 [MCP 入口](../app-runtime/mcp-interop.mdx) |
+| device 数据 | `POST /~device/mailbox/claim\|renew\|complete` | Bearer 鉴权、租约与四种设备终态 |
+| SDK device | `createDeviceMailboxProcessor` | 宿主显式调用 `pullOnce` 或 `drain` |
 
-`realtime` 成功以 HTTP 200 返回命令结果并带 `x-tb-delivery: realtime`；实际入队以 HTTP 202 返回
-operation detail 并带 `x-tb-delivery: mailbox`。`mailbox` policy 直接入队。`fallback` 对 `both` 命令先尝试
-realtime，只在 gateway/host 明确返回 `not_dispatched` 时入队；对 mailbox-only 命令则直接入队。
-`completed` 包括设备返回成功和业务错误，两者都不入队；`unknown` 表示 call 已发送或可能已发送但结果未
-收敛，也绝不入队，并返回 `retryable:false`，防止重复副作用。
+实时成功返回 HTTP 200、命令结果与 `x-tb-delivery: realtime`。入队返回 HTTP 202、操作详情与 `x-tb-delivery: mailbox`。`mailbox` 策略直接入队。`fallback` 对仅支持 Mailbox 的命令直接入队，对 `both` 先尝试实时调用。
 
-fallback 的判断必须消费 `DeviceCallDisposition` 这类 dispatch certainty，不得从 TBError code、HTTP 状态
-或 `retryable` 猜测。相同 `unavailable` 可能发生在发送前，也可能发生在帧可能写出之后；只有生命周期拥有者
-能安全声明 `not_dispatched`。
+- 只有宿主确认 `not_dispatched` 才能从实时调用转入队。注册身份冲突或活连接已撤下目标时拒绝投递，不能当成离线。以 `DeviceCallDisposition` 为准，同一 `unavailable` 可能发生在发送前后，不能按错误码、HTTP 状态或 `retryable` 推断。
+- `completed` 包括业务错误，不再入队。`unknown` 表示可能已发送但结果未定，禁止入队并返回 `retryable:false`，避免重复执行。
 
-每条 operation 的 `targetPath` 是含命令叶子的完整 command identity；设备内部执行 `path` 则保持相对
-mountPath 且含命令叶子。Registry 的系统写入 `deviceId` 是数据面原始身份，不能从规范化 mount path
-反推。Dashboard/CLI/MCP 的便利校验都不替代服务端对 device-backed command 与 `delivery` 的权威复核。
+服务端复核命令归属与 `delivery`。`targetPath` 是完整命令路径，设备执行的 `path` 相对挂载根，两者都含命令叶子。设备身份取自注册表的系统字段 `deviceId`，不能从规范化路径反推。
 
 ## Authority、存储与加密
 
-`MailboxRepository` 是 operation authority；标准宿主用 `PgMailboxRepository`，不再把 operation 写成通用 KV key。device/caller/target/trace/时间/状态元数据明文保存，arguments 与 terminal result/error 分字段 AES-GCM 加密，AAD 绑定 operation id 与字段，ciphertext 带 keyId。
+`MailboxRepository` 管理操作记录，标准宿主使用 `PgMailboxRepository`。设备、调用者、目标、追踪、时间与状态元数据明文保存。参数和终态结果或错误分别用 AES-GCM 加密，AAD 绑定操作 ID 和字段，密文带 keyId。
+部署密钥环通过独立 HKDF 域派生 Mailbox 密钥，与 SecretStore、Store HMAC 隔离。静态加密仍允许服务端处理明文。新写用活动密钥，旧数据按 keyId 解密，找不到密钥则拒绝读取。重加密与退役见[维护工作流](../hosts-deploy/maintenance-and-keys.mdx)。
 
-密钥由部署 encryption keyring 经 Mailbox 专属 HKDF 域派生，不复用 SecretStore ciphertext 或 Store HMAC 域。这是 at-rest encryption，不是 E2E，服务端处理调用时仍持明文。新写用 active key；旧数据按 keyId 解密，重加密与退役通过 [维护工作流](../hosts-deploy/maintenance-and-keys.mdx) 执行，缺未知 keyId 时 fail closed。
-
-payload/result 各自按 canonical JSON 有硬上限，HTTP 解析前也有界读取。PG enqueue 用每设备事务锁保护 pending 计数和幂等插入，因此并发也不突破上限；claim 查询按 device/key/state/TTL 筛选，候选授权后以 revision 和 lease 条件更新。随机/幂等摘要顺序不承诺 FIFO，CAS 输家继续同页候选。
+HTTP 解析前限制读取量，参数与结果各有规范 JSON 字节上限。PG 入队按设备加事务锁，保护待处理数量上限与幂等插入。领取按设备、密钥、状态和 TTL 筛选，授权后按 revision 和租约条件更新。并发冲突继续检查同页候选，不保证先进先出。
 
 ## 状态、lease 与执行歧义
 
@@ -99,81 +84,46 @@ payload/result 各自按 canonical JSON 有硬上限，HTTP 解析前也有界�
 |---|---|---|
 | enqueue | `queued` | gateway 保存 caller 快照与加密 arguments |
 | claim | `queued → claimed` | device 获得短 lease，`attempt += 1` |
-| lease timeout | `claimed → claimed` | 新 claim 接管；旧 lease 失效，不是终态 |
-| renew | `claimed` | 续到 `min(now + lease, expiresAt)`，并观察 cancel |
-| complete | `succeeded|rejected|failed|result_unknown` | device-only；同 lease 同数据可幂等 replay |
-| cancel queued | `cancelled` | gateway 立即终结 |
-| cancel claimed | 仍为 `claimed` | 只写 `cancelRequestedAt`；协作式，不证明副作用停止 |
-| operation TTL | `expired` | gateway 收敛 queued/claimed |
-| retention TTL | 物理删除 | host maintenance 以 CAS 删除终态记录 |
+| lease timeout | `claimed → claimed` | 新 claim 接管，旧租约失效 |
+| renew | `claimed` | 续到 `min(now + lease, expiresAt)`，并观察取消请求 |
+| complete | `succeeded\|rejected\|failed\|result_unknown` | 仅设备可提交，同租约同数据可幂等重放 |
+| cancel queued | `cancelled` | 立即终结，保证此次操作尚未启动处理程序 |
+| cancel claimed | 仍为 `claimed` | 只写 `cancelRequestedAt` |
+| operation TTL | `expired` | 网关终结 queued 和 claimed 操作 |
+| retention TTL | 物理删除 | 宿主维护任务以 CAS 删除终态记录 |
 
-`result_unknown` 表示 installation journal 已跨过 durable `executing` barrier，但无法恢复 completion；
-barrier 写在 handler 调用之前，因此它保守表示“执行可能已经开始且结果不可恢复”，不证明业务副作用一定
-发生。`expired + executionMayHaveOccurred:true` 只表示 operation 曾被 claim，直到总 TTL 仍无可证明
-终态；也可能没有执行。两者都不能在缺少业务幂等保证时盲目重试。
+`result_unknown` 表示设备无法确定执行结果。SDK 在调用处理程序前写入 `executing`，恢复时若只读到该状态，即使处理程序从未启动也会提交 `result_unknown`。执行中因取消或续租失败而抛出异常时，SDK 也可能提交这一状态。`expired + executionMayHaveOccurred:true` 只说明曾被领取且到期仍无确定终态。两者都需要先核实业务结果，缺少幂等保证时不能盲目重试。
 
-queued cancel 保证 handler 尚未由该 operation 启动；claimed cancel/AbortSignal、renew failure 与设备失联
-都只是协作式中断。设备执行前必须重读当前 expose；handler 消失、命令删掉或 delivery 不再含 mailbox 时
-提交 `rejected`。Mailbox handler 当前没有 realtime call-scoped Store capability，`uploadObject` 明确
-`unavailable`。
+领取后的取消、AbortSignal、续租失败和失联都不能证明执行停止。设备执行前重读本次暴露的能力，处理程序或命令消失、命令不再支持 Mailbox 时提交 `rejected`。Mailbox 没有实时调用的 Store 上传授权，`uploadObject` 返回 `unavailable`。
 
 ## 身份、可见性与轮换
 
-进入 Mailbox 分支当次执行 node read + call，并快照 caller `{keyId,owner}` 与 `traceId`。之后 caller SK 的
-disabled/delete/expiry 不撤销 operation；这是授权快照。caller owner 的另一个 SK 或完整 targetPath 上的
-admin 可 get/list/cancel。单条无权访问按 not_found 隐藏；list 做授权感知扫描，隐藏记录不进入 items，也
-不通过 raw repository cursor 暴露 identity/数量。
+入队时检查节点 read 和 call，保存调用者 `{keyId,owner}` 与 `traceId`。调用者 SK 后续禁用、删除或过期不撤销操作。同一 owner 的其他 SK 或完整 targetPath 上的 admin 可查询与取消。单条无权访问返回 `not_found`，列表按授权过滤，游标不能泄露隐藏记录的身份和数量。
 
-operation 还绑定 enqueue 时设备节点的 `registeredBy` keyId。claim/renew/complete 每次都走普通 HTTP
-Bearer；SDK 每次调用 `credentialProvider.prepare({purpose:'http'})`，服务端同时复核当前 ctx.keyId、
-registerPaths 与 mount ownership。revoke/disable 会立即阻止 transition；换成新 keyId 也不能接管旧
-operation，旧 queued/claimed 最终由总 TTL 收敛为 expired。当前没有 credential rotation migration。
+操作绑定入队时节点的 `registeredBy`。claim、renew、complete 每次都用 `credentialProvider.prepare({purpose:'http'})` 获取 Bearer，服务端复核 keyId、registerPaths 和挂载归属。禁用或撤销立即阻断流转，新 keyId 不能接管旧操作，未完成的记录最终过期。
 
 ## Installation journal
 
-SDK 强制宿主注入真正 durable、installation-local 的 journal；内存 Map 不满足契约，`put` 必须在 resolve
-前完成持久化，并按 entry `expiresAt` GC。顺序固定为：claim 后写 `discovered`；live expose 通过后、handler
-前写 `executing`；handler completion 先写 `terminal`，再 complete；网关确认后 remove。
+SDK 要求宿主注入本机持久 journal。`put` 返回前必须完成持久化，按 `expiresAt` 回收。领取后写 `discovered`，复核能力后、调用处理程序前写 `executing`，拿到结果先写 `terminal` 再提交 complete，网关确认后移除记录。
 
-恢复时 `terminal` 重放同 completion；`executing` 不再调用 handler，而提交 `result_unknown`；
-`discovered` 可继续执行。执行期间以 gateway `serverNow`/`leaseUntil` 安排续租并观察 cancel。
+重启后 `discovered` 可继续执行，`executing` 只提交 `result_unknown`，`terminal` 重放同一结果。执行中依据网关 `serverNow` 和 `leaseUntil` 续租并检查取消。每个设备身份和凭据只应有一个活跃安装，多机不共享 journal，租约接管可能重复执行。
 
-该 journal 只保护同一安装重启。MVP 以一个 deviceId/credential 只有一个活跃安装为前提；同 credential
-同时跑在多台机器时 journal 不共享，lease 接管可能重复副作用，行为未定义。当前协议没有 installation
-identity 或全局 exactly-once 承诺。
+Node CLI 按网关 origin 和设备 ID 的摘要隔离本地目录，目录和记录权限分别为 `0700`、`0600`。先 fsync 临时文件，再原子改名并 fsync 目录。损坏的 executing 或 terminal 记录须保留并拒绝执行，不能删除后重跑。
 
 ## Host adapter 接入清单
 
-`createDeviceMailboxProcessor` 是 pull-only primitive,不会自行启动 timer、监听 WebSocket ready 或注册进程
-退出钩子。公开 SDK 已提供 processor 不等于某个 CLI/daemon 宿主已经交付 Mailbox 消费；host adapter 必须
-同时完成以下接线：
-
-- 只在 expose 中确有 `mailbox|both` command 时创建 processor,并注入 installation-local durable journal；
-- realtime 与 Mailbox 复用同一份 live expose 和 handler,使权限、命令移除与业务执行语义不分叉；
-- ready 后启动有界、串行的 drain 循环，队列暂空后仍需安排后续拉取；stop/close 或宿主显式 suspend 时取消定时器，并按宿主生命周期 abort 当前 drain；
-- 将非 abort 的 drain 错误暴露给宿主日志/事件面,不得把失败伪装成已消费。
-
-Node CLI adapter 使用本地文件 journal：按 gateway origin + deviceId 摘要隔离 installation 目录,目录/entry
-分别限制为 `0700`/`0600`；entry 通过临时文件 fsync、atomic rename、目录 fsync 落盘,从而让 `executing`
-barrier 真正先于 handler。过期 entry 可清理；损坏的 executing/terminal 记录不得静默删除,否则可能重复副作用。
-
-Node CLI 在初次及每次重新 ready 时触发拉取。每批最多 50 条，满批立即续拉，空闲或普通失败后约 15 秒再拉。临时 WS 断开暂停新批次，正在处理的 HTTP lease 允许继续。永久关闭或运行失败会中止在途 drain。SDK 消费器保持显式 pull 接口，其他宿主自行决定何时拉取。
+- 仅当至少一条命令声明 `mailbox` 或 `both` 时创建消费器。与实时调用共用当前能力声明和处理程序，保持权限与执行语义一致。
+- SDK 不自行启动定时器。CLI 每次进入 ready 后串行拉取，每批最多 50 条，满批立即续拉，空闲或普通失败后约 15 秒再拉。非取消错误须写入宿主日志或事件。
+- 临时断线暂停新批次，允许在途 HTTP 租约继续。永久关闭、运行失败或宿主主动暂停时取消定时器并按生命周期中止当前 drain。
 
 ## Agent/Device 快路径与跨层验收
 
-跨层契约测试经 `createTbApp` 的真实 host-neutral Hono request pipeline（in-process fetch）固定一条完整
-发现驱动闭环：Agent 读取 command help 后以一次 unified invoke 请求 `fallback`，gateway 入队，Device
-claim 后 complete，Agent 最后 get operation，共五次 HTTP request。它跨过真实认证、路由、领域仓库、
-SDK client 与 processor，证明普通 command arguments、调用 policy 和两侧数据面可以衔接；不覆盖 Node
-listener、socket 或真实网络。已缓存完整 path/delivery 的 Agent 可跳过 help，只需一次工具调用即可发起
-fallback；结果不需要同步返回时也可省略 get。调用方查询和设备侧主动 claim/complete 分开调度。
+通过 `createTbApp` 的进程内 HTTP 管线依次验证 Help 发现、fallback 入队、设备 claim 和 complete、调用方 get。五次请求覆盖认证、路由、仓库和两侧 SDK，不覆盖真实网络。已知路径和能力可省去 Help，无需结果时可省去 get。
 
-外层 adapter 还要分别固定两条用户可达 seam：Dashboard 保留 offline device→command invoke；CLI 每次
-ready→drain→claim/共享 handler/complete，并覆盖初次空队列后新到的 operation。只断言 app helper 可入队或 mock processor 被创建,
-不能证明离线投递闭环已经交付。
+Dashboard 要实际从离线设备进入命令调用。CLI 要验证每次 ready 后拉取、共用处理程序、提交结果，尤其是首批为空后才入队的操作。
 
 ## 宿主清理
 
-core cleanup 对到总 TTL 的非终态做条件更新为 expired，在 terminal retention 后删除；app 以独立持久 cursor 有界分页。Node 与 Store 共用 maintenance timer/in-flight guard，周期取已应用 `storeCleanupIntervalSec`。清理不由普通请求扫描全局 operation，也不触碰设备 installation journal。
+core 对到期的非终态操作按条件更新为 expired，超过终态保留期后删除。app 以独立持久游标有界分页。Node 与 Store 共用维护定时器和并发保护，周期取已应用的 `storeCleanupIntervalSec`。普通请求不做全局扫描，服务端清理不触碰设备 journal。
 
-数据库迁移必须保留 operation、加密 keyring 和 instanceId，切地址本身不是迁移。设备本地 journal 继续留在设备：它保护 handler 前的 durable executing barrier，不能迁成服务端 S3 或可丢弃内存。完整数据库与根恢复见 [维护与密钥](../hosts-deploy/maintenance-and-keys.mdx)。
+迁移须保留数据库中的操作、密钥环和 instanceId，见[维护与密钥](../hosts-deploy/maintenance-and-keys.mdx)。本地 journal 保留在设备上，不能迁到服务端 S3 或可丢弃的内存。

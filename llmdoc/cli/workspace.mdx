@@ -18,6 +18,8 @@ code:
     - packages/sdk/src/client/index.ts
     - packages/sdk/test/client/workspace.test.ts
     - packages/cli/src/commands/workspace.ts
+    - packages/cli/src/config.ts
+    - packages/cli/test/configProtection.test.ts
     - packages/cli/src/workspace/material.ts
     - packages/cli/src/workspace/mcp.ts
     - packages/cli/src/workspace/project.ts
@@ -54,6 +56,8 @@ Herdr 或用户原有的启动器管理窗口。Tool Bridge 按本机工作目�
 
 ## 绑定与目录边界
 
+- 工作区根不能与 Tool Bridge 用户配置目录重叠。非 Windows 平台还保护系统 daemon 数据目录及其 systemd unit 文件。相同路径、祖先、后代及符号链接解析后的别名都受限。
+  写入绑定、读取命中的旧记录和 `--forget-local` 都会复查。即使绑定后才发生重叠，也会停止解析，不能跳过该记录继承父目录。
 - 裸名只解析共享项目。完整 URI 走[精确发现](../protocol/resource-discovery.mdx)，单个地址可用 `--path` 消歧。
   有歧义、结果不完整或任一项失败时整批不保存。每个根最多 24 项。相同 URI 重复绑定同一目标不改变记录，改指其他目标须先解绑。
 - 项目须核对设备、标准路径与[当前目录授权](../device/device-daemon.mdx#设备端项目授权)，保存物理 URI 如 `device://mac/projects/bridge`、设备登记密钥 ID 和目录授权标识。

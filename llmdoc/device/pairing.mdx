@@ -1,5 +1,5 @@
 ---
-description: "设备邀请与设备码配对。tb device invite、SSH 接入、tb join、tb connect --pair、Shell 和文件权限、一次性凭据、Tailscale HTTPS、重连与退役。"
+description: "设备邀请与设备码配对。tb device invite、SSH 接入、tb join、tb connect --pair、设备 ID、前台转常驻、Shell 和文件权限、一次性领取、长期凭据复用与退役。"
 kind: architecture
 relations:
   related:
@@ -46,6 +46,7 @@ code:
     - packages/cli/src/joinDevice.ts
     - packages/cli/src/commands/share.ts
     - packages/cli/src/devicePairing.ts
+    - packages/cli/src/deviceId.ts
     - packages/cli/src/pairingCredentials.ts
     - packages/cli/src/deviceRuntime.ts
     - packages/cli/test/devicePairing.test.ts
@@ -61,8 +62,7 @@ code:
 
 # 设备邀请、设备码配对与退役
 
-管理员发邀请可预先批准设备。设备主动申请时，管理员核对设备码后再批准。两条路径共用一次性领取和注册约束。
-默认只连接设备目录，调用者仍须有目标节点的权限。开放项目须用普通配对，在设备上[单独授权目录与接收方](device-daemon.mdx#设备端项目授权)，再用 `--projects` 重连。
+管理员可预先批准邀请，也可核对设备主动申请的短码后批准。两条路径共用一次性领取和注册约束。默认只连接设备目录，调用者仍须有目标节点的权限。开放项目须用普通配对，在设备上[单独授权目录与接收方](device-daemon.mdx#设备端项目授权)，再用 `--projects` 重连。
 
 ## 管理员发邀请
 
@@ -76,19 +76,15 @@ Dashboard 可选两小时前台连接或勾选确认完全命令权限。CLI 可
 
 ## 设备主动接入
 
-`tb join <origin>` 首次走设备码，默认安装 [Linux 常驻服务](device-daemon.mdx#linux-常驻服务)。`--foreground` 只改为前台，`--ttl` 还限制凭据期限。退出前台只断开连接。
-`join` 不借用个人或环境密钥，也不接受 `--sk`。不带令牌和期限重跑可复用相同权限的长期配对。
-`tb connect <origin>` 始终在前台，未提供设备凭据时自动申请普通配对。首次申请 Shell 或文件权限时，`join` 可直接指定权限，`connect` 须加 `--pair` 或 `--ttl`。
+`tb join <origin>` 首次走设备码，默认安装 [Linux 常驻服务](device-daemon.mdx#linux-常驻服务)。`--foreground` 只改为前台，`--ttl` 还限制凭据期限。`join` 不借用个人或环境密钥，也不接受 `--sk`。
+`--device-id` 只覆盖本次。省略时复用本机保存的默认 ID，首次从主机名规范化生成并保存。`join` 严格校验显式 ID，合法的末尾连字符也要保留。用邀请指定的 ID 重连时仍要显式传入，避免申请另一个名称。
 
 ## 申请 Shell 或文件权限
 
-```sh
-tb connect https://bridge.example --device-id sg-vps --pair --allow '*'
-tb connect https://bridge.example --device-id build --ttl 7200 --fs /srv/app --fs-readonly
-```
+`tb connect <origin>` 始终在前台，未提供设备凭据时可自动申请普通配对。首次申请 Shell 或文件权限时，`join` 可直接指定权限，`connect` 须加 `--pair` 或 `--ttl`。
 
 - `runAs` 是设备根据有效 UID 自报的 `root` 或 `user`，网关无法证明身份，也无法区分两个普通用户。CLI 无法确定有效 UID 时拒绝申请。批准不改变系统权限。
-  **若第一条命令由 root 运行，任何对 `device/sg-vps/shell` 有 read 和 call 的调用者都能以 root 控制整台机器。** 审批前也要检查覆盖该路径的通配授权。
+  审批 `--allow '*'` 的管理员须在 `system/sk` 上有 `admin` 权限，批准前还要检查覆盖该路径的通配授权。**授权生效后，若设备进程实际以 root 运行，任何对该 Shell 节点同时有 read 和 call 权限的调用者都能以 root 控制整台机器。**
 - `--allow` 可重复指定最多 32 个不同命令名，或单独用 `'*'` 开放任意命令。限制命令名仍允许调用者传参，程序可能读取文件或运行其他程序。
   配对 Shell 启动子进程时仅传递已有的 `HOME PATH LANG LC_ALL LC_CTYPE TMPDIR USER LOGNAME TZ`，不能据此假定进程受沙箱隔离。
 - `--fs` 可指定最多 8 个现存绝对目录。按真实路径审批，目录末段不能重名，禁止根目录 `/` 及与本机 Tool Bridge 配置目录或 [daemon 保护路径](device-daemon.mdx#linux-常驻服务)重叠的路径。
@@ -99,8 +95,7 @@ tb connect https://bridge.example --device-id build --ttl 7200 --fs /srv/app --f
 
 - `join`、`connect`、`daemon install` 与 `share` 先取显式地址，再取 `TB_BASE_URL`，再按设备 ID 查本机配对。多个配对须指定网关，未配对才回退个人档案地址。
 - 设备凭据按 origin 和设备 ID 私有保存，加锁复核旧 keyId 后原子替换，不切换个人档案。已有配对优先于环境和个人密钥。普通空连接不借个人登录自动注册。`connect` 仍接受专用 `--sk` 或 `TB_SK`。
-- `tb connect --pair` 或 `--ttl` 显式申请配对，忽略环境和个人密钥，与 `--sk` 互斥。未过期的旧密钥须经网关确认 401 才允许重配，
-  超时或 403 都保留原凭据。默认长期有效，`--ttl` 可选 60–86400 秒，从签发起计时，不能覆盖长期配对。临时连接到期退出。
+- `tb connect --pair` 或 `--ttl` 显式申请配对，忽略环境和个人密钥，与 `--sk` 互斥。默认长期有效，`--ttl` 可选 60–86400 秒，从签发起计时，不能覆盖长期配对。临时连接到期退出。
 - 配对要求 HTTPS 根地址，仅本机回环允许 HTTP。Tailscale Serve 等代理终止 TLS 时，发布 HTTPS 的
   `canonicalOrigin`（公开访问地址）并限制明文后端的可达范围。服务端借用配置中的协议，保留请求主机，不信任转发头。
 
@@ -131,13 +126,18 @@ PostgreSQL 在同一事务中锁定并重验审批者密钥与权限，核对账
 
 ## 注册与重连
 
-配对密钥的 owner、注册范围和期限固定。认证层的 `pairedDeviceId` 和可选的 `pairedAccessHash` 不进入公开密钥视图或插件的 `CallContext`。只允许设备通道与 `/~help` 探测。
-hello 校验设备归属与 `device/<id>` 挂载。两类密钥都只授予 register，均允许空连接，不允许自定义挂载或 Mailbox。
+配对密钥只授予固定范围的 register，owner 和期限固定。认证层的 `pairedDeviceId` 和可选的 `pairedAccessHash` 不进入公开密钥视图或插件的 `CallContext`。只放行设备通道与 `/~help` 探测。
+hello 核对设备归属与 `device/<id>` 挂载。两类配对都允许空连接，均不允许自定义挂载或 Mailbox。普通配对可注册 `projects/*` 实时工具。含 `access` 的配对只可共享批准的 Shell 和文件。非空 hello 要从 `expose.runAs`、`shell`、`fs` 还原全部授权，按协议校验后计算 SHA-256 与密钥记录比对。
 
-- 普通配对可注册设备根与 `projects/*` 下的实时项目工具。含权限的配对仅可注册设备根和批准的 `shell`、`fs` 节点。
-  非空 hello 必须用 `expose.runAs`、`shell`、`fs` 还原整份批准内容，按协议校验后计算 SHA-256 与密钥记录比对。
-- 用 `tb connect` 重连省去 `--pair` 和 `--ttl`，按原顺序给全权限选项，如 `tb connect --device-id sg-vps --allow '*'`。只给部分会被拒绝，全部省略仅本次不提供这些节点。
-  更换已批准的身份类别或修改范围须另用设备 ID 申请，或先退役旧身份。
+- 前台重连用 `tb connect`，去掉 `--pair` 和 `--ttl`，按原顺序给全权限选项。只给部分会被拒绝，全部省略仅本次不提供这些节点。改变身份类别或范围须另用设备 ID 申请，或先[退役旧身份](#调用与退役)。
+- 前台转常驻或安装失败后，使用原账号、配置目录、网关和设备 ID 重跑 `tb join`，不传邀请令牌或 `--ttl`。CLI 用已保存的长期凭据探测 `/~help`，成功且 `access` 完全一致才复用。未过期的旧凭据只有收到 401 才能重配。超时或 403 保留原凭据，先排查连接和授权，无需重发邀请。
+
+普通 Linux 用户可先用设备码申请长期只读目录。请把示例值换成实际网关地址、设备 ID 和已存在的目录绝对路径。首次批准并上线后按 Ctrl+C 断开前台，在同一终端用相同变量执行第二条 `tb join` [安装并验证服务](device-daemon.mdx#验证与恢复)。
+```sh
+origin='https://bridge.example' device_id='build-box' root='/srv/project'
+tb join "$origin" --device-id "$device_id" --fs "$root" --fs-readonly --foreground
+tb join "$origin" --device-id "$device_id" --fs "$root" --fs-readonly
+```
 
 ## 调用与退役
 

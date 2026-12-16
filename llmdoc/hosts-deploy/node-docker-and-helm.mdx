@@ -34,7 +34,9 @@ code:
     - docker-compose.yml
     - docker-compose.build.yml
     - deploy/compose/docker-compose.yml
+    - deploy/helm/tool-bridge/Chart.yaml
     - deploy/helm/tool-bridge/values.yaml
+    - deploy/helm/tool-bridge/templates/_helpers.tpl
     - deploy/helm/tool-bridge/templates/deployment.yaml
     - deploy/helm/tool-bridge/templates/statefulset.yaml
     - scripts/dockerfile-contract.test.mjs
@@ -71,7 +73,9 @@ code:
 - `/healthz` 返回版本、实例和安装状态，适合进程/安装面检查。
 - `/readyz` 在业务未初始化、等待交接、失去运行权、恢复、维护或 draining 时返回 503。运行态会检查 PG、已配置 Redis 与 active S3。需要摘流量的编排器使用 readiness。
 
-平台仅可注入 `PORT` 与受保护 bootstrap 位置；业务设置在 PG。代理须保留 Host、Authorization 与 WebSocket upgrade。TLS 在代理终止时，`canonicalOrigin` 是 Store URL protocol 的信任根，对外 alias host/port 仍取当次请求；不信任客户端 `X-Forwarded-Proto`。
+除端口和 bootstrap 目录外，启用 [OCI 隔离运行器](../plugins/plugin-runtime.mdx#oci-隔离运行器)时还需用 `TB_PLUGIN_RUNNER_SOCKET` 指向运行器套接字。只读挂载其所在目录，Docker socket 与拉取镜像的凭据留在宿主。
+
+代理须保留 Host、Authorization 与 WebSocket upgrade。TLS 在代理终止时，`canonicalOrigin` 是 Store URL protocol 的信任根，对外 alias host/port 仍取当次请求，不信任客户端 `X-Forwarded-Proto`。
 
 SIGTERM 经 managed shutdown 先标记 draining，让 readiness 立即失败；等待本副本已成功应用的 `shutdownDrainSec` 后关闭 listener 并完成请求、设备与后台工作排空。等待窗口仍可承接编排器尚未摘除的流量；pending 配置不改变该窗口；维护 quiesce 暂时移除 business 时仍用此前已应用的窗口，读取时长不能再依赖 PG 可达。main 必须调用这一实际生命周期入口，不能绕过等待直接 close。
 
@@ -105,6 +109,8 @@ install -d -m 700 -o 1000 -g 1000 /data /data/bootstrap &&
 私网 S3 的信任锚必须由本机写入权限为 `0600` 的 `install-defaults.json`，以 `storage.endpoint` 固定允许的 exact origin；公开 setup body 无权授予内网例外。独立 `databaseAdminUrl` 也属于该受保护文件，不能塞入公开 setup 请求。经容器 loopback 完成安装时，请求 body 必须显式带 `settings.canonicalOrigin` 的公网 HTTPS origin：只写 `defaults.settings` 会被 setup schema 生成的默认 settings 覆盖。setup 响应的 `baseUrl` 是请求 origin，此时仍为 loopback；交付客户端 profile 时应使用实际公网 origin。
 
 Railway 私网的 SeaweedFS 使用 IPv6 监听 `-ip.bind=::`，`-ip` 与 `-master.peers` 使用稳定私网 DNS 名称。沿用 Compose 已验证的固定镜像和 `volume.max=32`；该值是逻辑卷槽上限，不是托管磁盘的 GB 数。内部 metadata 集合也占卷槽，按物理卷容量随意缩小该值会让业务桶无法写入；创建桶成功不能证明剩余卷槽足以写对象。
+
+Helm 优先使用 `image.tag`，为空才取 `Chart.yaml` 的 `appVersion`。判断部署是否具备某项能力，要核对渲染后的镜像和实际运行版本，不能从源码 HEAD 推断。
 
 Helm chart 部署同一 managed 服务，PG/S3 由外部供应，用户仍先配对初始化。单副本 bootstrap PVC 是默认；多副本须使用同一 initialized bootstrap 的共享卷和共享 PG/S3，并显式配置 Redis。不要把每个 Pod 的独立 setup/root 当成同一实例。
 

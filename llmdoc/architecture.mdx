@@ -1,11 +1,13 @@
 ---
-description: Tool Bridge 自托管产品模型、Node/PG/S3 包边界、neutral SDK 与工程选型公约；跨 topic 总入口。
+description: Tool Bridge 自托管产品模型、Node/PG/S3 包边界、neutral SDK、工程选型与 pnpm verify 验收门禁。
 kind: architecture
 relations:
   related:
     - hosts-deploy/managed-configuration.mdx
     - protocol/htbp-contract.mdx
     - protocol/security-boundaries.mdx
+    - device/pairing.mdx
+    - device/device-daemon.mdx
     - device/process-sessions.mdx
     - events/durable-topics.mdx
 code:
@@ -35,6 +37,7 @@ code:
 tool-bridge 把工具、上下文、设备、事件主题与远端服务组织成一棵受权限约束的 HTBP 树。调用方通过统一的 `~help`、`~tree`、`~search` 发现能力,invoke 以唯一形态 `POST /<nodePath>/<command>` 调用：body 是 arguments 本体，设备命令可另带保留顶层控制字段 `~delivery: realtime|mailbox|fallback`，没有第二个 enqueue URL 或 `{tool,arguments}` 信封。命令是节点下的虚拟叶子,标识符大小写不敏感、规范化为小写。HTTP、CLI(`tb`)、Dashboard、`/~mcp` 投影与 Agent Skill 是同一控制面的五个入口。
 
 项目的标准宿主只有 Node 自托管服务，默认完整 Compose 栈由应用、PostgreSQL 与 S3 兼容对象服务组成，Redis 是可选的跨副本设备路由设施。业务逻辑不依赖部署平台；Railway 等平台只负责运行容器、网络和持久卷。
+默认的 `pnpm compose:up` 使用 Compose 指定的应用镜像。要验证当前工作树，使用 `pnpm compose:build` 从源码构建并启动。
 
 PostgreSQL 是权威状态的唯一生产数据库；服务端不提供 SQLite、部署级文件 ObjectStore 或旧配置导入。无数据库的全新启动只提供受本机配对保护的安装面；已初始化实例故障进入恢复态，不重新开放匿名安装。既有数据格式与旧环境变量不属于受支持迁移面。设备暴露本地目录与 installation journal 仍是设备端能力，不属于被删除的服务端对象存储。
 
@@ -58,7 +61,7 @@ CLI / Dashboard ──> sdk neutral entries ──HTTP──> app contract
 - `sdk`:根入口嵌入 app 并以 Node ws 反向连接;`./client`、`./store`、`./device` 是面向 Web 标准宿主的 neutral 产物,不得反向触达 app、Node ws、`node:*` 或根入口。三个子入口的 HTTP 底层共用 `shared/transport.ts`:它是 TBError body、非规范错误体的 status fallback、credential header 与 timeout 边界的单一权威，各 client 只保留自己的上下文措辞和脱敏策略。`./client` 另是 builtin/system 管理视图类型、`ACTIONS` 与 presence 派生的 public consumer 出口；真源仍在 private core，公开消费者不应手抄。`./device` 同时提供实时 supervisor 与显式 pull-only Mailbox processor，后者要求宿主注入 durable journal；CLI/Dashboard 对固定控制面、Store 与设备连接的复用都应停在这些子入口。
 - neutral SDK 的公开 runtime validator 使用只含 `parse/safeParse` 和业务结果类型的结构接口；内部可复用 core schema，但不能直接导出 Zod 实例而把验证器实现类型带入消费方 `.d.ts`。进程会话的 parser 边界见 [进程会话](device/process-sessions.mdx)。
 - `plugin-sdk`:descriptor、OperationRegistry、envelope、受控出站;`plugins`:内置 provider 源码 + 生成 catalog + 迁移闸门。
-- `cli`:严格 argv 与脚本输出,不是服务端唯一校验层;`dashboard`:消费同一 HTTP 契约,不 import core。
+- CLI 负责严格解析 argv 和脚本输出，服务端仍须独立校验。Dashboard 只消费 HTTP 契约，不直接依赖 core。`sdk/client` 提供资源发现、Agent 协作、工作区直读和设备邀请契约。CLI 与 Dashboard 都用 `createDeviceInvite` 生成一次性接入命令，避免各自拼装带凭据的脚本。
 - `core` 与 `plugins` 是 private workspace 包,其余六个是 public artifact;发布判断按 artifact ownership,不沿依赖图机械 bump。
 
 ## 宿主注入面
@@ -78,9 +81,9 @@ Mailbox 与 WebSocket 解耦：前者经 HTTP 主动 claim/renew/complete，后�
 
 ## 工程公约
 
-1. 验收基线 `pnpm verify`(typecheck+lint+test,不含 build);改公开包、打包配置或依赖必须追加 `pnpm turbo run build`。
+1. `pnpm verify` 依次执行 [Dashboard 组件检查](dashboard/canvas-architecture.mdx)（`check:juice`）、typecheck、lint、test。它不执行 build，改公开包、打包配置或依赖必须追加 `pnpm turbo run build`。
 2. 共享 worktree 多 agent 协作时指定单一验证 owner,串行执行 pnpm 闸门,避免 node_modules 软链接竞争。
-3. 三入口对等:新增/修改管理能力同轮核对直接 API、`tb` CLI 与 Dashboard;wire 字段变更同轮更新 core/app/CLI/Dashboard 与协议文档。`tb daemon` 是本地生命周期入口,不适用该规则。
+3. 新增或修改网关管理能力时，同轮核对直接 API、`tb` 与 Dashboard。wire 字段变化须同步 core、app、SDK、CLI、Dashboard 与协议文档。[设备邀请与审批](device/pairing.mdx)属于网关管理，`tb join` 在目标机执行的安装和 `tb daemon` 的[服务管理](device/device-daemon.mdx)由本机负责。
 4. 真实外部资源(云部署、真实上游)验证每轮最多一次且需明确授权;证据留 PR/CI,不写进 llmdoc。
 5. llmdoc 不记录精确版本、测试数、URL、资源 ID、登录态;精确计数从当前工作树实查。代码是行为真源,实现与文档冲突时同轮修文档。
 6. deny 优先、不可见路径返回 404;secret/SK 不进日志、URL、argv、toast、feedback 或 llmdoc。

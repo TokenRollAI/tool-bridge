@@ -1,5 +1,5 @@
 ---
-description: 设备端项目授权 tb share、--projects 的目录绑定与撤销、大项目增量核验与评审文本摘要 tb-project-v1，以及 Linux tb join 与 tb daemon install --system 的 systemd 用户服务、root 系统服务、失败回滚、Mailbox drain 和 journal。
+description: 设备端项目授权 tb share、--projects 目录绑定与评审摘要 tb-project-v1。Linux tb join 与 tb daemon install --system 的用户和系统服务、旧服务升级、systemd unit 冲突、目录保护、回滚与重连排查。
 kind: guide
 relations:
   related:
@@ -11,6 +11,8 @@ relations:
 code:
   paths:
     - packages/cli/src/daemon.ts
+    - packages/cli/src/config.ts
+    - packages/cli/scripts/install.sh
     - packages/cli/src/joinDevice.ts
     - packages/cli/src/commands/daemon.ts
     - packages/cli/src/commands/connect.ts
@@ -26,8 +28,10 @@ code:
     - packages/cli/test/projectFiles.test.ts
     - packages/cli/test/projectRuntime.test.ts
     - packages/cli/src/deviceRuntime.ts
+    - packages/sdk/src/device/connection.ts
     - packages/cli/src/deviceMailboxJournal.ts
     - packages/cli/test/daemon.test.ts
+    - packages/cli/test/configProtection.test.ts
     - packages/cli/test/joinDevice.test.ts
     - packages/cli/test/deviceRuntimeMailbox.test.ts
 ---
@@ -52,12 +56,13 @@ code:
 
 - 普通用户直接以目标账号操作，不通过 sudo 切换。用户服务使用 `systemctl --user` 和 login linger。若需管理员权限，交互安装开启 linger 或回滚时关闭 linger 可请求 sudo 执行相应的 `loginctl` 命令，非交互时给出修复命令。
 - root 常驻要明确同意。`tb daemon install --system` 仅供 root 使用，单传 `--yes` 不能选中系统服务。`tb join` 按有效 UID 选择服务，root 常驻或 `--allow '*'` 要交互确认或传 `--yes`。邀请命令已含确认参数，目标账号必须匹配 `--run-as`。
-- 系统服务固定 `User=root`、`UMask=0077`，随 `multi-user.target` 启动，跳过 linger。即使尚未安装，Linux 上的文件挂载、项目授权和工作区根目录也不能与系统 unit `/etc/systemd/system/tool-bridge-device.service`、私有目录 `/var/lib/tool-bridge/daemon` 或本机 Tool Bridge 配置目录重叠。检查覆盖父目录、子路径和符号链接别名。安装和启动时还会复核已批准的身份，并检查文件挂载是否与当前服务的配置目录或 unit 重叠。
+- 系统服务固定 `User=root`、`UMask=0077`，随 `multi-user.target` 启动，跳过 linger。
+- 即使尚未安装，Linux 文件挂载、项目授权和工作区根目录也不能与系统 unit `/etc/systemd/system/tool-bridge-device.service`、私有目录 `/var/lib/tool-bridge/daemon` 或本机 Tool Bridge 配置目录重叠。检查覆盖父目录、子路径和符号链接别名。安装和启动时还会复核已批准的身份，并检查文件挂载是否与当前服务的配置目录或 unit 重叠。
 - 已有长期凭据可单独运行 `tb daemon install`，它与 `tb connect` 共用解析，不发起审批。可安装空连接，普通配对在项目授权后加 `--projects`。若已[批准 Shell 或文件权限](pairing.mdx#注册与重连)，安装时原样指定全部 `--allow`、`--fs` 及读写选项。
 - 自定义挂载、命令 profile 和进程会话须另备只允许目标路径 `register` 的专用 Device SK，避免复用 Admin SK。Shell 默认仅执行显式 `--allow` 的命令。
-- **升级行为变化**：受限 `--allow` 现在拒绝任何含 LF/CR 的命令，包括引号内换行；同步 shell 和显式 shell session 均在 spawn 前检查。此前可通过换行追加第二条命令的输入不再被接受。
+- 升级后，受限 `--allow` 在同步 Shell 和进程会话启动前拒绝含 LF 或 CR 的命令，包括引号内换行，防止追加第二条命令。
 - `--allow '*'` 允许含换行的复合命令。安装时须确认，非交互须传 `--yes`。若以 root 运行，具备该 Shell 节点 read 和 call 的调用者可控制整机。
-- 可重复 `--command-profile <file>` 暴露预声明的结构化命令;优先配合 `--no-shell` 只开放所需操作。profile 是 strict JSON,设备所有者必须为每条命令固定 executable、argv 模板并显式声明 `read | write | destructive` effect;平台不从命令文本推断安全等级。
+- 可重复传 `--command-profile <file>` 声明结构化命令，配合 `--no-shell` 只开放所需操作。
 
 ## 安装或更新
 
@@ -69,51 +74,51 @@ tb daemon install \
   --command-profile ./device-ops.json
 ```
 
-structured command profile v1 的顶层字段是 `version:1`、`path`、`description`、`commands`。每条 command
-固定 `name`、`description`、`executable` 和 `effect`,可用 argv 槽声明 strict 的 string/number/boolean 输入、
-choice、flag、required/multiple,并限制 `cwd`、`timeoutMs`、`maxOutputBytes` 与按名称继承的环境变量。
-未知字段、NUL、规范化后的重名和非法组合在启动进程前拒绝;destructive 命令强制 `confirm:true`,但 confirm
-只是 Help metadata,不代替 gateway scope 或调用者审批纪律。执行恒为 direct argv 的
-`spawn(executable, argv, {shell:false})`;profile 若主动把 shell 程序作为 executable,仍可重新引入 shell 能力。
+profile v1 用严格 JSON 固定每条命令的 executable、argv 模板、参数类型与 `read | write | destructive` 效果，可限制工作目录、超时和输出。未知字段、NUL、规范化后重名或非法组合在执行前拒绝。`destructive` 强制 `confirm:true`，这项 Help 提示不能代替网关授权和调用确认。
+执行使用 `spawn` 直接传参，指定 Shell 程序仍能执行脚本。子进程默认只继承基础环境。`inheritEnv` 按本机变量名传值，显式列入的凭据可能出现在输出里，没有自动脱敏或清零保证。
 
-每个 systemd 作用域只管理一个 `tool-bridge-device.service`。同一网关和设备可重复安装更新，切换目标先卸载。安装、重启、卸载共用文件锁，修改前复核文件归属和 systemd 实际加载路径。遇到残缺安装、同名外部 unit、修改过的 unit、掩码或 drop-in，先排查冲突，不能覆盖接管。
+每个 systemd 作用域只管理一个 `tool-bridge-device.service`。同一网关和设备可重复安装更新，切换目标先卸载。安装、重启、卸载共用文件锁。
 
-1. 安装在锁内复查目标，保存旧配置、状态和 unit 快照。将网关、设备 ID、SK、expose、规范化的命令 profile 和启动入口冻结到私有目录的 `0600` 配置。重启不重读原 profile，unit 和 argv 均不含 SK。
+1. 安装在锁内复查归属、目标和实际加载路径，保存旧配置、状态和 unit。网关、设备 ID、SK、expose、规范化的 profile 和启动入口写入私有的 `0600` 配置。重启不重读原 profile，unit 和 argv 均不含 SK。
 2. 独立版从运行中的可执行文件复制出按 revision 隔离的私有副本。Node 版记录运行时及脚本的绝对路径，系统服务要求可信且持久的入口。
 3. 写入 unit 后重新加载并复查，启用并重启服务。即使原来已 active 也要重启。确认 enabled、active 且当前 revision 的设备连接进入 `ready` 后才清理旧副本。
 
-安装或等待上线失败时尝试恢复快照，只撤销本次新增的开机自启和 linger。若已尝试重启，恢复后只重启安装前处于 `active` 的旧服务。回滚不完整时先查 `tb daemon status`、`tb daemon logs` 和实际 unit。**安装回滚不撤销已领取的配对**。若已保存长期凭据，修复后以原账号、网关、设备 ID 和完整权限重跑 `tb join`，省去邀请令牌。领取结果不明则先[核查签发状态](pairing.mdx#短码审批与一次性领取)。
+安装失败时会尝试恢复原文件，只撤销本次新增的自启和 linger。若已尝试重启，恢复成功后只重启原先 active 的服务。**回滚不撤销已领取的配对**。已保存长期凭据时，修复后按[原授权重试](pairing.mdx#注册与重连)。领取结果不明时先[核查签发状态](pairing.mdx#短码审批与一次性领取)。
 
-## 进程会话生命周期
+## Linux 旧服务升级与恢复
 
-profile 的单条 `commands[].session` 或 shell 的 `--shell-session-path` 显式启用长命令会话，具体配置与
-恢复边界见 [Device 进程会话](process-sessions.mdx)。两者与 profile 一起冻结在 daemon 配置中；会话路径
-冲突必须同时通过安装解析和运行时装配校验，不能只信任配置来源。
+逐台升级，先确认有独立于设备连接的登录通道。重启会终止本次运行的[进程会话](process-sessions.mdx)，先处理在途任务。替换软件包或停止服务前完成以下核查。
 
-会话 manager 归一次 deviceRuntime 所有，重连不重建、不因单次 call 或 observe 被取消而停止 child。
-永久 close、连接初始化失败和正常进程退出统一等待 manager 清理，清理失败必须暴露；daemon restart
-生成新 runtime，旧会话和日志不可恢复。systemd unit 明确使用 control-group、停止时限与最终 SIGKILL
-兜底，设备进程内的 stop/timeout 仍独立完成进程组清理，不能靠 unit 配置替代运行时状态机。
+1. 按原账号和配置目录定位服务。普通用户用 `systemctl --user`，root 用 `systemctl --system`。对 `tool-bridge-device.service` 核对 `FragmentPath`、`DropInPaths`、`NeedDaemonReload`、`ExecStart` 与 `MainPID`。只在本机核对可信入口，禁止输出私有配置、进程环境和含凭据的命令行。
+2. 核对实际 CLI 版本。Node 服务用 unit 指定的 Node 和脚本一起执行 `--version`，单查 `/proc/<MainPID>/exe` 只会得到 Node 版本。独立版可用 `/proc/<MainPID>/exe --version`。安装器下载到 `$HOME/.local/share/tool-bridge/cli/<version>/tb`，不保证在 PATH 中。系统服务的独立版运行 `/var/lib/tool-bridge/daemon/tb-<revision>`。全局 npm 版本不能证明服务已升级。
+3. 在共享范围外用仅原账号可读的目录备份原 unit、配置、状态和独立可用的旧入口，保留属主、权限、自启、运行和 linger 状态。Node 安装还要能恢复原脚本和依赖。确认原网关、设备 ID、挂载、授权和凭据来源可重建。新版安装的自动回滚不覆盖此前的包替换、手动迁移或卸载。
 
-## Mailbox 消费生命周期
+### 核对目录和凭据
 
-`tb connect` 与 daemon 共用 `deviceRuntime` adapter。Device SDK 的 Mailbox processor 不自启；CLI 只在
-expose 含 `mailbox|both` command 时显式创建 processor,并让 realtime 与 Mailbox 复用同一份 live expose
-和 handler。初次连接和每次重连 ready 后启动串行的有界 `drain`。只要仍 ready，队列暂空后也会继续拉取，因此上线后才入队的操作无需等下次重连。
+整个家目录通常包含 `~/.config/tool-bridge`，即使只读也会触发[目录保护](#linux-常驻服务)。先让设备所有者确认收窄范围，再选末段互不重名且避开保护路径的项目目录。缩小文件范围不会限制 Shell。
 
-CLI journal 是 installation-local 文件状态,按 gateway origin + deviceId 摘要隔离在本机配置目录下；目录和
-entry 权限分别为 `0700`/`0600`。`put` 以 fsync 临时文件、atomic rename、再 fsync 目录完成,保证 handler
-前的 `executing` barrier 跨进程崩溃持久化；过期 entry 会回收,损坏的 executing/terminal entry 必须保留,
-后续读取 fail closed,不能因无法解析就删除后重跑 handler。
+- **旧专用 Device SK** 可在原注册范围内用新版 `tb daemon install` 重建，明确指定原网关、设备 ID、挂载和所需权限。沿用受保护的专用凭据来源，避免误用个人密钥。重新安装会按传入参数生成配置，不能靠省略参数继承旧值。
+- **绑定 `access` 的长期配对** 恢复共享时须完整复现批准内容。即使只缩小目录或改为只读也需[重新审批](pairing.mdx#注册与重连)。不能手改 SK、配对记录或冻结配置。若无法安全复现，先保留原安装。
 
-临时断线暂停新批次，在途 HTTP lease 继续处理。永久 close 或进程停止取消轮询并 abort 当前 drain。非 abort 的 Mailbox
-错误进入前台 JSON/标准错误或 daemon journal,不能把 processor 失败当成连接已完成消费。完整状态机、lease
-与 journal replay 语义见 [durable-mailbox](durable-mailbox.mdx)。
+### 处理 unit 冲突
 
-structured child 缺省只继承 HOME/PATH、locale、用户、临时目录和时区等基础环境。`inheritEnv` 保存并解析的是
-本机环境变量名,不是 SecretStore 引用;显式列入 token/云凭证会把值交给 child,当前也没有 secret-aware 输出
-脱敏或执行后清零保证。profile 能执行该设备用户有权运行的任意程序,因此 `0600` 配置、最小 Device SK、
-普通用户运行与对 profile 变更的审查仍是安全下界。
+归属检查通过时，用新版 CLI 在原作用域重新安装。遇到 `refusing to manage a different or modified service`，先用原安装对应的模板逐项比对。旧用户 unit 可能在 `KillSignal=SIGTERM` 后缺少 `KillMode=control-group`、`TimeoutStopSec=15s` 和 `SendSIGKILL=yes`。新版启动时也会校验模板，仅替换原路径下的 CLI 可能导致服务反复退出。
+
+- 只有确认属主、入口、配置与加载路径一致，且差异仅来自旧模板时，才按新版模板迁移该 unit，在原作用域执行 `daemon-reload`，复查归属后用新版重新安装。也可在确认能重建后用原版卸载，再用新版同作用域安装。
+- 安装残缺、来源不明、同名外部 unit、掩码、drop-in 或意外改动都应停下排查，不能强删、覆盖或跳过校验。
+
+### 验证与恢复
+
+- 安装后重查实际入口、主进程和版本。`tb daemon status` 应显示 enabled、active 和 `ready`，服务运行且状态文件与配置的 revision 一致时才会采用该文件。管理端用 `tb device ls` 确认目标的 `LAST_SEEN` 持续更新。有权限时做一次最小只读调用，例如用 `tb ctx ls device/build-box/fs` 列出默认文件挂载的内容，将 `build-box` 换成实际设备 ID。空连接只核对注册与心跳。
+- **重连成功后本地仍可能显示 `reconnecting`**。daemon 只在 SDK 的 `connection.ready` 首次完成时写入 `ready`，后续状态回调只记录 `reconnecting`。先核对网关心跳和调用结果，避免误判离线。
+- 确认仍失联时查 `tb daemon logs`。从服务所在网络检查网关域名解析、TLS 和 `GET /healthz`，再查代理或 TUN 是否影响 `/system/device/ws` 长连接。健康检查成功不能证明 WebSocket 可用。调整网络规则须先获同意，限于目标域名，保留回退办法并复验。
+- 更新失败先核实自动回滚结果。若曾手动迁移、卸载或出现 `Rollback incomplete`，从备用通道重新核对归属，确认没有其他服务接管后停止失败实例。按原路径和权限恢复旧入口、unit 与私有文件，在原作用域执行 `daemon-reload`，恢复原自启和 linger 设置。仅启动原本运行的服务，重新核对进程、心跳和已授权调用。旧状态文件不能证明已恢复。
+
+## 进程会话与 Mailbox
+
+`commands[].session` 或 `--shell-session-path` 显式启用[进程会话](process-sessions.mdx)。安装与运行时都检查路径冲突。网络重连保留会话，永久关闭、初始化失败与正常退出都要等待清理并报告错误。systemd 的控制组清理不能代替运行时的停止和超时处理。
+
+`tb connect` 与常驻服务共用 [Mailbox 消费流程](durable-mailbox.mdx#host-adapter-接入清单)。断线暂停新批次，永久关闭中止消费。错误写入前台输出或服务日志。恢复旧服务时保留当前[本地 journal](durable-mailbox.mdx#installation-journal)，回退执行记录可能使同一操作再次执行。
 
 ## 日常管理
 
@@ -126,7 +131,7 @@ tb daemon restart
 tb daemon uninstall
 ```
 
-- `status` 分别报告安装、启用、运行和连接状态。服务未运行或状态文件 revision 不符时，连接为 `unknown`。网关侧另查[实时会话](websocket-sessions.mdx)。
+- `status` 在服务未运行或状态文件 revision 不符时报告连接为 `unknown`。网关侧另查[实时会话](websocket-sessions.mdx)。
 - `logs` 读相应作用域的 journal，`--lines <n>` 控制已有行数，`--follow` 持续跟随。
 - `restart` 清除旧状态，等待设备重新进入 `ready`。
 - `uninstall` 停用并删除本机 unit、daemon 配置、状态和受管可执行副本。已卸载时可重复执行。
@@ -135,15 +140,4 @@ tb daemon uninstall
 
 ## 验证边界
 
-本地自动化测试应覆盖以下行为。
-
-- unit 使用绝对入口、自动重启且不泄露 SK，配置权限为 `0600`。检查普通用户的 linger、root 显式确认及两种作用域的生命周期命令。
-- 非 Linux、普通用户误用 sudo 或 `--system`、root 未确认常驻时拒绝安装。目标冲突先于领取被发现，更新前再次检查。
-- 安装和重启须等当前 revision 的 `ready`。重复安装触发重启，失败回滚旧配置、服务和私有副本。
-- profile 严格解析并规范化，检查 shell/fs/profile 路径冲突和 direct argv 调用。重启使用冻结值。
-- Mailbox 按需启动、断线暂停、重连恢复，复用实时 handler，记录非取消错误。检查 journal 的隔离、权限、持久写入、过期回收与损坏记录保留。
-- 卸载保留登录档案与配对，不吊销服务端 SK。
-
-这些 stub 测试不能证明真实发行环境中的 systemd user bus、linger 跨注销/重启行为、journal 权限、真实网关 WebSocket 注册或目标 executable 在真实 Linux 上的权限/进程树行为。需要该级别保证时,在目标 Linux 发行版上以普通用户完成一次真实安装,退出 SSH 或重启后再检查 `tb daemon status` 和服务端设备状态;真实外部资源验证仍遵守每轮最多一次的项目约束。
-
-注意:验证工具链本身可能制造假象——曾出现 pnpm 版本包装器让命令"看似执行"的情况。最终验收要用项目锁定的真实 pnpm 并检查退出码,不轻信中间层的成功输出。
+本地测试覆盖安装前检查、作用域、文件权限、凭据隔离、入口冻结、同 revision 上线、失败回滚和卸载保留配对。模拟 systemd 无法验证真实用户总线、journal 权限、进程树清理和跨注销或重启自启。验证这些行为须在目标 Linux 环境按原账号安装，注销或重启后再按[验证与恢复](#验证与恢复)复查。

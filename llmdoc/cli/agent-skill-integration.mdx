@@ -17,6 +17,8 @@ code:
     - packages/cli/src/commands/help.ts
     - packages/cli/src/commands/discover.ts
     - packages/cli/src/commands/devicePair.ts
+    - packages/cli/src/commands/invite.ts
+    - packages/cli/src/joinDevice.ts
     - packages/cli/src/commands/share.ts
     - packages/cli/src/commands/project.ts
     - packages/cli/src/commands/collaboration.ts
@@ -58,9 +60,15 @@ code:
 
 - `workspace.md` 指引 Herdr 已启动的 Codex 或 Pi 留在[当前窗口](workspace.mdx)。先用 `tb_workspace` 的 `resources` 查绑定，按确切 URI 取材料或在远端项目读搜，绑定变化后刷新。无需登记 Agent、开任务或另起窗口。仅在用户要求时更改宿主配置。
 - `cli-reference.md` 说明用 `tb discover` 解析[资源名称和 URI](../protocol/resource-discovery.mdx)。同名、截断或权限不足时不得猜测目标。查询可调用命令仍用 `tb search` 与 `tb help`。
-- `projects.md` 说明[设备配对](../device/pairing.mdx)、按接收方密钥 ID 授权和打开实时项目。联网、共享目录、批准编辑或执行是不同决定。已有绑定窗口直接用相对路径，不在错误后切回本地文件。
+- `projects.md` 说明[设备配对](../device/pairing.mdx)、按接收方密钥 ID 授权和打开实时项目。含 Shell 或文件系统权限的配对不能新增项目共享，已有共享仍可查阅或撤销。另选设备 ID 做[项目授权](../device/device-daemon.mdx#设备端项目授权)，编辑和执行分别征得同意。已有绑定窗口直接用相对路径，不在错误后切回本地文件。
 - `collaboration.md` 说明[委托](../protocol/agent-collaboration.mdx)、提醒与只读评审。先选领取窗口，证明不离开宿主。查看提醒不授权接单、模型调用或对外提交。浏览器领取后留在原窗口，使用 Codex 或 Pi 时先在终端领取。
 - [评审分页](argument-contract.mdx#只读评审)按客户端区分 JSON 的 `nextOffset` 与宿主显示的续读提示。无法分页时缩小范围或披露覆盖缺口。版本或授权冲突时停止并保留草稿，不能改读实时目录或改用手填版本。
+
+## 设备接入指引
+
+- 先确认网关、设备、运行身份、权限和是否常驻。仅需注册时不加 Shell 或目录权限。自动化传入 `--yes` 前须有相应授权，见[非交互确认](argument-contract.mdx#非交互确认)。
+- 管理员预授权用 `tb device invite`。整条接入命令按秘密交付，只在指定目标执行，不能写进对话、日志或终端历史。设备主动申请或需要目录访问时走设备码，审批方先检查原申请再决定。
+- 分开核对批准、领取和在线。领取后安装失败先查[本机服务](../device/device-daemon.mdx)，结果未知时不要自动重发邀请或审批。
 
 ## Agent 运行时流程
 

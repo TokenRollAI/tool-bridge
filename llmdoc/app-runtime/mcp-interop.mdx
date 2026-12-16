@@ -18,6 +18,7 @@ code:
     - packages/app/src/mcpInvoke.ts
     - packages/app/src/jsonSchemaValidator.ts
     - packages/app/src/routes/mcp.ts
+    - packages/app/src/responses.ts
     - packages/app/src/tbApp.ts
     - packages/app/test/mcp.integration.test.ts
     - packages/app/test/collaboration.test.ts
@@ -86,21 +87,19 @@ MCP 是外部协议兼容面。项目内部历史状态可删，但现代/旧版
 fail closed，但无关工具的畸形 schema 不能阻塞入口发现或合法调用。设备未声明 `cmds` 时仍允许与 CLI
 一致的已知 realtime 路径；显式空清单表示没有命令，不得编造 schema 或绕过 allowlist。
 
-MCP 上游调用复用 provider 执行路径，保留原生内容块、`structuredContent` 与 `isError`；不能先经普通
-HTTP JSON 响应再重建而丢失图片或业务错误。其他命令继续复用普通 HTBP 执行入口与错误语义。通用调用
-和 operation 管理可包含写入或取消，入口 annotation 不能统一标为只读；目标 effect/confirm 从 help 读取，
-权限由服务端判定。
+`tools/call` 找不到固定入口或参数未通过入口 schema 时返回协议错误 `InvalidParams`。进入处理器后，
+`TBError` 作为工具结果返回，标记 `isError: true`。MCP 上游调用保留原生内容块、`structuredContent` 与 `isError`。
+通用调用和 operation 管理可写入或取消，不能统一标为只读。目标 effect/confirm 从 Help 读取，权限由服务端判定。
 
 ### Device delivery 与 operation 闭环
 
-`tb_call` 的 `delivery` 转成普通 command POST 的 `~delivery`，TTL 与幂等键分别进入既有 query/header；
-后两者只允许显式 `mailbox|fallback`。参数控制层不修改业务 schema，也不投影第二套设备工具或 enqueue
-入口。app 权威复核 command delivery 能力并执行 dispatch certainty，MCP adapter 不自行实现 fallback。
+`tb_call` 可用顶层 `delivery` 或 `args.~delivery`，两者不能同时指定，即使值相同也会被拒绝。校验业务参数前移除控制字段，
+转发 HTBP 时写入 `~delivery`。只有顶层 `delivery` 为 `mailbox` 或 `fallback` 时才能附带 `ttlSeconds` 和
+`idempotencyKey`，分别写入查询串与请求头。是否转投由网关判定。
 
 显式 delivery 的成功结果保持可判别：HTTP 200/realtime 投影为
-`{delivery:'realtime',result}`，HTTP 202/mailbox 投影为 `{delivery:'mailbox',operation}`。`fallback` 只在
-gateway 明确判断 `not_dispatched` 时入队；设备业务错误属于 completed，unknown 也不入队。这样一次 MCP
-工具调用即可请求 fallback，同时避免 Agent 在 MCP 层 call 失败后再猜测是否 enqueue。
+`{delivery:'realtime',result}`，HTTP 202/mailbox 投影为 `{delivery:'mailbox',operation}`。`fallback` 对仅支持 Mailbox 的命令直接入队。
+尝试实时调用后只有 `not_dispatched` 能转投。设备业务错误和结果未知都不能补投。
 返回的 operation 通过 `tb_device_operations` 查询、分页或取消，复用 owner/admin 授权。设备身份必须使用
 原始 `deviceId`；claimed cancel 只是协作式请求，result_unknown 或可能执行过的 expired 都不证明重试安全。
 

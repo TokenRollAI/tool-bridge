@@ -9,6 +9,8 @@ relations:
     - device/pairing.mdx
 code:
   paths:
+    - package.json
+    - Dockerfile.cli
     - packages/plugins/package.json
     - packages/core/package.json
     - packages/server/package.json
@@ -65,7 +67,7 @@ code:
 4. 用 `scripts/pack-and-verify-package.mjs` 生成并验收最终将发布的确切 tarball。
 5. PR 合入 `main` 后才创建 `<pkg>-v<version>` tag(前缀与目录同名,包括 `plugin-sdk-`)。
 6. 一次只推一个 tag,等待对应 workflow;不要批量 push tags。
-7. 用 `npm view` 确认 registry 元数据后,再下载 registry 中的精确版本 tarball,重复干净安装与烟测。
+7. 确认 registry 元数据包含精确版本，再实际下载该版本的 tarball，复验打包协议、干净安装和入口烟测。CLI 还要执行安装后的 `tb`。
 
 Dashboard 若嵌入 server 产物,应先发布它依赖的包,再发布承载最终产物的包。
 
@@ -73,9 +75,7 @@ Dashboard 若嵌入 server 产物,应先发布它依赖的包,再发布承载最
 
 ## PR CI 验收与缓存边界
 
-CI 可以把类型检查/lint、单元测试、集成测试和 build/pack 放到独立 runner 并行执行,但必须保留
-`pnpm verify` 的全部验收项,包括根目录 `scripts/*.test.mjs`。统一 `verify` 检查名作为总闸门,
-只在所有验证 job(含部署产物)都成功时通过;失败、取消或意外跳过都必须拒绝。
+PR CI 的 `verify` 汇总类型检查、lint、根目录 `scripts/*.test.mjs`、单元测试、集成测试、build/pack 和部署产物检查，任一任务失败、取消或跳过都不通过。当前 CI 未执行本地 `pnpm verify` 里的 `check:juice`，本地 `verify` 又不跑 build。发布前仍须分别执行 `pnpm verify` 和 `pnpm turbo run build`。
 
 并行边界在 runner 之间;每台测试 runner 内仍按包串行,避免多个 Vitest pool 争抢 CPU 导致 DOM
 定时器超时。测试每次真实执行,不复用跨 run 的测试结果。类型检查与构建可复用 Turbo task 缓存,
@@ -85,9 +85,16 @@ CI 可以把类型检查/lint、单元测试、集成测试和 build/pack 放到
 
 ## 可恢复发布编排
 
-`release.yml` 只允许从 `main` 运行。发布子集按运行时 workspace 依赖和显式发布前置关系补齐，未发布的前置版本先进入拓扑顺序。已存在 tag 只有在它精确指向当前 `main` SHA 时才可恢复；指向旧 commit 立即拒绝。编排器逐个显式 dispatch publish workflow 并等待 registry 的精确版本可见，不依赖 `GITHUB_TOKEN` 推 tag 产生级联触发。
+`release.yml` 只允许从 `main` 运行，已有 tag 必须指向本次运行的 `main` 提交。选择子集时自动补齐尚未发布的运行时 workspace 依赖和显式前置包。编排器按依赖顺序逐包显式触发发布工作流，不依赖 `GITHUB_TOKEN` 推 tag 产生级联触发。
 
-重跑时以 tag + commit + workflow 为身份：已成功 run 直接复用，active run 继续 watch，只有失败或缺失的 workflow run 才重新 dispatch。npm 另查 registry 精确版本并做幂等跳过，但当前不查 GHCR 中镜像 tag 的实物存在性：CLI/server 的成功 image workflow 若在事后被删除，编排器不会自动发现或重建。因此不得把当前模型描述为 artifact-level recovery；若要这个承诺，必须先加 registry 实物探测。不得用 latest dist-tag 代替 npm 精确版本存在性。
+每包成功后，编排器限时等待 registry 元数据出现精确版本才继续，不检查 tarball 能否下载。若等待超时或下载失败，先核对对应发布记录，再复查精确版本并重试下载。已成功发布的版本不要重复发布。
+
+恢复时按 tag、提交和工作流匹配最近的运行记录。复用成功记录，继续等待进行中的任务。默认计划只选 npm 待发包，若 npm 已发而镜像未完成，须显式选包。
+
+- 选 `server` 时跳过已发布的 npm 包，单独恢复 `publish-docker.yml`。
+- 选 `cli` 时，重跑的 `publish-cli.yml` 会跳过已发布的 npm 版本。`Dockerfile.cli` 用 Bun 编译与 npm 包相同的 `dist/index.js` 入口。
+
+复用成功记录时编排器不会核查 GHCR 实物。按[部署验证](../hosts-deploy/node-docker-and-helm.mdx#部署验证)另行确认目标标签下的 `linux/amd64` 和 `linux/arm64` 镜像都可用。
 
 发布计划的待发判据是 registry metadata 的 `versions` 是否包含**本地精确版本**；不比较 semver 大小，
 `dist-tags.latest` 只用于人类摘要。一次 plan invocation 对每包只取一次 metadata snapshot，并把同一个内存 plan
@@ -104,13 +111,6 @@ CI 可以把类型检查/lint、单元测试、集成测试和 build/pack 放到
 2. npm 任务与四份构建均成功后，`render-installer.mjs` 将版本和各文件实际 SHA-256 嵌入模板，再对生成的 `install.sh` 跑 ShellCheck。四个程序和脚本先上传同一草稿，再一起公开。失败重跑仅可覆盖草稿，已公开时只检查五个资产同名且非空，不替换、不复算远端摘要。编排器复用成功记录时不会再查下载状态。
 3. 邀请命令通过 HTTPS 完整下载脚本后才执行。脚本用 `uname` 选包，在 `$HOME/.local/share/tool-bridge/cli/<版本>/` 内暂存、校验，再用硬链接放置 `tb`。已有文件须重新校验，路径不可信、摘要不符或缺校验工具时停止。摘要的信任来源是该版本脚本，不能直接运行仓库中的占位模板。
 4. 无参数时仅安装并打印路径，不修改 PATH。带参数时调用该绝对路径的 `tb join`。安装器先关闭跟踪并清除环境中的 `TB_JOIN_TOKEN`，再通过内建 `printf` 将令牌送到 `join` 的标准输入，下载子进程和 `tb` 参数均不携带令牌。无令牌时走设备码。
-
-## 三种独立证据
-
-发布故障形成的工程下界:
-
-- **registry 元数据存在 ≠ tarball 可被 npm 安装 ≠ 安装后的 bin 可执行**,三者是独立证据,任何一项都不能替代另一项。`npm view <pkg> version` 只证明第一项。
-- 本地 tarball 验收与 registry 实际产物验收是两道独立闸门;发布后仍须从 registry tarball 复验协议、干净安装与 bin 烟测。
 
 ## 打包检查
 
