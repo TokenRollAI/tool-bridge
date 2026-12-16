@@ -1,0 +1,6 @@
+{
+  "name": "tb-manager",
+  "author": { "name": "Tool Bridge" },
+  "description": "本机工作空间的只读协作角色与可撤销的活动观测",
+  "version": "0.1.0"
+}

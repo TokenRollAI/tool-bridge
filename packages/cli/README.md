@@ -205,6 +205,26 @@ tb assistant name --tools-file tools.json --deepseek models/deepseek
 
 如果平时用 Herdr 启动 Codex 或 Pi，照常让 Herdr 管理终端、对话和协作。Tool Bridge 根据宿主启动时的本地工作目录提供已关联的资料和远端项目。无需登记 Agent、开启接单会话或启动后台任务。
 
+### 用清单接入现有项目
+
+在 Dashboard 的「工作空间」里选择资源，或用 `tb workspace init . --config-only` 在当前目录创建空白声明。已有文件不会被覆盖。示例清单只写公开地址，勿写入凭据、上游 URL、命令或私有会话信息。
+
+```yaml
+version: 1
+workspace: bridge
+resources:
+  - context://notes/plan.md
+  - tool://status
+  - agent://reviewer
+  - device://mac/projects/bridge
+```
+
+1. 将 YAML 或 JSON 存为 `.tbconfig`。从该目录或子目录执行 `tb workspace plan`，离线查看声明与当前本机绑定。未登录时先用 `tb login` 配置目标身份，再预览。命令行和环境覆盖可能与 MCP 保存的登录不同。
+2. 核对物理目录、网关、现有绑定和目标资源后，使用输出的完整 `tb workspace apply --approve …`。确认码把本次选择绑定到该目录、当前登录和旧记录，不能替代网关授权。发现有歧义、设备不在线或中途改动会拒绝整批保存。子目录绑定优先，遇到 `.git` 停止向上查找。
+3. 用 `tb workspace show --json` 核对实际选择。MCP 用 `resources` 刷新。修改或删除声明不会修改旧绑定。若有多余的地址，先在绑定根显式 `tb workspace unbind <URI>`，再预览。需要撤销远端权限时，另在原设备或网关撤销授权。
+
+工作空间名用于区分本机活动。不同目录的资源绑定各自独立。用 `tb workspace init manager` 创建完整[管理者模板](examples/manager/README.md)，包含 Skill、可选子代理、Claude 插件和定时巡检。默认生成独立的活动标签。只有希望共享活动时才使用同一个 `--name`。本机任务观测按操作系统用户和配置目录隔离，切换网关登录不会清空它。
+
 ### 首次设置
 
 在运行 Agent 的机器上安装可用的 `tb`，用 `tb login` 保存有权读取目标资源的身份。先检查客户端是否已有名为 `tb_workspace` 的同名服务。按需为所用宿主执行一次对应命令。

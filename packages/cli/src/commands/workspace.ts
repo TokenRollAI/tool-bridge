@@ -2,9 +2,11 @@ import { stripVTControlCharacters } from 'node:util'
 import { Command } from 'commander'
 import { bindResources, canonicalUri, workspaceReader, workspaceSummary } from '../workspace/resources'
 import { forgetWorkspace, loadWorkspace, removeWorkspace, type Workspace } from '../workspace/store'
-import { parsePositiveInt, withGlobalOpts } from '../args'
+import { parsePositiveInt, resolveTarget, withGlobalOpts } from '../args'
+import { applyWorkspace, workspacePlan } from '../workspace/manifest'
 import { deviceApiTarget } from '../pairingCredentials'
 import { currentProfile, readConfig } from '../config'
+import { initWorkspace } from '../workspace/starter'
 import { projectOrigin } from '../project/address'
 import { printJson, printLine } from '../output'
 import { CliError } from '../http'
@@ -37,6 +39,11 @@ export function workspaceCommand() {
   const group = new Command('workspace')
     .description('Connect this local directory to existing resources for your current agent')
     .addHelpText('after', `
+Start offline:
+  tb workspace init manager
+  cd manager
+  tb workspace plan
+
 From the project root:
   tb workspace bind bridge context://notes/plan.md skill://team/review
   tb workspace show --json
@@ -49,6 +56,44 @@ One-time host configuration (use the same saved tb login for binding and this ho
 Use your normal launcher, such as hc run --cwd <project> --bg pi.
 These bindings grant no new permissions and never start an agent.`)
 
+  group.addCommand(withGlobalOpts(new Command('init'))
+    .description('Create a new manager starter directory offline. Never changes host settings.')
+    .argument('<directory>', 'New directory, or existing directory with --config-only')
+    .option('--name <name>', 'Share an existing local activity label instead of generating a unique one')
+    .option('--config-only', 'Write only a new .tbconfig in an existing directory')
+    .action((directory, opts) => {
+      const result = initWorkspace(directory, !!opts.configOnly, opts.name)
+      if (opts.json) return printJson(result)
+      printLine('Created ' + result.workspace + ' in ' + plain(result.root))
+      printLine(opts.configOnly
+        ? 'Edit .tbconfig, then run tb workspace plan from this directory.'
+        : 'Open this directory with your agent or run node scripts/brief.mjs --demo there.')
+    }))
+  group.addCommand(withGlobalOpts(new Command('plan'))
+    .description('Preview the nearest .tbconfig and local bindings offline. Does not bind or grant access.')
+    .action((opts) => {
+      const target = resolveTarget(opts)
+      const plan = workspacePlan(target.sk && target.baseUrl ? deviceApiTarget(opts) : {})
+      if (opts.json) return printJson(plan)
+      printLine('Workspace ' + plan.workspace + ' · ' + plain(plan.root))
+      printLine('Gateway: ' + (plan.gateway ?? 'not signed in'))
+      if (plan.existingRoot) {
+        printLine('Currently bound at ' + plain(plan.existingRoot))
+        for (const uri of plan.existing) printLine('  ' + uri)
+      }
+      printLine('Requested by .tbconfig (unverified):')
+      for (const uri of plan.resources) printLine('  ' + uri)
+      if (plan.conflict) printLine('Local bindings conflict. Check tb workspace show before removing unwanted entries.')
+      else if (!plan.resources.length) printLine('No resources requested. No changes needed.')
+      else if (plan.approval) printLine('After review: tb workspace apply --approve ' + plan.approval)
+      else printLine('Run tb login, then preview again to enable binding.')
+    }))
+  group.addCommand(withGlobalOpts(new Command('apply'))
+    .description('Discover and bind all reviewed resources at the .tbconfig root without granting access')
+    .requiredOption('--approve <fingerprint>', 'Exact value from tb workspace plan after checking identity, directory and resources')
+    .action(async (opts) => {
+      show(await applyWorkspace(deviceApiTarget(opts), opts.approve), opts.json)
+    }))
   group.addCommand(withGlobalOpts(new Command('bind'))
     .description('Associate project names or resource URIs with this directory. A batch is saved together.')
     .argument('<resources...>', 'Project name or full resource URI')

@@ -70,7 +70,7 @@ function stat(path: string) {
   return lstatSync(path, { throwIfNoEntry: false })
 }
 
-function directory(root: string) {
+export function directory(root: string) {
   const current = lstatSync(root, { bigint: true })
   if (!current.isDirectory()) throw new CliError('Expected a workspace directory.', 'invalid_argument')
   return [current.dev, current.ino, current.birthtimeNs].join(':')
@@ -203,12 +203,13 @@ function update(
   })
 }
 
-export function saveWorkspace(target: Target, entries: WorkspaceEntry[], cwd = process.cwd()): Workspace {
+export function saveWorkspace(target: Target, entries: WorkspaceEntry[], cwd = process.cwd(), check?: () => void): Workspace {
   const parsed = z.array(entry).min(1).max(24).safeParse(entries)
   if (!parsed.success || (target.sk && target.sk.length >= 8 && JSON.stringify(parsed.data).includes(target.sk))) {
     throw new CliError('Expected 1–24 public workspace resource addresses.', 'invalid_argument')
   }
   return update(target, cwd, false, (existing) => {
+    check?.()
     const merged = new Map(existing.map(e => [e.uri, e]))
     for (const next of parsed.data) {
       const previous = merged.get(next.uri)

@@ -1,0 +1,6 @@
+{
+  "tb_workspace": {
+    "command": "tb",
+    "args": ["workspace", "mcp"]
+  }
+}

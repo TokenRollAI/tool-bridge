@@ -64,17 +64,20 @@ function pinDirectory(cwd: string) {
   return { root, verify }
 }
 
-export async function bindResources(target: Target, inputs: string[], path?: string) {
+export async function resolveResources(target: Target, inputs: string[], options: { exactUri?: boolean, path?: string } = {}) {
+  const { path } = options
   if (inputs.length > 24 || (path !== undefined && (inputs.length !== 1 || !path.trim()))) {
     throw new CliError('Bind up to 24 resources. Use --path only with one resource.', 'invalid_argument')
   }
-  const { root, verify } = pinDirectory(process.cwd())
   const entries: WorkspaceEntry[] = []
   for (const input of inputs) {
     if (!input.trim() || (target.sk && input.includes(target.sk))) {
       throw new CliError('Expected a public resource URI or project name.', 'invalid_argument')
     }
     const hit = await locate(target, input, path)
+    if (options.exactUri && address(hit) !== input) {
+      throw new CliError('A project requires an explicit device://<device>/projects/<name> in .tbconfig.', 'conflict')
+    }
     const { kind, deviceId, keyId, agentId } = hit
     const info = hit.project ? await workspaceInfo(target, hit.path!) : undefined
     entries.push({
@@ -82,6 +85,12 @@ export async function bindResources(target: Target, inputs: string[], path?: str
       binding: info?.binding, registration: info?.registration,
     })
   }
+  return entries
+}
+
+export async function bindResources(target: Target, inputs: string[], path?: string) {
+  const { root, verify } = pinDirectory(process.cwd())
+  const entries = await resolveResources(target, inputs, { path })
   verify()
   return saveWorkspace(target, entries, root)
 }
