@@ -396,9 +396,9 @@ tb task ls --box sent
 
 需要命令或目录访问时，在新设备配对时显式附加 `--allow` 或 `--fs`，例如 `tb connect https://bridge.example --device-id build --pair --fs /srv/app --fs-readonly`。管理员必须核对并批准这份申请。[权限与重连](packages/cli/README.md#在设备码申请中声明-shell-和文件权限)说明了运行身份、root 风险和撤销方式。
 
-完成配对后，用 `tb share` 单独批准项目和接收方，重新以 `tb connect --device-id mac --projects` 连接。接收方在本地项目目录用 `tb workspace bind device://mac/projects/bridge` 关联，回到已有窗口刷新 `resources`。需要独立 Pi 会话时可用 `tb project open device://mac/projects/bridge`。详见[连接、授权与撤销](packages/cli/README.md#用设备码连接)。
+项目共享使用单独的普通配对。用 `tb share` 批准项目和接收方，重新以 `tb connect --device-id mac --projects` 连接。接收方在本地项目目录用 `tb workspace bind device://mac/projects/bridge` 关联，回到已有窗口刷新 `resources`。需要独立 Pi 会话时可用 `tb project open device://mac/projects/bridge`。详见[连接、授权与撤销](packages/cli/README.md#用设备码连接)。
 
-若需要通用 Shell 和文件挂载，使用另一设备 ID 和专用注册密钥。在 Linux + systemd 上可用 `tb daemon install` 安装用户级服务，启用开机自启和断线重连。
+也可用另一设备 ID 和专用注册密钥开放 Shell 和文件挂载。在 Linux + systemd 上，普通用户可用 `tb daemon install` 安装用户级服务，启用开机自启和断线重连。
 
 ```sh
 tb daemon install \

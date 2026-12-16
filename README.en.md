@@ -385,9 +385,9 @@ After claiming the task, open a read-only review with `tb task open <id> --codex
 
 Run `tb connect https://bridge.example --device-id mac --pair` on the new device. Verify the eight-character code, device ID and duration in the Dashboard or use `tb device approve <code>` as an administrator. Pairings persist by default. Add `--ttl 7200` for a two-hour connection. Default pairing grants no file or shell access. To request access, explicitly include `--allow` or `--fs` at pairing time, for example `--fs /srv/app --fs-readonly`. Check the reported account, commands, directories and lifetime before approving. With `--allow '*'` as root, authorized callers can control the whole machine. A read-only filesystem mount does not restrict shell commands.
 
-Use `tb share` to approve a directory and a recipient, then reconnect with `tb connect --device-id mac --projects`. The recipient runs `tb workspace bind device://mac/projects/bridge` in the local project directory and refreshes `resources` in the existing window. For a separate Pi session, use `tb project open device://mac/projects/bridge`. See the [CLI guide](packages/cli/README.md#用设备码连接).
+Project sharing requires a separate default pairing. Use `tb share` to approve a directory and a recipient, then reconnect with `tb connect --device-id mac --projects`. The recipient runs `tb workspace bind device://mac/projects/bridge` in the local project directory and refreshes `resources` in the existing window. For a separate Pi session, use `tb project open device://mac/projects/bridge`. See the [CLI guide](packages/cli/README.md#用设备码连接).
 
-For a general shell or file mount, use a separate device ID with a dedicated registration key. The device opens an outbound WebSocket and only explicitly allowlisted commands can run.
+You can also expose a shell or file mount using a separate device ID with a dedicated registration key. The device opens an outbound WebSocket and only explicitly allowlisted commands can run.
 
 ```sh
 tb connect \
