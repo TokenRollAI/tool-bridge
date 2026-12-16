@@ -30,7 +30,7 @@ code:
 
 # 安装、bootstrap 与受管理配置
 
-标准可执行入口 `main.ts` 只读取平台监听端口与 bootstrap 位置；产品设置由 PG 的 `RuntimeConfig` 管理，不存在环境变量覆盖的第二权威。显式 `createTbServer(ServerConfig)` 是程序化嵌入 API，不能当作可执行服务仍支持旧 env 的证据。
+标准入口 `main.ts` 从环境读取监听端口 `PORT`、受保护目录 `TB_BOOTSTRAP_DIR` 和可选的 `TB_PLUGIN_RUNNER_SOCKET`。后者只指定 [OCI 隔离运行器](../plugins/plugin-runtime.mdx#oci-隔离运行器)的本地套接字。业务设置由 PG 的 `RuntimeConfig` 管理，环境变量不能覆盖。程序化嵌入 API `createTbServer(ServerConfig)` 的参数不代表可执行服务支持同名环境变量。
 
 ## 无 PG 安装与故障恢复
 

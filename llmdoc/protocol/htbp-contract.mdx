@@ -34,6 +34,7 @@ code:
     - packages/core/src/operation/registry.ts
     - packages/core/src/operation/htbpCommandRegistry.ts
     - packages/core/src/protocol/wire.ts
+    - packages/core/src/protocol/pairingWire.ts
     - packages/core/src/protocol/errorWire.ts
     - packages/core/src/protocol/openapi.ts
     - packages/core/src/htbp/helpDsl.ts
@@ -59,6 +60,7 @@ code:
     - packages/core/src/objectStoreService/uri.ts
     - packages/app/src/store.ts
     - packages/app/src/routes/describe.ts
+    - packages/app/src/routes/feedback.ts
     - packages/app/src/routes/register.ts
     - packages/app/src/routes/invoke.ts
     - packages/app/src/routes/workspace.ts
@@ -77,7 +79,7 @@ code:
 
 ## 契约单一真源
 
-固定控制面的请求/响应 Zod schema 位于 `packages/core/src/protocol/wire.ts`：app 路由门禁、`@tool-bridge/sdk/client` 运行时校验与 OpenAPI 3.1 artifact 从同一份 schema 投影。OpenAPI 只静态描述 health/help/tree/search/OAuth/feedback/registry 等固定面；运行时动态 HTBP 命令仍以 `~help` 发现为准。生成类型或 OpenAPI 文件都不能代替网络边界的 runtime validation。
+固定控制面的 Zod schema 位于 `packages/core/src/protocol/` 下的 `wire.ts` 与各领域模块。app 路由、SDK 运行时校验和 OpenAPI 3.1 共用同一份定义。动态命令仍由 `~help` 发现，网络边界仍须校验输入输出。
 
 Action、NodeKind 与 TBError code 的规范词汇分别以 core 的 `ACTIONS`、`NODE_KINDS`、`TB_ERROR_CODES` 为
 真源，wire Zod enum 从这些常量投影，不维护第二份字面量清单。最小 `errorWire.ts` 的
@@ -122,8 +124,8 @@ builtin、Context 与 Skillhub 的命令使用 `HtbpCommandRegistry` 注册一�
 
 宿主只有同时具备稳定实例身份 `instanceId`、原子 StateStore CAS 与 revisioned SearchIndex 时才广告
 `search:federated`。有该 capability 的新查询默认 recursive；显式 `federation:'local'` 可关闭 fan-out，
-升级前的旧 local cursor 也保持 local。recursive response 的 item 可含 `source:{path}`，部分失败用
-`partial:true` + `sources:[{path,status}]`；status 只用受控枚举，不带 endpoint/credential/raw error。
+旧 local cursor 仍走本地。递归结果可含 `source:{path}`，覆盖不全用 `partial:true` 和 `sources:[{path,status}]` 标记。
+本地和递归搜索遇到[索引容量限制](../search/search-index.mdx)时，根来源为 `{path:'',status:'index_capacity'}`。空页也不能证明没有匹配项。状态仅用受控枚举，不含端点、凭据或原始错误。
 
 response 是 `Page<{path,relevance,source?,tool}>`。relevance 强制包含 coverage、matched/total term counts
 与固定 `rankingVersion:'keyword-v2'`；compact 省略 input/output schema 并把 description 限在搜索摘要
@@ -158,7 +160,7 @@ Action:read、write、call、register、admin。scope 用完整路径 glob,deny 
 
 ## Feedback
 
-Feedback 附着在具体节点或其工具子路径,根路径不接受。`GET` 需目标路径 read;`POST`(提交/投票)还需 call;`DELETE` 需 admin;read 不通过按可见性规则 404。条目按净分与时间排序;默认可见头部条目以精简形状进入该路径 `~help`,宿主装配 Search 时同批头部反馈进入派生索引。三宿主权威状态均为强一致 SQL 后端,投票与提交即时可读;feedback 是低频、非权威协作数据。
+反馈附着在节点或工具子路径，根路径不接受。各操作都需目标路径的 read，缺失返回 404。提交和投票另需 call，删除另需 admin。条目按净分与时间排序，默认可见的高分反馈以摘要进入 `~help` 和已启用的搜索索引。反馈仅供协作参考。
 
 ## builtin
 
@@ -232,12 +234,12 @@ originCallId 与生命周期字段，不含 driver key 或 capability。完整�
 
 ## 设备
 
-设备连 `/system/device/ws?deviceId=...`,hello 声明 expose;服务端验证身份与 `registerPaths` 后代写 `device/<id>/...`。帧集合:hello、ready、error、call、result、ping、pong、cancel。`call` 帧 `path` 相对 mountPath 且**含命令叶子段**,与直连调用一致。PING/PONG 是稳定字面量支持边缘 auto-response;只有当前 generation 进入 ready 后才能执行 call,连接替换后旧 generation 的消息与迟到结果不得污染新连接。
+设备连 `/system/device/ws?deviceId=...`，hello 声明 expose。服务端验证身份与 `registerPaths` 后写入挂载路径，默认 `device/<id>`。帧有 hello、ready、error、call、result、ping、pong、cancel。`call.path` 相对 mountPath 且含命令叶子段。PING/PONG 保留稳定字面量以支持自动响应。仅当前连接进入 ready 后可接收调用，旧连接消息和迟到结果不得影响新连接。
 
-设备根的 Registry/TreeNode wire 还携带系统代写的原始 `deviceId`；它与规范化的树 `path`/mountPath 是
-不同身份，客户端不得从 `device/<segment>` 路径反解析或把 mount path 当 deviceId。该字段只由设备注册
-链路写入，普通 Registry 写入不能伪造。通过[设备码审批](../device/pairing.mdx)注册 Shell 或文件时，
-hello 另带设备自报的 `expose.runAs`，与命令、目录及读写方式一起核对，独立于 `expose.environment`。
+设备根的原始 `deviceId` 只由设备注册链路写入。客户端从 Registry 或 TreeNode 读取，禁止从规范化挂载路径反推。配对 Shell 或文件共享的 hello 用 `expose.runAs` 核对批准的身份类别，独立于环境摘要。
+
+`POST /~device/pair/invite`（SDK `pairInvite`）要求 `system/sk` 的 `admin`。`pairingWire.ts` 只接受 `deviceId`、`runAs` 和可选的 `allow`、`ttlSeconds`。申请文件权限须走设备端 `start` 和管理员审批。
+设备在五分钟内将私密的 `inviteCode` 作为 `deviceCode` 提交给 `poll`。只有首次 `issued` 返回密钥。已领取、批准者失权、邀请过期分别返回 `consumed`、`denied`、`expired`。见[设备配对](../device/pairing.mdx)。
 
 `expose.nodes[].cmds` 可携带 command input/output schema、effect/confirm；Linux structured command
 profile 只是该既有协议面的一个生产者,没有新增 hello 字段族或 device frame。设备所有者声明 effect，平台不会
@@ -289,10 +291,11 @@ claimed cancel 只是记录请求，设备在 claim/renew 观察并协作停止�
 复核当前 keyId、mount 注册权限与 credential binding；revoke/rotate 后旧 lease 不再可推进。设备执行前还要
 重验当前 expose，handler 消失或 delivery 不再含 mailbox 时提交 `rejected`。
 
-`result_unknown` 只由设备提交，表示 journal 已证明执行开始但结果无法恢复。operation 到 `expiresAt` 后
-服务端可把 queued/claimed 收敛为 `expired`；若此前为 claimed，`executionMayHaveOccurred:true` 表示
-“未证明执行过，但可能已经执行”，与 result_unknown 不同。调用方对两种歧义终态都不得在缺少业务幂等
-保证时盲目重试。
+`result_unknown` 只由设备提交，表示本机 journal 已写入 `executing`，但无法确定结果。
+SDK 在调用 handler 前写入该记录，因此它不能证明执行已经开始。
+到达 `expiresAt` 后，服务端可将 `queued` 或 `claimed` 的操作标记为 `expired`。
+只有到期时处于 `claimed` 的操作才带有 `executionMayHaveOccurred:true`，仅说明设备已领取且到期时仍无确定结果。
+遇到这两种结果不明的情况，调用方都应先核实业务结果，缺少业务幂等保证时不得盲目重试。
 
 `POST /~device/operations/get|list|cancel` 只向 operation caller owner 或完整 targetPath admin 暴露；
 不可见以 not_found 隐藏。list 在服务端做授权感知的续页扫描，隐藏 operation 既不进入 items，也不能通过

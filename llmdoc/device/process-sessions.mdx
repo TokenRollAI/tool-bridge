@@ -1,11 +1,12 @@
 ---
-description: Linux Device 长命令进程会话：profile/session、runtime 与 owner/path 隔离、CLI run/wait 退出码、增量日志与 stop 清理。
+description: Linux Device 长命令进程会话的准入、profile/session、runtime 与 owner/path 隔离、CLI run/wait 退出码、增量日志与 stop 清理。
 kind: architecture
 relations:
   requires:
     - device/websocket-sessions.mdx
   related:
     - device/device-daemon.mdx
+    - device/pairing.mdx
     - device/durable-mailbox.mdx
     - app-runtime/mcp-interop.mdx
 code:
@@ -15,6 +16,7 @@ code:
     - packages/core/src/node/structuredCommand.ts
     - packages/core/src/node/shellExecutor.ts
     - packages/cli/examples/process-session-profile.json
+    - packages/cli/src/commands/connect.ts
     - packages/cli/src/deviceSessions.ts
     - packages/cli/src/deviceRuntime.ts
     - packages/cli/src/commands/deviceSession.ts
@@ -43,20 +45,15 @@ SDK 的公开 `processSession*Schema` 名称提供 plain `ProcessSessionParser<T
 
 ## 显式暴露与权限
 
-structured profile 的单条 `commands[].session: {path, maxRuntimeMs?}` 选择加入会话，`path` 相对设备挂载根。
-它与同步命令共享固定 executable、argv 输入 schema、cwd 和环境继承规则；会话超时和日志预算独立于同步
-`timeoutMs/maxOutputBytes`。原同步入口继续等待最终结果，不因 opt-in 改为返回 session。
+[邀请或设备码配对](pairing.mdx#注册与重连)即使批准 `--allow '*'` 也只开放同步 Shell，不能附加命令 profile 或 `--shell-session-path`。要提供进程会话，使用独立设备 ID 和仅允许目标路径 register 的专用 Device SK。
 
-任意 shell 会话另须 `--shell-session-path <path>`，并要求已有 shell exposure；复用同一 allowlist，固定
-`effect:destructive + confirm:true`，不扩大命令权限。**升级行为变化**：受限 allowlist 现在在执行前拒绝含
-LF/CR 的任何输入，包括引号内换行，防止首条允许命令后借换行追加执行；显式单值 `['*']` 仍允许复合
-命令。同步 shell 与 session 共用这道检查。session、profile、shell、fs 与自定义节点之间的相等或
-祖先/后代路径冲突在安装和运行时均拒绝。daemon 冻结已校验配置，修改源 profile 后必须重新 install。
+- 结构化命令通过 `commands[].session: {path, maxRuntimeMs?}` 启用，路径相对设备挂载根。与同步命令共用程序、argv 输入、工作目录和环境继承规则。会话时限和日志预算独立于同步调用的 `timeoutMs/maxOutputBytes`，原同步入口仍等待最终结果。
+- Shell 会话须已开放 Shell 并指定 `--shell-session-path <path>`。固定 `effect:destructive + confirm:true`，与同步调用共用命令白名单。升级后受限白名单拒绝任何含 LF 或 CR 的输入，包括引号内换行，防止追加执行。单值 `['*']` 仍允许复合命令。
 
-`start` 继承绑定命令的 effect/confirm，`list/observe` 为 read，`stop` 为 write；四者只广告 realtime。
-HTTP、MCP、CLI 和 Dashboard 复用相同命令和网关授权，不新增 operation 或第二套 WS frame。
-网关每次先执行当前 scope 检查；设备再按可信 `caller.owner + session path` 隔离会话，无 caller context 时
-fail closed。另一 owner 的 session 对 observe/stop 返回 not_found；同一 owner 的不同 SK 也必须仍有调用权限。
+安装与运行时都拒绝会话、profile、Shell、文件及自定义节点之间的同路径或祖先后代冲突。daemon 冻结配置，修改源 profile 后须重新安装。
+
+`start` 继承绑定命令的 effect/confirm，`list/observe` 为 read，`stop` 为 write。四者都只支持实时调用。HTTP、MCP、CLI 和 Dashboard 复用相同命令与网关授权，无需新增 operation 或 WebSocket 帧。
+网关每次检查当前权限。设备按可信 `caller.owner + session path` 隔离会话，缺少调用者身份时拒绝请求。其他 owner 观察或停止会话收到 `not_found`，同一 owner 的其他 SK 仍须拥有调用权限。
 
 ## 安装与调用示例
 

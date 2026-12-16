@@ -14,6 +14,7 @@ code:
     - packages/plugin-sdk/src/index.ts
     - packages/core/src/builtin/plugin.ts
     - packages/core/src/builtin/catalog.ts
+    - packages/core/src/secret/secretStore.ts
     - packages/core/src/plugin/oauth.ts
     - packages/core/src/plugin/envelope.ts
     - packages/core/src/plugin/credential.ts
@@ -62,7 +63,8 @@ code:
 
 ## 调用与密钥
 
-- 节点只保存 `authRef`；SecretStore 保存明文。
+- 挂载节点用 `authRef` 引用上游凭据。SecretStore 用 AES-GCM 加密后持久化，列表只返回名称和更新时间。网关无法解析已声明的引用时拒绝调用。
+- 调用时网关通过 `X-TB-Upstream-Auth` 传递凭据。Base64url 编码可逆，插件能读到明文。托管 OAuth 挂载只传 access token，client secret 留在网关。授权边界见[凭证](../protocol/security-boundaries.mdx#凭证)。
 - 单值、多字段与 OAuth client 凭证是互斥形态。
 - 非敏感挂载配置进入 `providerConfig`，会被 registry get 回显；密钥不得混入。
 - 内置和自定义进程内 binding 与网关同进程同权，内置 handler 的 env 必须经 `narrowPluginEnv` 白名单收窄。托管及 OCI release 通过外部 HTTPS 端点调用。
@@ -91,7 +93,7 @@ code:
 
 ## 普通 provider HTTP
 
-内置 provider 的普通 JSON REST 分两层，两层都不是可绕过的替代路径：
+SDK 和内置 provider 上下文的 `ctx.signal` 来自当前请求，不可枚举，也不进入调用报文。provider 要显式传给出站请求才能传播取消。共享 HTTP 客户端将调用方取消归为不可重试的 `unavailable`，不向错误映射器或调用方透出原始原因。请求超时仍走超时映射。
 
 - `createAuthedClient` 是声明层：它把 bearer/token/named-header/custom 认证与常规错误消息提取参数化。header 合并顺序固定为 static < request < auth，因而调用方不能覆盖凭证；缺 `authRef` 在任何上游请求前 fail closed。标准 `errorMessage` 与整段 `mapError` 互斥，非常规业务错误才声明 `mapError` / `mapTransportError`。
 - `createProviderHttpClient` 是传输层：它统一 query/body、响应解码、status/传输错误调度、deadline、redirect 与 secret 脱敏，并作为进入 `guardedFetch` 的唯一普通入口。它不提供隐式重试：每次请求只执行一次(`retry=0`)。deadline 覆盖 fetch 和异步 response body 消费，不能在收到 headers 后就停止计时；同步 `JSON.parse` 仍在请求操作解决前执行，但 JavaScript timer 无法抢占它，不把这描述成可中断的 CPU wall-clock 上限。

@@ -13,6 +13,7 @@ code:
     - packages/cli/src/plugin-dev/worker.ts
     - packages/plugins/src/registry.ts
     - packages/plugins/src/_runtime/authedClient.ts
+    - packages/plugins/scripts/migrate/emit.mjs
     - packages/plugins/scripts/migrate/normalizeSchema.mjs
     - packages/plugins/migration-fingerprints.json
     - packages/plugins/test/migration/**
@@ -75,4 +76,4 @@ HTTP 抽象选择按权威与失败模型，不按 provider 名单：
 | 形状 | descriptor/catalog、help 与 schema 一致 |
 | wire | 真实 envelope 到上游请求、响应和错误映射正确 |
 
-迁移脚本和 fingerprints 是持续回归约束，不是一次性历史文件。若确需改变公开形状，显式更新基线并在 PR 解释原因，不能让生成器静默覆盖差异。
+迁移指纹保留上游基线。若需单独扩展某个 action，在 `handwritten.json` 登记并说明原因，在 `schema.handwritten.ts` 实现。生成器跳过该 action 的 schema，通用等价测试仍检查名称集合和描述。用专项测试限定允许的差异，例如 `deepseekParity.test.ts` 先断言完整枚举，再仅剔除新增值，按原指纹核对其余输入和全部输出。

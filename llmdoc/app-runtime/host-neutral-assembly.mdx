@@ -15,6 +15,7 @@ code:
     - packages/app/src/tbApp.ts
     - packages/app/src/routes/env.ts
     - packages/app/src/routes/publicRoutes.ts
+    - packages/app/src/routes/devicePairing.ts
     - packages/app/src/registryMutation.ts
     - packages/app/src/deviceLifecycle.ts
     - packages/app/src/deviceHello.ts
@@ -46,7 +47,9 @@ S3 类型 `S3StoreConfig` 可留在 app；实际 SDK/transport 由宿主 `s3Obje
 
 Store 的 relay/direct grant、ref/call capability 与 cleanup 装配集中在 `store.ts`，`routes/store.ts` 只处理 capability-only 控制/数据面。Store 后端状态与身份归 [Default Store](../store/default-store.mdx)；S3 adapter 安全与能力验证归 [存储后端](../store/storage-backends.mdx)。相同字节服务可承载 Context 与 Store，但 Context provider 强制保留 namespace firewall。
 
-`DeviceChannel` 只负责 realtime attempt，并返回 `completed|not_dispatched|unknown`。Mailbox 由 `deviceMailbox.ts` 构造领域服务、`routes/invoke.ts` 解释普通 command POST 中的 `~delivery`；只有明确未分发才能 fallback。它不借活 WebSocket 承载 operation，也不延长 realtime Store capability。
+[设备配对](../device/pairing.mdx)依赖 `DeviceChannel`、StateStore 的 `compareAndSwap` 和原子 `commitDevicePairing`，缺一返回 501。只有 `start`、`poll` 在 SK 鉴权前注册，邀请与审批均要求 `system/sk` 的 `admin`。
+
+按树调用时，app 把注册者和挂载路径作为 `expectedRegistration` 交给宿主，字段不下发设备。[Node 路由](../device/websocket-sessions.mdx#不变量)发现注册身份冲突或活连接撤回目标时返回 409，禁止转投。通道返回 `completed|not_dispatched|unknown` 时，只有 `not_dispatched` 允许 `routes/invoke.ts` 按 fallback 策略转入 [Mailbox](../device/durable-mailbox.mdx)。
 
 ## 管理面装配
 
@@ -61,7 +64,7 @@ core 的 builtin 模块声明和 schema 是 Help/调用的共同真源。`routes
 - `cursorCleanup.ts` 统一持久进度、有界分页与 CAS 推进。Store/Mailbox 各自持状态转换，Node 只调度清理 tick，清理不在普通请求扫描全树。
 - `uiAssets.ts` 处理静态资源协议，宿主提供资源源；hash 资产 immutable，入口 no-cache，压缩协商和条件请求须保持真实浏览器可用。
 
-每个 HTTP 请求先同步 PG 已应用配置 revision，再拿一个不可变 app snapshot；更新中的旧请求保留原快照，已发 grant 的限额/期限不追溯扩大。TLS 代理下 `canonicalOrigin` 只为 Store 数据面校正可信 protocol，host/port 仍沿当次请求 alias；不信任 `X-Forwarded-Proto`。OAuth redirect 的 canonical 绑定是独立用途，不能混同。
+每个 HTTP 请求先同步 PG 已应用配置 revision，再取不可变的 app 快照。旧请求保留原快照，已发 grant 的限额和期限不追溯扩大。TLS 代理下，Store 与设备配对等共用 `resolveStoreRequestOrigin`，只取 `canonicalOrigin` 的协议，保留请求主机和端口，不信任 `X-Forwarded-Proto`。OAuth 回调单独绑定完整 origin。
 
 ## app 内部代码地图
 

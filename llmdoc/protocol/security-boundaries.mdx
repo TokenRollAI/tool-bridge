@@ -15,6 +15,7 @@ code:
     - packages/server/src/s3Network.ts
     - packages/core/src/node/fsObjectStore.ts
     - packages/core/src/auth/authorizer.ts
+    - packages/core/src/errors.ts
     - packages/core/src/auth/registerPath.ts
     - packages/core/src/auth/scope.ts
     - packages/core/src/auth/secretRef.ts
@@ -28,6 +29,8 @@ code:
     - packages/core/src/tool/allowlist.ts
     - packages/core/src/tool/remote.ts
     - packages/app/src/deviceHello.ts
+    - packages/app/src/tbApp.ts
+    - packages/app/src/routes/deviceExposure.ts
     - packages/app/src/deviceLifecycle.ts
     - packages/app/src/registryMutation.ts
     - packages/sdk/src/device/connection.ts
@@ -44,12 +47,13 @@ code:
 ## 身份与可见性
 
 - SK 明文只在签发时出现一次,持久层只存 hash;disabled、delete、expiry 都视为失效。标准 Node 的权威状态来自 PostgreSQL，吊销即时生效。
-- scope 按路径和 action 判断,deny 优先。无权看到的路径返回 404,避免通过 403 枚举树结构。
+- scope 按路径与 action 判断，deny 优先。未认证返回 401，已认证但操作受限通常返回 403，两者均用 `permission_denied`。不可见路径返回 404。
 - `registerPaths` 限制设备/反向注册位置。target path、`registerPaths` 与内置/部署追加 `reservedRoots` 都以 canonical lowercase segment 比较，大小写不得成为绕过或静默全拒的差异。异步认证后还必须复核 active connection generation,防旧连接越权完成调用。
 - `system/registry` 和 `~register` 各自先做通道 scope 判定，随后共用 `registryMutation.ts` 的 `assertNodeConfigMutation` 完成 register/root、secret ref、OAuth/config 与出站探测顺序。device hello 因输入形状不同由 `deviceHello.ts` 编排，但必须执行同一 register/root 约束，并在小写折叠后的 expose 路径冲突上 fail closed。
 - topic 管理额外要求目标路径 admin，绑定 webhook 来源仍受 secret ref 使用授权约束。`/~hooks/` 由来源插件验证签名，入库时还要复核 topic 绑定。读流与 MCP 更新提示仍需要该 topic 当前的 read 权限。见 [持久事件主题](../events/durable-topics.mdx)。
-- Node 的 hello、调用前 device authority recheck 及 Mailbox claim/renew/complete 重验都必须携带同一部署 `reservedRoots`；不得让 WebSocket 或 Mailbox 成为绕过普通注册面的第三条通道。共享的重验/断线/回收业务序列由 `deviceLifecycle.ts` 拥有，宿主只持有连接代际与调度。
-- [设备码配对](../device/pairing.mdx)只签发注册权限。审批端须原样回传所核对的 Shell 或文件权限，运行身份由设备自报。既有通配授权可能已覆盖新节点，批准前须核对调用者。网关在投递前和返回结果前都复核授权，撤销不能回滚已执行的操作。
+- hello、调用前重验和 Mailbox 数据面须按同一套 `reservedRoots` 判定注册权限。重验、断线与回收归 `deviceLifecycle.ts`，宿主管连接代际与调度。
+- [配对密钥](../device/pairing.mdx#注册与重连)仅授予 register，受鉴权的路由只放行 `/system/device/ws` 与根 `/~help`。重连须匹配设备归属、ID 和挂载。已批准 Shell 或文件权限的设备可空连，恢复共享时须完整匹配批准范围和自报的 `runAs`。审批前要核对已有通配授权覆盖的调用者。
+- [配对 Shell 与文件调用](../device/pairing.mdx#调用与退役)不发上传授权。投递前与收到成功或失败结果后均复核。调用者身份失效返回 401，失去所需权限或设备绑定复核失败返回 404。丢弃结果不能撤销已执行的操作，重试前先核实。
 
 ## 凭证
 
@@ -65,15 +69,8 @@ code:
 - 标准 Node 的首次安装自动生成稳定根和 Admin SK，只有持本机短期配对凭证才能配置；已有 identity/initialized 的故障实例只走 recovery，不重新匿名安装。SDK 嵌入者显式提供初始 Admin SK，没有不安全引导开关。
 - **升级行为变化**：共享 shell allowlist 在受限列表下拒绝 LF/CR，即使换行位于引号内也拒绝；此前仅匹配首条允许命令而可用换行追加执行的输入，现在在同步 shell 与 shell session 的 spawn 前返回 permission_denied。显式单值 `['*']` 仍允许复合命令，不应将它误写成同等约束。
 - Linux structured command 的 child 缺省只继承基础环境白名单;显式 `inheritEnv` 只是按名称复制本机 daemon 环境,不是 SecretStore 引用解析,也不提供输出 secret redaction、执行后清零或到期保证。不得把 token/云凭证列入 profile 环境策略,也不得把 fixed executable/argv 当作 secret 通道。
-- Device Mailbox 的 caller 权限在 enqueue 时快照：该次 call 授权成功后，caller SK 后续吊销不会自动取消
-  operation；caller owner 或含命令叶子的完整 targetPath admin 才能查询/取消。这是 durable work 的显式授权语义，不得把
-  claim 时重新校验原 caller 误当成更安全的默认。设备侧相反：claim/renew/complete 每次都走正常 HTTP
-  Bearer 鉴权，并复核当前 credential keyId、registerPaths/mount 权限与 operation binding；设备 credential
-  revoke/rotate 后旧 session/lease 不能继续推进。
-- Device `fallback` 只能以 realtime 生命周期的显式 dispatch certainty 为依据：`not_dispatched` 才允许
-  创建 operation；设备已返回业务错误属于 `completed`，可能写出 call frame 或已发送但未收敛属于
-  `unknown`，两者都不得入队。禁止从 TBError code、HTTP status 或 retryable 猜测发送事实；`unknown` 对
-  调用方固定为不可重试，避免同一副作用被 realtime 与 Mailbox 各执行一次。
+- [Mailbox](../device/durable-mailbox.mdx) 在入队时记录调用授权，后来吊销调用者 SK 不自动取消任务。仅原 owner 或完整命令路径的 admin 可查询或取消。设备每次 claim、renew、complete 均须通过 Bearer 鉴权，复核 keyId、挂载注册权限与任务绑定。撤销或轮换后旧租约失效。
+- 尝试实时投递后，只有明确的 `not_dispatched` 才允许 fallback。业务错误属于 `completed`，可能已发出但结果未明属于 `unknown`，均不得入队。后者不可重试。不得从错误码、HTTP 状态或 retryable 推断投递事实。
 
 ## 出站
 
