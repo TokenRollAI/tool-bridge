@@ -44,10 +44,16 @@ function basename(word: string): string | null {
 }
 
 /** command 是否被白名单放行(语义见模块头注释)。 */
-export function isCommandAllowed(command: string, allow: readonly string[] | undefined): boolean {
+export function isCommandAllowed(command: string, allow: readonly string[] | undefined, opts?: { literalName?: boolean }): boolean {
   if (!allow || allow.length === 0) return false
   if (isAllowAll(allow)) return true
   if (hasShellMetachar(command)) return false
+  // An approved bare name cannot be redirected to an arbitrary path with
+  // the same basename. In this mode a quoted prefix is not a complete name.
+  if (opts?.literalName) {
+    const executable = /^\S+/.exec(command.trimStart())?.[0]
+    return !!executable && allow.includes(executable)
+  }
   const word = argv0(command)
   if (word === null) return false
   const name = basename(word)

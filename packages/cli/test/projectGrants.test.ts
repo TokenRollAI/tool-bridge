@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { listProjectGrants, requireProjectGrant, revokeProjectGrant, saveProjectGrant } from '../src/project/grants'
+import { storePairing } from '../src/pairingCredentials'
 import { configDir } from '../src/config'
 import { runCli } from './cliHarness'
 
@@ -51,6 +52,23 @@ async function cli(...args: string[]) {
 }
 
 describe('tb share', () => {
+  it('rejects a shell pairing for new projects but still lets users inspect and revoke older shares', async () => {
+    const args = ['share', root, '--device-id', device, '--to', keyId, '--json', '--yes']
+    expect((await cli(...args)).status).toBe(0)
+    storePairing({
+      origin, deviceId: device, keyId: randomUUID(), secret: 'tbk_device',
+      access: { runAs: 'user', shell: { allow: ['git'] } },
+    })
+    const result = await cli(...args, '--name', 'different')
+    expect(result.data).toMatchObject({ code: 'permission_denied', error: expect.stringContaining('separate project device') })
+    const shares = await cli('share', 'list', '--device-id', device, '--json')
+    expect(shares.data.items).toMatchObject([{ name: 'bridge', status: 'unavailable' }])
+    expect((await cli('share', 'revoke', 'bridge', '--device-id', device, '--to', keyId, '--json')).status).toBe(0)
+    expect(listProjectGrants(origin, device, true)).toEqual([])
+    storePairing({ origin, deviceId: 'projects', keyId: randomUUID(), secret: 'tbk_project' })
+    expect((await cli('share', root, '--device-id', 'projects', '--to', keyId, '--json', '--yes')).status).toBe(0)
+  })
+
   it('requires first approval, preserves binding on repeat, and rotates on scope changes', async () => {
     const args = ['share', root, '--device-id', device, '--to', keyId]
     const initial = await cli(...args, '--json')
