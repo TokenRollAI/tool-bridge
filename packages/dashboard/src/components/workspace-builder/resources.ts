@@ -1,5 +1,5 @@
 import {
-  type DiscoverInput, type DiscoverResult, formatResourceUri, parseResourceUri, type ResourceHit,
+  type DiscoverInput, type DiscoverResult, formatResourceUri, parseResourceUri, type ResourceHit, isSensitiveWorkspaceText as sensitive,
 } from '@tool-bridge/sdk/client'
 
 export const filters = {
@@ -7,18 +7,14 @@ export const filters = {
 }
 export type Filter = keyof typeof filters
 export const limit = 24
+const deviceName = /^[a-z0-9_][a-z0-9._-]*$/
 const projectName = /^[a-z0-9][a-z0-9._-]{0,62}$/
-const credential = /tbk_|(?:^|[^a-z0-9])(?:sk-|sk_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprs]-|(?:AKIA|ASIA)[a-z0-9]{16}|eyJ[\w-]+\.eyJ[\w-]+\.|bearer\s|(?:token|password|secret|access_token|api_key)=)|\/~store\/(?:refs|shares|uploads)\//i
-
-function sensitive(value: string, sk: string) {
-  return /\p{Cf}/u.test(value) || credential.test(value) || (!!sk && value.toLowerCase().includes(sk.toLowerCase()))
-}
 
 export function validWorkspace(name: string, sk: string) {
   return projectName.test(name) && !sensitive(name, sk)
 }
 
-function publicUri(value: string, sk: string) {
+export function publicUri(value: string, sk: string) {
   const ref = parseResourceUri(value)
   if (!ref) return
   const uri = formatResourceUri(ref.kind, ref.name, ref.selector)
@@ -44,17 +40,26 @@ export function searchInput(query: string, scope: Filter, sk: string): DiscoverI
   }
 }
 
+function contextPath(path: string, name: string, sk: string) {
+  return path.length <= 512 && !sensitive(path, sk) && path === path.toLowerCase()
+    && !/^device\/[^/]+\/projects(?:\/|$)/.test(path)
+    && !/[?#%\\\p{Cc}]/u.test(path)
+    && path.split('/').every(part => part && part === part.trim() && !part.startsWith('~') && part !== '.' && part !== '..')
+    && path.split('/').at(-1)?.normalize('NFC') === name
+}
+
 // The gateway advertises projects as Contexts. Only the registered device
 // path is portable, and a selector must never be widened to a whole project.
 function address(hit: ResourceHit, sk: string) {
   if (hit.kind === 'device') return
   if (hit.project) {
     if (hit.kind !== 'context' || hit.selector !== undefined || !hit.deviceId
-      || !/^[a-z0-9_][a-z0-9._-]*$/.test(hit.deviceId) || !projectName.test(hit.name)
+      || !deviceName.test(hit.deviceId) || !projectName.test(hit.name)
       || hit.path !== `device/${hit.deviceId}/projects/${hit.name}`) return
     return publicUri(formatResourceUri('device', hit.deviceId, 'projects/' + hit.name), sk)
   }
   if (hit.kind === 'agent' ? !hit.keyId : !hit.path) return
+  if (hit.kind === 'context' && (!hit.path || !contextPath(hit.path, hit.name, sk))) return
   return publicUri(hit.uri, sk)
 }
 
@@ -78,10 +83,13 @@ export function candidates(result: DiscoverResult, sk: string) {
 
 export type Candidate = ReturnType<typeof candidates>[number]
 
-export function exactInput({ uri, hit }: Candidate): DiscoverInput {
-  return hit.project
-    ? { query: uri, exact: true, path: hit.path, project: true, kind: 'context' }
-    : { query: uri, exact: true }
+export function exactInput(uri: string): DiscoverInput {
+  const ref = parseResourceUri(uri)
+  if (!ref) throw new Error()
+  if (ref.kind !== 'device') return { query: uri, exact: true }
+  const [category, name, extra] = ref.selector?.split('/') ?? []
+  if (!deviceName.test(ref.name) || category !== 'projects' || !name || !projectName.test(name) || extra !== undefined) throw new Error()
+  return { query: uri, exact: true, path: 'device/' + ref.name + '/projects/' + name, project: true, kind: 'context' }
 }
 
 // A keyword may match just one description among several nodes sharing a URI.

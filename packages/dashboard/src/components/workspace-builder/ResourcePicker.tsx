@@ -1,17 +1,18 @@
 import type { DiscoverResult } from '@tool-bridge/sdk/client'
+import { BookOpen, Bot, Check, ChevronDown, Files, FolderGit2, PencilLine, Plus, Search, Wrench, X } from 'lucide-react'
 import { Alert, InputGroup, InputGroupAddon, InputGroupInput, Spinner } from '@tokenroll/juice/primitives'
-import { BookOpen, Bot, Check, Files, FolderGit2, Plus, Search, Wrench, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { useConn } from '@/lib/session-context'
 import { withClient } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { type Candidate, candidates, checkMatch, exactInput, type Filter, filters, limit, searchInput } from './resources'
+import { ContextEntries } from './ContextEntries'
 
 const icons = { tool: Wrench, context: Files, device: FolderGit2, agent: Bot, skill: BookOpen }
 
-export function ResourcePicker({ selected, toggle }: { selected: string[], toggle: (uri: string) => void }) {
+export function ResourcePicker({ reset, selected, toggle }: { reset: number, selected: string[], toggle: (uri: string) => void }) {
   const conn = useConn()
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
@@ -19,6 +20,7 @@ export function ResourcePicker({ selected, toggle }: { selected: string[], toggl
   const [request, setRequest] = useState({ delay: 0 })
   const [result, setResult] = useState<DiscoverResult>()
   const [failed, setFailed] = useState(false)
+  const [expanded, setExpanded] = useState<Candidate>()
   const [checking, setChecking] = useState('')
   const [warning, setWarning] = useState('')
   const pending = useRef<AbortController | null>(null)
@@ -27,6 +29,7 @@ export function ResourcePicker({ selected, toggle }: { selected: string[], toggl
   const specifying = /^(context|skill):\/\/[^/]+\/$/.test(term)
 
   function refresh(value: string, scope: Filter, delay = 0) {
+    setExpanded(undefined)
     setQuery(value)
     setFilter(scope)
     setResult(undefined)
@@ -51,7 +54,10 @@ export function ResourcePicker({ selected, toggle }: { selected: string[], toggl
     }
   }, [term, filter, conn, request])
 
-  useEffect(() => () => pending.current?.abort(), [])
+  useEffect(() => () => {
+    pending.current?.abort()
+    pending.current = null
+  }, [reset])
 
   async function choose(row: Candidate) {
     setWarning('')
@@ -62,9 +68,10 @@ export function ResourcePicker({ selected, toggle }: { selected: string[], toggl
     if (pending.current) return
     const controller = new AbortController()
     pending.current = controller
+    controller.signal.addEventListener('abort', () => setChecking(''), { once: true })
     setChecking(row.uri)
     try {
-      const page = await withClient(conn, client => client.discover(exactInput(row), { signal: controller.signal }))
+      const page = await withClient(conn, client => client.discover(exactInput(row.uri), { signal: controller.signal }))
       if (controller.signal.aborted) return
       const issue = checkMatch(row, page, conn.sk)
       if (issue) setWarning(issue)
@@ -72,12 +79,14 @@ export function ResourcePicker({ selected, toggle }: { selected: string[], toggl
     } catch {
       if (!controller.signal.aborted) setWarning('暂时无法核对来源，请重新选择。')
     } finally {
-      pending.current = null
-      if (!controller.signal.aborted) setChecking('')
+      if (pending.current === controller) {
+        pending.current = null
+        setChecking('')
+      }
     }
   }
 
-  const rows = result ? candidates(result, conn.sk) : []
+  const rows = useMemo(() => result ? candidates(result, conn.sk) : [], [result, conn.sk])
   const empty = filter === 'all' && !term
   return (
     <section aria-label="可见资源" className="min-w-0">
@@ -165,38 +174,56 @@ export function ResourcePicker({ selected, toggle }: { selected: string[], toggl
                         const Icon = icons[hit.project ? 'device' : hit.kind]
                         const active = selected.includes(uri)
                         const canSpecify = !hit.project && !hit.selector && (hit.kind === 'context' || hit.kind === 'skill')
+                        const browsing = expanded?.uri === uri
                         return (
-                          <li className={cn('flex items-center gap-1 px-2', active && 'bg-signal-soft/40')} key={uri + index}>
-                            <Button
-                              aria-label={(active ? '取消选择 ' : '加入 ') + uri}
-                              aria-pressed={active}
-                              className="h-auto min-h-13 min-w-0 flex-1 justify-start gap-3 rounded-md px-2 py-2 text-left whitespace-normal [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0"
-                              disabled={!!reason || !!checking || (!active && selected.length >= limit)}
-                              onClick={() => void choose(row)}
-                              variant="ghost"
-                            >
-                              <Icon className={active ? 'text-signal' : 'text-muted-foreground'} />
-                              <span className="min-w-0 flex-1">
-                                <code className="block text-[13px] font-medium [overflow-wrap:anywhere]">{uri}</code>
-                                {reason && <span className="text-xs">{reason}</span>}
-                                {!reason && hit.selector && <span className="text-xs text-muted-foreground">仅核对所属节点，内容待确认</span>}
-                              </span>
-                              {checking === uri ? <Spinner size="xs" /> : active ? <Check className="text-signal" /> : !reason && <Plus className="text-muted-foreground" />}
-                            </Button>
-                            {canSpecify && !reason && (
+                          <li key={uri + index}>
+                            <div className={cn('flex items-center gap-1 px-2', active && 'bg-signal-soft/40')}>
                               <Button
-                                aria-label={`指定 ${uri} 条目`}
-                                className="h-9 rounded-md text-xs text-muted-foreground"
-                                onClick={() => {
-                                  refresh(uri + '/', filter)
-                                  input.current?.focus()
-                                }}
-                                size="sm"
+                                aria-label={(active ? '取消选择 ' : '加入 ') + uri}
+                                aria-pressed={active}
+                                className="h-auto min-h-13 min-w-0 flex-1 justify-start gap-3 rounded-md px-2 py-2 text-left whitespace-normal [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0"
+                                disabled={!!reason || !!checking || (!active && selected.length >= limit)}
+                                onClick={() => void choose(row)}
                                 variant="ghost"
                               >
-                                指定条目
+                                <Icon className={active ? 'text-signal' : 'text-muted-foreground'} />
+                                <span className="min-w-0 flex-1">
+                                  <code className="block text-[13px] font-medium [overflow-wrap:anywhere]">{uri}</code>
+                                  {reason && <span className="text-xs">{reason}</span>}
+                                  {!reason && hit.selector && <span className="text-xs text-muted-foreground">仅核对所属节点，内容待确认</span>}
+                                </span>
+                                {checking === uri ? <Spinner size="xs" /> : active ? <Check className="text-signal" /> : !reason && <Plus className="text-muted-foreground" />}
                               </Button>
-                            )}
+                              {canSpecify && !reason && hit.kind === 'context' && (
+                                <Button
+                                  aria-expanded={browsing}
+                                  aria-label={`${browsing ? '收起' : '浏览'} ${uri} 条目`}
+                                  className="h-10 shrink-0 gap-1 rounded-md px-2 text-xs"
+                                  onClick={() => setExpanded(browsing ? undefined : row)}
+                                  size="sm"
+                                  variant="ghost"
+                                >
+                                  {browsing ? '收起' : '浏览条目'}
+                                  <ChevronDown className={browsing ? 'rotate-180' : ''} />
+                                </Button>
+                              )}
+                              {canSpecify && !reason && (
+                                <Button
+                                  aria-label={`指定 ${uri} 条目`}
+                                  className="h-10 shrink-0 rounded-md px-2 text-xs text-muted-foreground"
+                                  onClick={() => {
+                                    refresh(uri + '/', filter)
+                                    input.current?.focus()
+                                  }}
+                                  size="sm"
+                                  title="输入条目路径"
+                                  variant="ghost"
+                                >
+                                  {hit.kind === 'context' ? <PencilLine /> : '指定条目'}
+                                </Button>
+                              )}
+                            </div>
+                            {browsing && expanded && <ContextEntries checking={checking} choose={choose} parent={expanded} selected={selected} />}
                           </li>
                         )
                       })}
