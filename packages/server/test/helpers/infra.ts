@@ -9,6 +9,27 @@ import postgres from 'postgres'
 import { Redis } from 'ioredis'
 
 const exec = promisify(execFile)
+
+// Resolve public fixtures before passing any test credentials to docker run.
+// A registry failure may change the source, never the requested bytes.
+async function fixtureImage(image: string, digest: string) {
+  const primary = image + '@sha256:' + digest
+  const mirror = 'mirror.gcr.io/' + (image.includes('/') ? '' : 'library/') + primary
+  for (const ref of [primary, mirror]) {
+    const cached = await exec('docker', ['image', 'inspect', '--format', '{{.Id}}', ref], { timeout: 15_000 }).catch(() => undefined)
+    if (cached) return ref
+  }
+  const pull = (ref: string) => exec('docker', ['pull', '--quiet', ref], { timeout: 120_000 })
+  try {
+    await pull(primary)
+    return primary
+  } catch {
+    console.warn('Docker Hub unavailable. Fetching the same pinned test image from ' + mirror)
+    await pull(mirror)
+    return mirror
+  }
+}
+
 const REQUIRED = [
   'TB_TEST_DATABASE_URL',
   'TB_TEST_REDIS_URL',
@@ -109,6 +130,11 @@ export async function startTestInfra(): Promise<{
       // bind mount must also be readable by SeaweedFS uid 1000 on Linux runners.
       { mode: 0o644 },
     )
+    const [pgImage, redisImage, s3Image] = await Promise.all([
+      fixtureImage('postgres:18.4-alpine', '9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15'),
+      fixtureImage('redis:8.10.1-alpine', 'becdda6c7f4b3fb42e42fd7f120bbf5c54c4caaaf16f26da24e4563d2c1f0576'),
+      fixtureImage('chrislusf/seaweedfs:4.45', 'fc9f76fa993ad69966ffeb2f65d0318fcae39c6f8e20cf68ef7b3a5cb97769e5'),
+    ])
     const pgPort = await run('pg', 5432, [
       '-e',
       `POSTGRES_PASSWORD=${password}`,
@@ -116,13 +142,13 @@ export async function startTestInfra(): Promise<{
       'POSTGRES_USER=tbtest',
       '-e',
       'POSTGRES_DB=tbtest',
-      'postgres:18.4-alpine',
+      pgImage,
     ])
-    const redisPort = await run('redis', 6379, ['redis:8.10.1-alpine'])
+    const redisPort = await run('redis', 6379, [redisImage])
     const s3Port = await run('s3', 8333, [
       '-v',
       `${configFile}:/etc/seaweedfs/s3.json:ro`,
-      'chrislusf/seaweedfs:4.45@sha256:fc9f76fa993ad69966ffeb2f65d0318fcae39c6f8e20cf68ef7b3a5cb97769e5',
+      s3Image,
       'server',
       '-s3',
       '-s3.config=/etc/seaweedfs/s3.json',
