@@ -383,6 +383,11 @@ describe('paired connections', () => {
   })
 })
 
+it('does not persist an implicit personal profile in a root service', () => {
+  writeConfig({ current: 'admin', profiles: { admin: { baseUrl: origin, sk: personal } } })
+  expect(() => prepareConnect({ url: origin, deviceId, allow: ['git'] }, true)).toThrow(/pair/i)
+})
+
 describe('pairing decisions', () => {
   beforeEach(() => {
     vi.stubEnv('TB_BASE_URL', origin)

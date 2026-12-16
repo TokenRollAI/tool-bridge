@@ -1,4 +1,5 @@
 import { hostname } from 'node:os'
+import { projectNameSchema } from './project/address'
 import { readConfig, writeConfig } from './config'
 import { CliError } from './http'
 
@@ -20,7 +21,10 @@ export function normalizeDeviceId(input: string): string {
  * - 首次使用 os.hostname() 生成并写回 XDG config。
  */
 export function resolveDeviceId(explicit?: string): string {
-  if (explicit !== undefined && explicit.trim() !== '') return normalizeDeviceId(explicit)
+  if (explicit !== undefined && explicit.trim() !== '') {
+    // A valid literal ID (including a trailing '-') is an exact pairing identity.
+    return projectNameSchema.safeParse(explicit).success ? explicit : normalizeDeviceId(explicit)
+  }
   const cfg = readConfig()
   if (cfg.device?.id) return cfg.device.id
   const generated = normalizeDeviceId(hostname())

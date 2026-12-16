@@ -26,6 +26,7 @@ interface LocalOpts {
 }
 
 interface DaemonInstallOpts extends Omit<ConnectArgs, 'url'> {
+  system?: boolean
   yes?: boolean
 }
 
@@ -47,7 +48,7 @@ async function confirmAllowAll(opts: DaemonInstallOpts): Promise<void> {
     throw new CliError(`--allow '*' grants remote arbitrary command execution; pass --yes to confirm`)
   }
   const accepted = await confirm({
-    message: `--allow '*' permits remote arbitrary commands as this Linux user. Continue?`,
+    message: `--allow '*' permits remote arbitrary commands as ${opts.system ? 'root' : 'this Linux user'}. Continue?`,
     initialValue: false,
   })
   if (isCancel(accepted) || !accepted) {
@@ -69,6 +70,7 @@ function daemonInstallCommand() {
   return withDeviceConnectionGlobalOpts(new Command('install'))
     .description('Install or update the local device as a persistent systemd user service')
     .argument('[url]', 'Gateway base URL (mutually exclusive with --base-url)')
+    .option('--system', 'Install a system service running as root (required for root, Linux only)')
     .option('--projects', 'Serve approved projects only (tb share). No general shell or fs.')
     .option('--device-id <id>', 'Override stable local device id')
     .option('--path <path>', 'Mount path (default: device/<device-id>)')
@@ -92,11 +94,14 @@ function daemonInstallCommand() {
     .addHelpText(
       'after',
       `
-Installs a user service, enables login linger, and starts it immediately.
+By default installs a user service with login linger. Root must explicitly pass --system.
+Status, logs, restart and uninstall manage the system service when run as root.
+To change the device or gateway, uninstall the existing service first.
 The resolved gateway/SK are frozen in a private 0600 daemon config; the unit never contains the SK.
 
 Examples:
   tb daemon install --device-id mac             # paired device, no shares
+  tb daemon install --system --device-id vps   # as root, with a permanent pairing
   tb daemon install --projects                 # reuse an approved pairing and shares
   tb daemon install --allow git --allow npm
   tb daemon install --path device/build-01 --allow '*' --yes  # trusted machines only
@@ -106,11 +111,11 @@ Examples:
     .action(async (url, opts) => {
       const asJson = Boolean(opts.json)
       await confirmAllowAll(opts)
-      const prepared = prepareConnect({ ...opts, url })
+      const prepared = prepareConnect({ ...opts, url }, opts.system === true)
       if (prepared.pairingExpiresAt) {
         throw new CliError('Temporary pairings must use foreground tb connect. Use a permanent pairing for a daemon.')
       }
-      const status = await installDaemon(prepared)
+      const status = await installDaemon(prepared, { system: opts.system === true })
       if (asJson) printJson(status)
       else {
         printLine(`daemon installed for ${prepared.deviceId}`)
@@ -171,7 +176,7 @@ function parseLines(value: string): number {
 
 function daemonLogsCommand() {
   return withGlobalOpts(new Command('logs'))
-    .description('Read local daemon logs from the systemd user journal')
+    .description('Read local daemon logs from the systemd journal (system for root, user otherwise)')
     .option('--follow', 'Follow new log entries', false)
     .option('--lines <n>', 'Number of existing lines to show (1-10000)', '100')
     .action(async (opts) => {

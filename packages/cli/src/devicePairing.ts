@@ -26,7 +26,11 @@ function describeAccess({ access }: PairingRequest) {
   ]
 }
 
-async function collect(baseUrl: string, request: PairingStartResult, cancel: AbortSignal) {
+async function collect(
+  baseUrl: string,
+  request: Pick<PairingStartResult, 'deviceCode' | 'expiresAt' | 'intervalSeconds'>,
+  cancel: AbortSignal,
+) {
   const remaining = Date.parse(request.expiresAt) - Date.now()
   const expired = new CliError('Pairing request expired. Run tb connect again.', 'permission_denied')
   if (remaining <= 0) throw expired
@@ -38,7 +42,7 @@ async function collect(baseUrl: string, request: PairingStartResult, cancel: Abo
     return await pRetry(async () => {
       const wait = seconds * 1000
       if (wait > 2_147_483_647 || Date.now() + wait > Date.parse(request.expiresAt)) throw expired
-      await sleep(wait, undefined, { signal })
+      if (wait) await sleep(wait, undefined, { signal })
       signal.throwIfAborted()
       if (Date.now() >= Date.parse(request.expiresAt)) throw expired
       const poll = await withClient({ baseUrl, timeoutMs: 15_000 }, client =>
@@ -58,7 +62,7 @@ async function collect(baseUrl: string, request: PairingStartResult, cancel: Abo
       shouldRetry: ({ error }) => {
         if (error === pending) return true
         if (error instanceof CliError && error.code === 'rate_limited') {
-          seconds += 5
+          seconds = Math.max(1, seconds) + 5
           return true
         }
         // A failed collection may already have minted a one-time credential.
@@ -71,7 +75,9 @@ async function collect(baseUrl: string, request: PairingStartResult, cancel: Abo
   }
 }
 
-export async function pairDevice(input: PairingRequest, json: boolean): Promise<DevicePairing> {
+export async function pairDevice(
+  input: PairingRequest, json: boolean, join?: { token?: string },
+): Promise<DevicePairing> {
   const { baseUrl, deviceId, previous, ttlSeconds } = input
   const access = input.access && checkedPairingAccess(input.access)
   const controller = new AbortController()
@@ -87,21 +93,28 @@ export async function pairDevice(input: PairingRequest, json: boolean): Promise<
       // Only 401 establishes that the old key is no longer valid. Do not replace it after a timeout or 403.
       const check = await withClient({ baseUrl, sk: previous.secret, timeoutMs: 15_000 }, client =>
         client.raw({ path: '/~help', signal }))
+      if (join && !join.token && check.ok && !previous.expiresAt && !ttlSeconds && samePairingAccess(previous.access, access)) {
+        return previous
+      }
       if (check.status !== 401) throw new CliError('Device pairing already saved. Omit --pair or choose another --device-id.', 'conflict')
     }
-    const request = await withClient({ baseUrl, timeoutMs: 15_000 }, client =>
-      client.pairStart({ deviceId, ttlSeconds, access }, { signal }))
-    const { expiresAt, userCode } = request
-    const dashboard = baseUrl + '/ui/manage/devices?connect=1'
-    const duration = ttlSeconds ? ttlSeconds + ' seconds' : 'until revoked'
-    process.stderr.write([
-      `Pair ${deviceId} on ${baseUrl} (${duration}).`,
-      ...describeAccess(input),
-      `Dashboard: ${dashboard}`,
-      `On a trusted admin terminal for this gateway: tb device approve ${userCode}`,
-      `Waiting until ${expiresAt}. Ctrl+C to stop waiting.`,
-    ].join('\n') + '\n')
-    if (json) printJson({ event: 'pairing', baseUrl, dashboard, deviceId, userCode, expiresAt, ttlSeconds, access })
+    const request = join?.token
+      ? { deviceCode: join.token, intervalSeconds: 0, expiresAt: new Date(Date.now() + 300_000).toISOString() }
+      : await withClient({ baseUrl, timeoutMs: 15_000 }, client =>
+          client.pairStart({ deviceId, ttlSeconds, access }, { signal }))
+    if ('userCode' in request) {
+      const { expiresAt, userCode } = request
+      const dashboard = baseUrl + '/ui/manage/devices?connect=1'
+      const duration = ttlSeconds ? ttlSeconds + ' seconds' : 'until revoked'
+      process.stderr.write([
+        `Pair ${deviceId} on ${baseUrl} (${duration}).`,
+        ...describeAccess(input),
+        `Dashboard: ${dashboard}`,
+        `On a trusted admin terminal for this gateway: tb device approve ${userCode}`,
+        `Waiting until ${expiresAt}. Ctrl+C to stop waiting.`,
+      ].join('\n') + '\n')
+      if (json) printJson({ event: 'pairing', baseUrl, dashboard, deviceId, userCode, expiresAt, ttlSeconds, access })
+    }
     const issued = await collect(baseUrl, request, signal)
     if (!samePairingAccess(access, issued.access) || issued.deviceId !== deviceId || !!issued.expiresAt !== !!ttlSeconds
       || (issued.expiresAt && (Date.parse(issued.expiresAt) <= Date.now()
@@ -113,6 +126,7 @@ export async function pairDevice(input: PairingRequest, json: boolean): Promise<
     storePairing(pairing, previous?.keyId)
     if (json) printJson({ event: 'paired', baseUrl, deviceId, keyId, expiresAt: issued.expiresAt })
     else process.stderr.write(`Device pairing saved for ${deviceId} (key ${keyId}). Connecting…\n`)
+    if (join) return pairing
     if (!json && access) {
       const flags = [access.shell && '--allow', access.fs && '--fs', access.fs?.readOnly && '--fs-readonly'].filter(Boolean)
       process.stderr.write(`To reconnect, repeat the approved options (${flags.join(', ')}) without --pair or --ttl. Omitting all access options opens an empty connection.\n`)

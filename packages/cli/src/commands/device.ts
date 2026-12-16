@@ -10,6 +10,7 @@ import { operationMeaning, printDeviceOperation } from '../deviceOutput'
 import { callDirect, CliError, withClient } from '../http'
 import { printJson, printLine, table } from '../output'
 import { deviceSessionCommand } from './deviceSession'
+import { deviceInviteCommand } from './invite'
 
 const OPERATION_STATES = new Set<DeviceOperationState>([
   'queued',
@@ -156,6 +157,7 @@ export function deviceCommand() {
   return new Command('device')
     .description('Manage reverse-connected devices')
     .addCommand(deviceLsCommand())
+    .addCommand(deviceInviteCommand())
     .addCommand(inspectPairingCommand())
     .addCommand(decidePairingCommand('approve'))
     .addCommand(decidePairingCommand('deny'))

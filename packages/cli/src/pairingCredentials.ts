@@ -1,12 +1,12 @@
 import type { PairingAccess } from '@tool-bridge/sdk/client'
 import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { pairingAccessSchema } from '@tool-bridge/core/protocol'
+import { dirname, isAbsolute, join } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod/v4'
+import { assertSafeExposureRoot, configDir, currentProfile, readConfig } from './config'
 import { projectNameSchema, projectOrigin } from './project/address'
-import { configDir, currentProfile, readConfig } from './config'
 import { CliError, requireTarget } from './http'
 import { resolveTarget } from './args'
 
@@ -43,24 +43,6 @@ export function pairingRoot(path: string): string {
   throw new CliError('Each --fs must be an absolute path to an existing directory.', 'invalid_argument')
 }
 
-// A new device may have no config directory yet. Resolve the existing parent
-// before checking for overlap, including when XDG_CONFIG_HOME names a symlink.
-function realConfigDir() {
-  const config = configDir()
-  if (!isAbsolute(config)) throw new CliError('Use an absolute XDG_CONFIG_HOME.', 'invalid_argument')
-  let parent = config
-  for (;;) {
-    try {
-      return join(realpathSync(parent), relative(parent, config))
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === dirname(parent)) {
-        throw new CliError('Cannot verify the Tool Bridge configuration directory.', 'unavailable')
-      }
-      parent = dirname(parent)
-    }
-  }
-}
-
 export function checkedPairingAccess(input: unknown): PairingAccess {
   const result = pairingAccessSchema.safeParse(input)
   if (!result.success) throw new CliError('Use distinct command names or a single "*", and distinct absolute directories other than /.', 'invalid_argument')
@@ -69,11 +51,11 @@ export function checkedPairingAccess(input: unknown): PairingAccess {
     throw new CliError('The runtime user differs from the approved pairing.', 'permission_denied')
   }
   if (access.fs) {
-    const config = realConfigDir()
     for (const root of access.fs.roots) {
-      if (root !== pairingRoot(root) || root === config || root.startsWith(config + sep) || config.startsWith(root + sep)) {
-        throw new CliError('A paired directory must keep its real path and cannot overlap Tool Bridge configuration.', 'permission_denied')
+      if (root !== pairingRoot(root)) {
+        throw new CliError('A paired directory must keep its real path.', 'permission_denied')
       }
+      assertSafeExposureRoot(root)
     }
   }
   return access

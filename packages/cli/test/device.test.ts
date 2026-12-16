@@ -73,12 +73,12 @@ describe('device runtime helpers', () => {
 
   it('buildExpose:默认暴露 shell(allow 默认 []);--no-shell + --fs 只暴露 fs', () => {
     expect(buildExpose({})).toEqual({ shell: { allow: [] } })
-    expect(buildExpose({ allow: ['echo', 'git'], fs: ['/tmp'], fsReadonly: true })).toEqual({
+    expect(buildExpose({ allow: ['echo', 'git'], fs: ['/tmp/tb-shared-dir'], fsReadonly: true })).toEqual({
       shell: { allow: ['echo', 'git'] },
-      fs: { roots: ['/tmp'], readOnly: true },
+      fs: { roots: ['/tmp/tb-shared-dir'], readOnly: true },
     })
-    expect(buildExpose({ shell: false, fs: '/tmp' })).toEqual({
-      fs: { roots: ['/tmp'], readOnly: false },
+    expect(buildExpose({ shell: false, fs: '/tmp/tb-shared-dir' })).toEqual({
+      fs: { roots: ['/tmp/tb-shared-dir'], readOnly: false },
     })
   })
 
