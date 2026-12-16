@@ -72,6 +72,12 @@ function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 }
 
+async function pendingInSent() {
+  const sent = await screen.findByRole('tabpanel', { name: '已发出' })
+  await within(sent).findByText('待领取')
+  return within(sent)
+}
+
 async function openWindow() {
   await click('打开会话')
   fill('Agent 名称', 'reviewer')
@@ -418,13 +424,13 @@ describe('Agent collaboration workspace', () => {
     await click('发起委托')
     await click(bound.uri)
     await click('发送委托')
-    await screen.findByText('待领取')
+    const sentBox = await pendingInSent()
     const [first, second, retry] = calls('/~tasks/create')
     expect(first.project).toBe('device://linux/projects/bridge')
     expect(first.requestId).not.toEqual(second.requestId)
     expect(second).toEqual({ to: reviewer.uri, instruction: 'review', requestId: expect.any(String), project: bound.uri })
     expect(retry).toEqual(second)
-    await click('查看委托')
+    fireEvent.click(sentBox.getByRole('button', { name: '查看委托' }))
     await screen.findByText(bound.revision)
     expect(screen.getByText(bound.uri)).toBeDefined()
     expect(screen.getByText('4 个文本文件 · 2,048 字节')).toBeDefined()
@@ -458,7 +464,7 @@ describe('Agent collaboration workspace', () => {
     expect(calls('/~tasks/create')).toHaveLength(0)
     await click('核验项目版本', 'checkbox')
     await click('发送委托')
-    await screen.findByText('待领取')
+    await pendingInSent()
     expect(calls('/~tasks/create')[0]).toEqual({
       to: reviewer.uri, instruction: 'review', requestId: expect.any(String), reference: 'context://bridge', version: 'manual',
     })
@@ -512,7 +518,7 @@ describe('Agent collaboration workspace', () => {
     await click('取消')
     await click('发起委托')
     await click('发送委托')
-    await screen.findByText('待领取')
+    await pendingInSent()
     const [first, second] = calls('/~tasks/create')
     expect(first).toEqual({ to: windowUri, instruction: 'review', reference: 'context://bridge', version: 'rev1', requestId: expect.any(String) })
     expect(second).toEqual(first)
@@ -540,7 +546,7 @@ describe('Agent collaboration workspace', () => {
     await screen.findByText(/无法确认结果/)
     fill('任务说明', 'two')
     await click('发送委托')
-    await screen.findByText('待领取')
+    await pendingInSent()
     const [first, second] = calls('/~tasks/create')
     expect(first.to).toBe('agent://reviewer')
     expect(second).toEqual({ ...first, instruction: 'two', requestId: expect.any(String) })
