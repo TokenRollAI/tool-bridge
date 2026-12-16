@@ -11,33 +11,29 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/*
- * Porcelain + Electric Juice (Light) & Neutral Obsidian + Rim Light (Dark)
- * Anchored in @tokenroll/juice@0.5.0 DESIGN.md + Uizze console references
- * (Bisonflow, Pipedream, Reactive Resume, JSON Crack, RunOS).
- */
+/* 工作区与 Juice 使用同一套表面、文字和信号色。 */
 :root,
 .juice-root[data-theme="light"] {
-  --background: #f6f6f4;
-  --panel: #eeeeeb;
-  --rail: #eeeeeb;
+  --background: #f8f9f9;
+  --panel: #f1f2f3;
+  --rail: #f1f2f3;
   --card: #ffffff;
   --popover: #ffffff;
-  --panel-raised: #e8e8e4;
-  --foreground: #0f0f0e;
-  --card-foreground: #0f0f0e;
-  --popover-foreground: #0f0f0e;
-  --primary: #0f0f0e;
+  --panel-raised: #e8eaeb;
+  --foreground: #191b1e;
+  --card-foreground: #191b1e;
+  --popover-foreground: #191b1e;
+  --primary: #191b1e;
   --primary-foreground: #ffffff;
-  --secondary: #ecece8;
-  --secondary-foreground: #0f0f0e;
-  --muted: #ecece8;
-  --muted-foreground: #5c5c57;
-  --accent: #e5e5e0;
-  --accent-foreground: #0f0f0e;
-  --border: #e2e2dc;
-  --input: #c6c6be;
-  --ring: #ff5a1f;
+  --secondary: #eff0f1;
+  --secondary-foreground: #191b1e;
+  --muted: #eff0f1;
+  --muted-foreground: #60656d;
+  --accent: #e8eaec;
+  --accent-foreground: #191b1e;
+  --border: #dfe2e5;
+  --input: #c7cbd0;
+  --ring: #ee921e;
   --ok: #0f7a36;
   --ok-soft: #dcfce7;
   --warn: #a15c00;
@@ -45,37 +41,19 @@
   --destructive: #c8281a;
   --destructive-foreground: #ffffff;
   --destructive-soft: #fee2e2;
-  --signal: #d23d06;
-  --signal-soft: #ffe9df;
+  --signal: #a65305;
+  --signal-soft: #fff0db;
   --info: #1d5fd6;
   --info-soft: #dbeafe;
-  --ink-3: #6c6c66;
-  --tone-subtle: #f2f2ee;
-  --edge-strong: #d0d0c9;
-  --radius: 10px;
+  --ink-3: #696f76;
+  --tone-subtle: #f3f4f5;
+  --edge-strong: #ccd0d4;
+  --radius: 6px;
   --scrim: rgb(15 15 14 / 0.42);
 
-  /* Preserve Electric Juice vibrant signal independently of monochrome --primary */
-  --juice-bg: #f6f6f4;
-  --juice-canvas: #eeeeeb;
-  --juice-card: #ffffff;
-  --juice-raised: #ffffff;
-  --juice-ink: #0f0f0e;
-  --juice-signal: #ff5a1f;
-  --juice-on-signal: #0f0f0e;
-  --juice-signal-ink: #d23d06;
-  --juice-signal-tint: #ffe9df;
-  --juice-control-active: #ff5a1f;
-  --juice-on-control-active: #0f0f0e;
-  --juice-ring: #ff5a1f;
-  --juice-danger: #c8281a;
   --juice-danger-ink: #c8281a;
-  --juice-danger-tint: #fee2e2;
-  --juice-font-ui: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif;
-  --juice-font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-
   --fill-slab: #ffffff;
-  --fill-on: #0f0f0e;
+  --fill-on: #191b1e;
   --juice-soft: color-mix(in oklab, var(--fill-on) 76%, var(--fill-slab));
   --juice-mute: color-mix(in oklab, var(--fill-on) 58%, var(--fill-slab));
   --juice-faint: color-mix(in oklab, var(--fill-on) 40%, var(--fill-slab));
@@ -89,26 +67,26 @@
 .dark,
 [data-theme="dark"],
 .juice-root[data-theme="dark"] {
-  --background: #0c0c0b;
-  --panel: #141413;
-  --rail: #141413;
-  --card: #1b1b1a;
-  --popover: #242423;
-  --panel-raised: #242423;
-  --foreground: #f3f3f0;
-  --card-foreground: #f3f3f0;
-  --popover-foreground: #f3f3f0;
-  --primary: #f3f3f0;
-  --primary-foreground: #0f0f0e;
-  --secondary: #222220;
-  --secondary-foreground: #f3f3f0;
-  --muted: #1e1e1c;
-  --muted-foreground: #a5a59f;
-  --accent: #2a2a28;
-  --accent-foreground: #f3f3f0;
-  --border: #282826;
-  --input: #42423e;
-  --ring: #ff6a2e;
+  --background: #141516;
+  --panel: #191a1c;
+  --rail: #191a1c;
+  --card: #1e2022;
+  --popover: #26282b;
+  --panel-raised: #26282b;
+  --foreground: #f1f2f3;
+  --card-foreground: #f1f2f3;
+  --popover-foreground: #f1f2f3;
+  --primary: #f1f2f3;
+  --primary-foreground: #191b1e;
+  --secondary: #27292d;
+  --secondary-foreground: #f1f2f3;
+  --muted: #232528;
+  --muted-foreground: #aeb3bb;
+  --accent: #303338;
+  --accent-foreground: #f1f2f3;
+  --border: #34373b;
+  --input: #484c51;
+  --ring: #ffac49;
   --ok: #3ddc84;
   --ok-soft: #122a1d;
   --warn: #ffc247;
@@ -116,36 +94,18 @@
   --destructive: #ff6b5e;
   --destructive-foreground: #1b0907;
   --destructive-soft: #361715;
-  --signal: #ff6a2e;
-  --signal-soft: #2e1a12;
+  --signal: #ffac49;
+  --signal-soft: #3b2b19;
   --info: #5ea2ff;
   --info-soft: #12243b;
-  --ink-3: #8a8a84;
-  --tone-subtle: #151514;
-  --edge-strong: #3b3b38;
+  --ink-3: #969ba3;
+  --tone-subtle: #1b1c1e;
+  --edge-strong: #474a4f;
   --scrim: rgb(0 0 0 / 0.72);
 
-  /* Electric Juice Dark (Luminous Tangerine + Rim Light) */
-  --juice-bg: #0c0c0b;
-  --juice-canvas: #141413;
-  --juice-card: #1b1b1a;
-  --juice-raised: #242423;
-  --juice-ink: #f3f3f0;
-  --juice-signal: #ff6a2e;
-  --juice-on-signal: #0f0f0e;
-  --juice-signal-ink: #ff8552;
-  --juice-signal-tint: #2e1a12;
-  --juice-control-active: #ff6a2e;
-  --juice-on-control-active: #0f0f0e;
-  --juice-ring: #ff6a2e;
-  --juice-danger: #ff6b5e;
   --juice-danger-ink: #ff8a80;
-  --juice-danger-tint: #361715;
-  --juice-font-ui: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif;
-  --juice-font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-
-  --fill-slab: #1b1b1a;
-  --fill-on: #f3f3f0;
+  --fill-slab: #1e2022;
+  --fill-on: #f1f2f3;
   --juice-soft: color-mix(in oklab, var(--fill-on) 86%, var(--fill-slab));
   --juice-mute: color-mix(in oklab, var(--fill-on) 64%, var(--fill-slab));
   --juice-faint: color-mix(in oklab, var(--fill-on) 44%, var(--fill-slab));
@@ -154,6 +114,35 @@
   --juice-w12: color-mix(in oklab, var(--fill-on) 14%, var(--fill-slab));
   --juice-w20: color-mix(in oklab, var(--fill-on) 23%, var(--fill-slab));
   --juice-edge: color-mix(in oklab, var(--fill-on) 10%, transparent);
+}
+
+:root,
+.juice-root {
+  --juice-bg: var(--background);
+  --juice-canvas: var(--rail);
+  --juice-card: var(--card);
+  --juice-raised: var(--popover);
+  --juice-ink: var(--foreground);
+  --juice-signal: var(--ring);
+  --juice-on-signal: #191b1e;
+  --juice-signal-ink: var(--signal);
+  --juice-signal-tint: var(--signal-soft);
+  --juice-control-active: var(--ring);
+  --juice-on-control-active: #191b1e;
+  --juice-ring: var(--ring);
+  --juice-danger: var(--destructive);
+  --juice-danger-tint: var(--destructive-soft);
+  --juice-font-ui: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif;
+  --juice-font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --juice-r-outer: 10px;
+  --juice-r-inner: 7px;
+  --juice-r-inner-card: 8px;
+  --juice-r-control: 6px;
+  --juice-r-sm: 5px;
+  --juice-shadow-slab: 0 0 0 1px var(--border);
+  --juice-shadow-pill: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.04);
+  --juice-shadow-pop: 0 0 0 1px var(--border), 0 8px 28px rgb(0 0 0 / 0.11);
 }
 
 @theme inline {
@@ -191,10 +180,10 @@
   --color-edge-strong: var(--edge-strong);
   --color-ink-3: var(--ink-3);
   --color-scrim: var(--scrim);
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-sm: 5px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
   --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 }
@@ -248,6 +237,11 @@
 }
 
 @layer components {
+  /* 统一 Juice 按钮的默认圆角，保留业务层指定的组合边角。 */
+  .j-btn[data-size] {
+    border-radius: var(--juice-r-control);
+  }
+
   .workspace-page {
     @apply mx-auto w-full max-w-7xl px-4 py-6 sm:px-7 lg:px-10 lg:py-8;
   }
@@ -261,7 +255,6 @@
   }
 }
 
-/* Refine Juice Surface / Card material for Porcelain Light & Neutral Obsidian Dark */
 .j-surface[data-variant="slab"],
 .j-card[data-variant="slab"] {
   user-select: text;
@@ -269,19 +262,12 @@
   color: var(--card-foreground);
 }
 
-.dark .j-surface[data-variant="slab"],
-.dark .j-card[data-variant="slab"],
-.juice-root[data-theme="dark"] .j-surface[data-variant="slab"],
-.juice-root[data-theme="dark"] .j-card[data-variant="slab"] {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045), var(--juice-shadow-slab);
-}
-
 .j-surface[data-variant="recessed"] {
   user-select: text;
 }
 
 .j-app-input-group {
-  border-radius: 10px;
+  border-radius: var(--juice-r-control);
   border: 1px solid color-mix(in oklab, var(--border) 95%, transparent);
   background: var(--card);
   overflow: hidden;
@@ -324,7 +310,7 @@
 }
 
 .tb-schema-form :is(input:not([type="checkbox"]):not([type="radio"]), textarea, [role="combobox"]) {
-  border-radius: 10px;
+  border-radius: var(--juice-r-control);
   border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
   background: var(--juice-w4);
   box-shadow: var(--juice-well-inset);
@@ -395,5 +381,210 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* 桌面和抽屉共用同一份导航。 */
+.tb-brand {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+
+.tb-nav .j-sidebar-header {
+  padding-inline: 20px;
+}
+
+.tb-nav .j-sidebar-content {
+  gap: 16px;
+  padding: 16px 11px;
+}
+
+.tb-nav .j-sidebar-group-label {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  padding-bottom: 6px;
+}
+
+.tb-nav :is(.j-sidebar-item, .j-sidebar-collapsible-trigger) {
+  min-height: 36px;
+  gap: 10px;
+  font-size: 14px;
+  letter-spacing: normal;
+  font-weight: 500;
+  color: var(--juice-soft);
+}
+
+.tb-nav .j-sidebar-item[data-active="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: var(--juice-shadow-pill);
+}
+
+.tb-nav .j-sidebar-item-indicator {
+  width: 3px;
+  height: 14px;
+}
+
+.tb-nav .j-sidebar-collapsible-items {
+  padding-inline-start: 16px;
+}
+
+.tb-nav .tb-current-group :is(.j-sidebar-collapsible-compact, [aria-expanded="false"]) .j-sidebar-item-icon {
+  color: var(--signal);
+}
+
+.tb-nav[data-mobile-sheet] .j-sidebar-footer {
+  display: none;
+}
+
+.tb-toolbar {
+  padding-inline: clamp(20px, 3vw, 40px);
+  background: var(--background);
+  border-color: var(--border);
+  backdrop-filter: none;
+}
+
+.tb-toolbar .tb-quick-search {
+  width: min(100%, 320px);
+  max-width: none;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted-foreground);
+}
+
+.tb-toolbar .tb-profile .j-btn-content {
+  min-width: 0;
+}
+
+.tb-palette [data-slot="command"] {
+  border-radius: inherit;
+}
+
+.tb-palette [data-slot="command-item"] {
+  border-radius: var(--juice-r-sm);
+}
+
+.tb-palette [data-slot="command-item"][aria-selected="true"] > svg:first-child {
+  color: var(--signal);
+}
+
+.tb-page-heading .j-page-header-title {
+  font-size: clamp(1.375rem, 2vw, 1.625rem);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.tb-page-heading .j-page-header-copy {
+  gap: 6px;
+}
+
+.tb-page-heading .j-page-header-desc {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.tb-page-heading :is(.j-page-header-actions, .j-page-header-meta, .j-page-header-badge) {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.tb-login .j-app-header {
+  position: static;
+}
+
+.tb-login :is(.j-field-label-row, [data-slot="label"]) {
+  padding: 0;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tb-login :is(.j-input-box, [data-slot="input"]) {
+  height: 40px;
+  border-radius: var(--juice-r-control);
+  background: var(--card);
+  border: 1px solid var(--input);
+  box-shadow: none;
+}
+
+.tb-login :is(.j-input-box, [data-slot="input"]):focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px var(--signal-soft);
+}
+
+.tb-login .j-input-box[data-invalid="true"] {
+  border-color: var(--destructive);
+}
+
+@media (max-width: 1023px) {
+  .tb-nav :is(.j-sidebar-item, .j-sidebar-collapsible-trigger) {
+    min-height: 42px;
+  }
+
+  .tb-toolbar {
+    gap: 4px;
+    padding-inline: 10px;
+  }
+
+  .tb-toolbar :is(.j-app-header-left, .j-app-header-right) {
+    gap: 4px;
+  }
+
+  .tb-toolbar .tb-quick-search {
+    margin-left: auto;
+    width: min(45%, 280px);
+  }
+
+  .tb-toolbar .j-btn,
+  .tb-toolbar .tb-quick-search {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 639px) {
+  .tb-page-heading .j-page-header-main {
+    flex-basis: 100%;
+  }
+
+  .tb-toolbar .tb-quick-search {
+    width: 40px;
+    flex-shrink: 0;
+    justify-content: center;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .tb-quick-search .j-app-header-search-icon {
+    color: var(--foreground);
+  }
+
+  .tb-quick-search svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .tb-quick-search .j-app-header-search-placeholder {
+    display: none;
+  }
+
+  .tb-toolbar .tb-profile {
+    max-width: 108px;
+    padding-inline: 6px;
+  }
+
+  .tb-login :is(.j-input-box, [data-slot="input"]),
+  .tb-palette [data-slot="command-item"] {
+    min-height: 44px;
+  }
+
+  .tb-login input,
+  .tb-palette [role="combobox"] {
+    font-size: 16px;
   }
 }
