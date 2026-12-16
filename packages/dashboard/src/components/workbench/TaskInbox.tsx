@@ -1,7 +1,7 @@
 import { ArrowRight, CheckCheck, ChevronRight, CircleCheck, CircleDashed, CircleOff, CircleX, Clock3, Inbox, RefreshCw, ScanSearch, Search, Send, UsersRound, X } from 'lucide-react'
-import { Alert, InputGroup, InputGroupAddon, InputGroupInput, Spinner } from '@tokenroll/juice/primitives'
+import { Alert, InputGroup, InputGroupAddon, InputGroupInput, SegmentedControl, Spinner } from '@tokenroll/juice/primitives'
+import { lazy, memo, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isSensitiveWorkspaceText, pairingOrigin } from '@tool-bridge/sdk/client'
 import { Link, useLocation } from 'react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -15,6 +15,8 @@ import { useKeyBase } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { filterInbox, type InboxView, inboxViews, reviewKey, reviewLimit, setReviewed } from './inboxFilters'
 import { type Box, type TaskItem, taskViews } from './tasks'
+
+const WorkBoard = lazy(() => import('./WorkBoard'))
 
 function useBox(box: Box, enabled: boolean, clearInboxState: () => void) {
   const conn = useConn()
@@ -251,8 +253,9 @@ export function TaskInbox() {
     ? '切换到带访问密钥的连接后可查看委托。'
     : !pairingOrigin(conn.baseUrl) ? '请连接 HTTPS 网关根地址，本机回环地址可使用 HTTP。' : undefined
   const { position, reviewed, onReview, remember, change, clearInboxState } = useInboxState(conn.sk)
-  const sent = useBox('sent', !unavailable, clearInboxState)
-  const inbox = useBox('inbox', !unavailable, clearInboxState)
+  const [mode, setMode] = useState<'tasks' | 'goals'>('tasks')
+  const sent = useBox('sent', !unavailable && mode === 'tasks', clearInboxState)
+  const inbox = useBox('inbox', !unavailable && mode === 'tasks', clearInboxState)
   const boxes = [sent, inbox]
   const unauthorized = boxes.find(box => box.unauthorized)
   const missingSent = sent.more || sent.repeatedCursor || sent.query.isError || sent.query.isPending
@@ -275,30 +278,55 @@ export function TaskInbox() {
   const preview = !searching && view === 'attention' && !rows.attention.length && rows.all.length > 0
   const visible = preview ? rows.all.slice(0, 3) : filtered[view]
 
-  return (
-    <>
-      <PageHeader
-        actions={!unavailable && (
-          <>
+  const heading = (
+    <PageHeader
+      actions={!unavailable && (
+        <>
+          {mode === 'tasks' && (
             <Button aria-label="刷新委托" className="min-h-9 min-w-9" disabled={busy} onClick={refresh} size="icon-sm" title="刷新委托" variant="ghost">
               <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} />
             </Button>
-            <Button asChild className="min-h-9" size="sm" variant="outline">
-              <Link to="/collaboration?box=agents">
-                <UsersRound />
-                Agent 目录
-              </Link>
-            </Button>
-            <Button asChild className="min-h-9" size="sm">
-              <Link to="/collaboration?new=1">
-                <Send />
-                发起委托
-              </Link>
-            </Button>
-          </>
-        )}
-        title="工作台"
-      />
+          )}
+          <Button asChild className="min-h-9" size="sm" variant="outline">
+            <Link to="/collaboration?box=agents">
+              <UsersRound />
+              Agent 目录
+            </Link>
+          </Button>
+          <Button asChild className="min-h-9" size="sm">
+            <Link to="/collaboration?new=1">
+              <Send />
+              发起委托
+            </Link>
+          </Button>
+        </>
+      )}
+      title="工作台"
+      titleMeta={!unavailable && (
+        <SegmentedControl
+          aria-label="工作台视图"
+          className="[&_.j-seg-btn]:min-h-9"
+          onChange={setMode}
+          options={[{ label: '近期委托', value: 'tasks' }, { label: '按目标跟进', value: 'goals' }]}
+          role="group"
+          value={mode}
+        />
+      )}
+    />
+  )
+  if (mode === 'goals' && !unavailable) {
+    return (
+      <>
+        {heading}
+        <Suspense fallback={<Spinner size="xs" />}>
+          <WorkBoard onRevoke={clearInboxState} />
+        </Suspense>
+      </>
+    )
+  }
+  return (
+    <>
+      {heading}
       {unavailable
         ? <Alert role="alert" tone="warn">{unavailable}</Alert>
         : unauthorized

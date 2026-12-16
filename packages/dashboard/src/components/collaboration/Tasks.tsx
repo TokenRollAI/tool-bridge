@@ -96,8 +96,9 @@ export function TaskRow({ task, view }: { task: AgentTask, view: () => void }) {
   )
 }
 
-export function TaskSheet({ id, inbox, close, refresh, openSession }: {
+export function TaskSheet({ id, inbox, close, follow, refresh, openSession }: {
   close: () => void
+  follow: () => void
   id: string
   inbox: boolean
   openSession: (name: string) => void
@@ -163,6 +164,7 @@ export function TaskSheet({ id, inbox, close, refresh, openSession }: {
             <>
               <div className="flex flex-wrap items-center gap-3">
                 <StateBadge state={task.state} />
+                {!inbox && <Button className="min-h-9" disabled={disabled} onClick={follow} size="sm" variant="outline">按目标跟进</Button>}
                 <span className="text-xs text-muted-foreground">
                   {task.state === 'pending' || task.state === 'claimed'
                     ? localTime(task.expiresAt) + ' 到期'
