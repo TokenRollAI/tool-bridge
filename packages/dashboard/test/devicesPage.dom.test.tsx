@@ -76,6 +76,20 @@ describe('设备工作台', () => {
     fireEvent.click(screen.getByRole('button', { name: '连接第一台设备' }))
     expect(screen.getByRole('dialog', { name: '连接设备' })).toBeTruthy()
   })
+  it('仅主动展开后提供任意命令的申请示例，默认复制仍然只注册', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    page('/manage/devices?connect=1')
+    expect(screen.queryByRole('button', { name: '复制任意命令申请' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '申请 Shell 或目录访问' }))
+    expect(screen.getByText(/以 root 运行将允许远程管理整台机器/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '复制任意命令申请' }))
+    await screen.findByText('已复制')
+    expect(writeText).toHaveBeenCalledWith('tb connect https://gateway.example.test --pair --allow \'*\'')
+    fireEvent.click(screen.getByRole('button', { name: '复制连接命令' }))
+    expect(writeText).toHaveBeenLastCalledWith('tb connect https://gateway.example.test --pair')
+    expect((screen.getByLabelText('设备码') as HTMLInputElement).value).toBe('')
+  })
 })
 
 const requestId = '71aa4938-6234-4183-b6ef-e2889a20e29a'
@@ -98,6 +112,73 @@ function submit(code = 'm7kfw2qp') {
 }
 
 describe('设备配对审批', () => {
+  const privileged = {
+    runAs: 'root', shell: { allow: ['*'] },
+    fs: { roots: ['/srv/project one', '/srv/' + 'ab'.repeat(200) + '/项目'], readOnly: true },
+  }
+
+  it('完整呈现 root 请求和只读目录，逐项核对后才把原权限回传审批', async () => {
+    const request = { deviceId: 'sg-vps', access: privileged, ttlSeconds: 600 }
+    const fetcher = vi.fn().mockResolvedValueOnce(review('pending', request)).mockResolvedValueOnce(review('approved', request))
+    vi.stubGlobal('fetch', fetcher)
+    page('/manage/devices?connect=1')
+    submit()
+    const approve = await screen.findByRole('button', { name: '批准配对' }) as HTMLButtonElement
+    expect(screen.getByText('root（设备自报）')).toBeTruthy()
+    expect(screen.getByText('任意命令')).toBeTruthy()
+    expect(screen.getByText('只读目录')).toBeTruthy()
+    expect(screen.getByText('10 分钟')).toBeTruthy()
+    for (const path of privileged.fs.roots) expect(screen.getByText(path).textContent).toBe(path)
+    expect(screen.getByRole('alert').textContent).toContain('完全控制这台设备')
+    expect(screen.getByRole('alert').textContent).toContain('只读设置不限制 Shell')
+    expect(screen.queryByText(/不会自动共享文件或命令/)).toBeNull()
+    expect(approve.disabled).toBe(true)
+    fireEvent.click(approve)
+    expect(fetcher).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('checkbox', { name: /确认开放上述权限/ }))
+    expect(approve.disabled).toBe(false)
+    fireEvent.click(approve)
+    await screen.findByText(/等待设备领取凭据/)
+    expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ userCode, requestId, access: privileged })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.getByText('任意命令')).toBeTruthy()
+  })
+
+  it('普通用户的白名单和读写路径分别列出，拒绝不要求勾选或携带权限', async () => {
+    const request = { access: { runAs: 'user', shell: { allow: ['git', 'ls'] }, fs: { roots: ['/srv/repo'], readOnly: false } } }
+    const fetcher = vi.fn().mockResolvedValueOnce(review('pending', request)).mockResolvedValueOnce(review('denied', request))
+    vi.stubGlobal('fetch', fetcher)
+    page('/manage/devices?connect=1')
+    submit()
+    await screen.findByText('普通用户（设备自报）')
+    expect(screen.getByText('读写目录')).toBeTruthy()
+    expect(screen.getByText('/srv/repo')).toBeTruthy()
+    expect(screen.getByText('git')).toBeTruthy()
+    expect(screen.getByText('ls')).toBeTruthy()
+    expect(screen.queryByText('任意命令')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('修改或删除文件')
+    fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
+    await screen.findByText(/已拒绝配对/)
+    expect(fetcher.mock.calls[1]![0]).toBe(state.conn.baseUrl + '/~device/pair/deny')
+    expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ userCode, requestId })
+  })
+
+  it('即使重复输入同一个设备码也不会沿用上次勾选的权限', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(review('pending', { access: privileged }))
+      .mockResolvedValueOnce(review('pending', { access: { runAs: 'user', fs: privileged.fs } }))
+    vi.stubGlobal('fetch', fetcher)
+    page('/manage/devices?connect=1')
+    submit()
+    fireEvent.click(await screen.findByRole('checkbox', { name: /确认开放上述权限/ }))
+    fireEvent.click(screen.getByRole('button', { name: '重新输入' }))
+    submit()
+    await screen.findByText('未开放')
+    expect((screen.getByRole('button', { name: '批准配对' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('alert').textContent).not.toContain('Shell')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
   it('用短码读取，确认后才按精确申请批准，已领取与在线分开反馈', async () => {
     const persist = vi.fn()
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: persist })
@@ -209,10 +290,10 @@ describe('设备配对审批', () => {
   })
 
   it('切换连接后旧配对信息不保留', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(review('pending')))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(review('pending', { access: privileged })))
     const { rerender } = page('/manage/devices?connect=1')
     submit(userCode)
-    await screen.findByRole('button', { name: '批准配对' })
+    fireEvent.click(await screen.findByRole('checkbox', { name: /确认开放上述权限/ }))
     state.revision++
     rerender(
       <MemoryRouter>
@@ -221,6 +302,8 @@ describe('设备配对审批', () => {
       </MemoryRouter>,
     )
     expect(screen.queryByRole('button', { name: '批准配对' })).toBeNull()
+    expect(screen.queryByText('任意命令')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
     expect((screen.getByLabelText('设备码') as HTMLInputElement).value).toBe('')
   })
 
