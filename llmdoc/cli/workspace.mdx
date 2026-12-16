@@ -1,5 +1,5 @@
 ---
-description: "工作空间 .tbconfig、SDK isSensitiveWorkspaceText 常见凭据筛查、tb workspace init/plan/apply 与 bind、管理者模板、按交付物复盘、Claude Hook 和 tb activity 本机巡检。tb workspace brief 本机简报、--tasks 账号范围与 --counts-only 快照分享。Herdr、Codex 和 Pi 窗口的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
+description: "工作空间 .tbconfig、SDK isSensitiveWorkspaceText 常见凭据筛查、tb workspace init/plan/apply 与 bind、管理者模板、按交付物复盘、Claude Hook 和 tb activity 本机巡检。tb workspace brief 本机简报、--tasks 收发箱、--work 目标简报、--counts-only 快照分享与 scripts/brief.mjs --only-alerts 巡检。Herdr、Codex 和 Pi 窗口的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
 kind: architecture
 relations:
   related:
@@ -12,16 +12,18 @@ relations:
 code:
   paths:
     - packages/core/src/protocol/workspace.ts
+    - packages/core/src/protocol/workspaceText.ts
     - packages/core/src/protocol/openapi.ts
     - packages/core/test/protocol/workspace.test.ts
     - packages/app/src/routes/workspace.ts
     - packages/app/test/workspace.test.ts
     - packages/sdk/src/client/client.ts
     - packages/sdk/src/client/index.ts
-    - packages/sdk/src/client/workspaceText.ts
+    - packages/sdk/src/client/work.ts
     - packages/sdk/test/client/taskGroups.test.ts
     - packages/sdk/test/client/workspace.test.ts
     - packages/cli/src/commands/workspace.ts
+    - packages/cli/src/commands/work.ts
     - packages/cli/src/commands/activity.ts
     - packages/cli/src/activity/input.ts
     - packages/cli/src/activity/store.ts
@@ -47,6 +49,7 @@ code:
     - packages/cli/examples/manager/cron/manager.crontab
     - packages/cli/examples/manager/scripts/brief.mjs
     - packages/cli/test/workspaceStarter.test.ts
+    - packages/cli/test/managerBrief.test.ts
     - packages/cli/test/activity.test.ts
     - packages/cli/src/config.ts
     - packages/cli/test/configProtection.test.ts
@@ -75,7 +78,7 @@ Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本�
 `tb workspace init <新目录>` 离线生成管理者模板。已有仓库用 `init . --config-only`，只新建 `.tbconfig`，不覆盖文件或合并宿主指令。
 清单可以从 [Dashboard](../dashboard/canvas-architecture.mdx#工作台与工作空间) 导出。只接受最多 16 KiB 的普通文件，拒绝符号链接和多重硬链接。按 YAML 解析（兼容 JSON），仅含 `version: 1`、公开名称 `workspace` 和最多 24 个规范化后互异的资源 URI（`resources` 默认空）。清单不能指定登录、执行命令或安装 Hook。
 
-CLI 和 Dashboard 共用 `@tool-bridge/sdk/client` 的 `isSensitiveWorkspaceText` 筛查工作空间名称与资源路径。调用方须检查解码后的 URI。它识别常见凭据格式（如 Bearer、Basic、API Key 赋值）、Store 能力链接和不可见格式字符，传入当前密钥时还会忽略大小写检查文本中是否包含该密钥。离线初始化也做格式筛查。规则可能漏检，分享前仍须人工审阅。
+`isSensitiveWorkspaceText` 定义在 `@tool-bridge/core/protocol`，跟进目标校验也复用这套凭据筛查规则。CLI 和 Dashboard 通过 `@tool-bridge/sdk/client` 的同名导出筛查工作空间名称与资源路径。调用方须检查解码后的 URI。它识别常见凭据格式（如 Bearer、Basic、API Key 赋值）、Store 能力链接和不可见格式字符，传入当前密钥时还会忽略大小写检查文本中是否包含该密钥。离线初始化也做格式筛查。规则可能漏检，分享前仍须人工审阅。
 
 1. `tb workspace plan` 从物理目录向上找最近的清单，止于首个 Git 根。遇到无效清单立即停止。预览不联网，列出的资源尚未核实。登录完整、资源非空且无冲突时才给出 `approval`，用当前密钥对网关、规范化清单、物理根路径与目录实体、当前生效绑定记录 ID 做 HMAC。
 2. 若更近的本机绑定遮住清单根，或同根已有资源未列入清单，须先核对 `show`，调整清单或显式解绑。应用到子根可遮住继承的绑定，父记录保留。改动、清空或删除清单都不会自动改变绑定。
@@ -98,10 +101,17 @@ CLI 和 Dashboard 共用 `@tool-bridge/sdk/client` 的 `isSensitiveWorkspaceText
 `tb workspace brief` 沿用 `plan` 的查找规则，从最近的 `.tbconfig` 取标签，默认离线，无需登录或先应用清单。只读快照记录观测时间和本机活动计数，待关注项包括等待输入和静默超过 30 分钟的运行中会话。`stale` 已计入 `running`，不能重复相加。
 
 - 获准查看当前登录的跨项目委托后，显式加 `--tasks` 才会并行查询收发箱（HTTPS 网关根地址，回环可用 HTTP）。账号任务与本机活动分列，不能凭工作空间名或终端提示推断任务归属。`--pages` 仅随 `--tasks` 使用，为每箱指定页数上限（1–10，默认 1），每页最多 100 项。达到页数上限时，`tasks.more` 分箱标明是否还有后页。按[收发箱分组](../protocol/agent-collaboration.mdx#收发箱分组)统计已加载项，`tasks.counts.unresolved` 单列因另一箱不完整而暂不能判断的数量。
-- 每箱独立记录本轮见过的游标。任一箱读取失败或游标成环（包括 A → B → A），就中止另一箱的读取，返回 `unavailable`，不输出部分快照或上游错误正文。去掉 `--tasks` 可单独读取本机简报。
-- 文本输出对本机和账号两组待关注明细各显示最多 8 行。`--json` 返回两组已加载的全部待关注摘要，不含任务说明和报告，疑似凭据的 Agent 名替换为 `[redacted]`。`--counts-only` 省略明细、名称、标识、终端提示和网关地址，保留范围、观测时间、`local.atRoot` 和适用的分页标记。
+- 每箱独立记录本轮见过的游标。任一箱读取失败或游标成环（包括 A → B → A），就中止另一箱的读取，返回 `unavailable`，不输出部分快照或上游错误正文。只看本机时省略 `--tasks` 和 `--work`。
+- `tb workspace brief --work` 独立请求当前登录跨工作空间的[私有跟进](../protocol/agent-collaboration.mdx#发起方私有跟进)，可与 `--tasks` 合用，不受收发箱分页限制。`work.counts` 按可见目标计数，`work.attention` 每个待判断目标只列最优先的一项和 `mixed` 标记。用 `tb work ls --attention` 查同目标的其余委托。只有完整的 `tb work ls` 能提供清理所需的确认指纹。`tasks.counts.delivered` 统计已完成的任务，`work.counts.accepted` 统计已验收的目标，两者不能相加。读取跟进失败会使整份简报失败，成功但 `work.unavailable` 非零则保留统计并提示覆盖不全。
+- 文本输出对本机、委托和目标各显示最多 8 行待关注明细。`--json` 返回各组已加载的全部待关注摘要，不含任务说明和报告，疑似凭据的 Agent 名、目标和接收地址替换为 `[redacted]`。`--counts-only` 省略明细、名称、标识、跟进版本、终端提示和网关地址，保留范围、观测时间、`local.atRoot` 和适用的分页标记。
 - 简报与 Hook 均不自动上传。需人工分享时，先审阅 `tb workspace brief --counts-only --json` 的输出，确认接收范围和写入授权后，可另用 `tb ctx put <命名空间> <条目> --file <快照文件>` 发布。该操作可替换同名条目。每台机器用独立条目，接收方只读已授权快照，按观测时间判断时效。多台机器看到的账号委托可能重叠，不能直接相加。
-- 模板 `scripts/brief.mjs --demo` 只读内置样例。真实巡检用 `--tb` 指定绝对路径，仅调用一次 `tb workspace brief --counts-only --json`，校验版本、本机范围、清单根、阈值及计数。校验失败退出 1，发现静默会话退出 2。cron 需单独配置，使用仓库外审过的私有脚本副本，避免定时执行项目改动。
+
+### 管理者模板巡检
+
+`node scripts/brief.mjs --demo` 只读内置样例。真实巡检在清单根运行 `node scripts/brief.mjs --tb /绝对路径/tb`，只调用一次 `tb workspace brief --counts-only --json`。获准读取当前登录的目标后可用 `node scripts/brief.mjs --tb /绝对路径/tb --work --only-alerts`。只有 `--work` 会追加同名 CLI 选项。cron 需单独配置，使用仓库外审过的私有脚本副本，避免定时执行项目改动。
+
+- 读取失败，或版本、范围、清单根、静默阈值、计数任一项校验失败时退出 1。请求目标时必须拿到账号统计，未请求时若收到该段也拒绝。不回显子进程原始数据。
+- 有静默超时、目标待判断或跟进项不可见时退出 2。仅有等待输入时仍提示，退出 0。`--only-alerts` 只在读取成功且以上四类情况均无时静默。
 
 ### 按交付物复盘
 
