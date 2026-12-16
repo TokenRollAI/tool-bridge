@@ -155,3 +155,106 @@ jobs:
           docker run --rm --platform linux/arm64 "$IMAGE_REF" --version | grep -Fx "$TB_VERSION"
           docker run --rm --platform linux/arm64 --entrypoint rg "$IMAGE_REF" --version
           docker run --rm --platform linux/arm64 "$IMAGE_REF" connect --help | grep -F -- '--fs-readonly'
+
+  build-binary:
+    # release.yml 在 tag 上 dispatch，和直接推 tag 走同一路径。
+    if: startsWith(github.ref, 'refs/tags/cli-v') && github.repository == 'TokenRollAI/tool-bridge'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            asset: tb-linux-x64
+            target: bun-linux-x64-baseline
+          - runner: ubuntu-24.04-arm
+            asset: tb-linux-arm64
+            target: bun-linux-arm64
+          - runner: macos-15
+            asset: tb-darwin-arm64
+            target: bun-darwin-arm64
+          - runner: macos-15-intel
+            asset: tb-darwin-x64
+            target: bun-darwin-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @tool-bridge/cli build
+      - name: Compile and smoke test the standalone CLI on its target
+        env:
+          TB_BINARY_TARGET: ${{ matrix.target }}
+          TB_BINARY_OUT: ${{ runner.temp }}/${{ matrix.asset }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./packages/cli/package.json').version")
+          test "$GITHUB_REF_NAME" = "cli-v$version"
+          pnpm --filter @tool-bridge/cli build:binary
+          if [ "$RUNNER_OS" = Linux ]; then
+            dependencies=$(readelf -d "$TB_BINARY_OUT")
+            echo "$dependencies" | grep NEEDED || true
+            if [[ "$dependencies" == *libatomic.so* ]]; then
+              echo "::error::$TB_BINARY_TARGET unexpectedly requires libatomic on the device"
+              exit 1
+            fi
+          fi
+          "$TB_BINARY_OUT" --version | grep -Fx "$version"
+          "$TB_BINARY_OUT" join --help | grep -F -- '--token-stdin'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ runner.temp }}/${{ matrix.asset }}
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  publish-binaries:
+    needs: [publish-npm, build-binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: cli-release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tb-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Embed exact SHA-256 checksums in the versioned installer
+        run: |
+          node packages/cli/scripts/render-installer.mjs "$RUNNER_TEMP/release"
+          shellcheck "$RUNNER_TEMP/release/install.sh"
+      - name: Publish all five assets together
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          assets=("$RUNNER_TEMP/release"/{tb-linux-x64,tb-linux-arm64,tb-darwin-arm64,tb-darwin-x64,install.sh})
+          if release=$(gh release view "$tag" --json isDraft,assets); then
+            if jq -e '.isDraft' <<< "$release" >/dev/null; then
+              # 上次上传中断时只补草稿，已公开的版本不能替换。
+              gh release upload "$tag" "${assets[@]}" --clobber
+            else
+              for asset in "${assets[@]}"; do
+                jq -e --arg name "${asset##*/}" 'any(.assets[]; .name == $name and .size > 0)' <<< "$release" >/dev/null
+              done
+              echo "$tag already published"
+              exit 0
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --title "$tag" --notes "Tool Bridge CLI $tag" "${assets[@]}"
+          fi
+          gh release edit "$tag" --draft=false --latest=false

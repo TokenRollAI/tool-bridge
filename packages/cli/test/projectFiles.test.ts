@@ -163,7 +163,7 @@ describe('project review view', () => {
   })
   const summary = () => files.review(grant, undefined, () => {}, view => view.summary)
 
-  withRg('withholds copied logins and paired devices from live and verified reads by shape', async () => {
+  withRg('withholds copied logins, pairings and daemon configs from live and verified reads by shape', async () => {
     const fake = 'tbk_' + 'fixture'.padEnd(22, 'x')
     await put('config.json', JSON.stringify({ profiles: { app: { baseUrl: grant.origin, label: 'public' } } }))
     await put('devices.json', JSON.stringify({ devices: [{ deviceId: 'mac', origin: grant.origin }] }))
@@ -174,7 +174,10 @@ describe('project review view', () => {
     await put('copy', JSON.stringify({
       version: 1, devices: [{ origin: grant.origin, deviceId: 'mac', keyId: randomUUID(), secret: fake }],
     }))
-    for (const name of ['backup.txt', 'copy']) {
+    await put('notes.txt', '\ufeff  ' + JSON.stringify({
+      version: 1, baseUrl: grant.origin, deviceId: 'mac', revision: randomUUID(), expose: {}, sk: fake,
+    }))
+    for (const name of ['backup.txt', 'copy', 'notes.txt']) {
       await expect(files.read(name)).rejects.toMatchObject({ code: 'invalid_argument' })
     }
     expect((await files.read('config.json')).content).toContain('public')
@@ -185,6 +188,7 @@ describe('project review view', () => {
       expect(view.list('.').entries.map(e => e.name)).toEqual(['config.json', 'devices.json'])
       expect(() => view.read('backup.txt')).toThrow(expect.objectContaining({ code: 'not_found' }))
       expect(() => view.read('copy')).toThrow(expect.objectContaining({ code: 'not_found' }))
+      expect(() => view.read('notes.txt')).toThrow(expect.objectContaining({ code: 'not_found' }))
       expect((await view.grep('fixture', '.', {})).matches).toEqual([])
     })
   })

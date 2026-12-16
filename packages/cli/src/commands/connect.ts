@@ -14,11 +14,11 @@ import {
   implicitKeyGateway, pairingExpired, pairingRoot,
 } from '../pairingCredentials'
 import { assertDeviceSessionPaths, deviceSessionBindings, sessionExposeNodes } from '../deviceSessions'
+import { assertSafeExposureRoot, currentProfile, readConfig } from '../config'
 import { projectNameSchema, projectOrigin } from '../project/address'
 import { collect, parsePositiveInt, withGlobalOpts } from '../args'
 import { pairDevice, type PairingRequest } from '../devicePairing'
 import { asArray, printJson, printLine } from '../output'
-import { currentProfile, readConfig } from '../config'
 import { runDeviceConnection } from '../deviceRuntime'
 import { resolveDeviceId } from '../deviceId'
 import { CliError } from '../http'
@@ -116,6 +116,7 @@ export function buildExpose(
   }
   const roots = asArray(args.fs)
   if (roots.length > 0) {
+    for (const root of roots) assertSafeExposureRoot(root)
     expose.fs = { roots, readOnly: Boolean(args.fsReadonly) }
   }
   if (commandProfiles.length > 0) {
@@ -157,7 +158,7 @@ function requestedPairingAccess(args: ConnectArgs) {
 }
 
 /** 前台 connect 与 daemon install 共用的参数/目标解析，避免安全语义漂移。 */
-function resolveConnection(args: ConnectArgs): PreparedConnect | PairingRequest {
+export function resolveConnection(args: ConnectArgs, system = false): PreparedConnect | PairingRequest {
   if (args.timeout !== undefined) {
     throw new CliError('--timeout does not apply to the long-running connect command')
   }
@@ -187,7 +188,7 @@ function resolveConnection(args: ConnectArgs): PreparedConnect | PairingRequest 
   const profile = currentProfile(readConfig())
   const matches = (source: string) => URL.parse(source)?.href === URL.parse(baseUrl)?.href
   const keyGateway = implicitKeyGateway(profile?.baseUrl)
-  const profileKey = (args.projects || legacyExposure) && profile && matches(profile.baseUrl) ? profile.sk : undefined
+  const profileKey = !system && (args.projects || legacyExposure) && profile && matches(profile.baseUrl) ? profile.sk : undefined
   const address = pairingOrigin(baseUrl)
   const saved = address ? devicePairing(address, deviceId) : undefined
   const useSaved = saved && (!args.sk || args.sk === saved.secret)
@@ -238,10 +239,28 @@ function resolveConnection(args: ConnectArgs): PreparedConnect | PairingRequest 
 }
 
 /** A daemon installs only after approval. Never poll for credentials in systemd. */
-export function prepareConnect(args: ConnectArgs): PreparedConnect {
-  const resolved = resolveConnection(args)
+export function prepareConnect(args: ConnectArgs, system = false): PreparedConnect {
+  const resolved = resolveConnection(args, system)
   if (!('sk' in resolved)) throw new CliError('Pair this device with tb connect first or provide a dedicated device key.')
   return resolved
+}
+
+export async function runForegroundDevice(prepared: PreparedConnect, asJson: boolean) {
+  await runDeviceConnection({
+    ...prepared,
+    onReady: (mountPath) => {
+      if (asJson) printJson({ event: 'ready', deviceId: prepared.deviceId, mountPath })
+      else printLine(`connected ${prepared.deviceId} -> ${mountPath}`)
+    },
+    onMailboxError: (error) => {
+      if (asJson) printJson({ event: 'mailbox_error', error: error.message })
+      else process.stderr.write(`device mailbox: ${error.message}\n`)
+    },
+    onStateChange: (state) => {
+      if (asJson) printJson({ event: 'state', state })
+      else if (state !== 'ready') printLine(`device state: ${state}`)
+    },
+  })
 }
 
 export async function runConnect(args: ConnectArgs): Promise<void> {
@@ -260,21 +279,7 @@ export async function runConnect(args: ConnectArgs): Promise<void> {
       ...(expiresAt ? { pairingExpiresAt: expiresAt } : {}),
     }
   }
-  await runDeviceConnection({
-    ...prepared,
-    onReady: (mountPath) => {
-      if (asJson) printJson({ event: 'ready', deviceId: prepared.deviceId, mountPath })
-      else printLine(`connected ${prepared.deviceId} -> ${mountPath}`)
-    },
-    onMailboxError: (error) => {
-      if (asJson) printJson({ event: 'mailbox_error', error: error.message })
-      else process.stderr.write(`device mailbox: ${error.message}\n`)
-    },
-    onStateChange: (state) => {
-      if (asJson) printJson({ event: 'state', state })
-      else if (state !== 'ready') printLine(`device state: ${state}`)
-    },
-  })
+  await runForegroundDevice(prepared, asJson)
 }
 
 /** `tb connect [url]` —— 设备反向注册长驻进程。 */

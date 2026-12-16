@@ -1,14 +1,14 @@
 import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isTBError, TBError } from '@tool-bridge/core'
+import { dirname, isAbsolute, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import writeFileAtomic from 'write-file-atomic'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod/v4'
 import { devicePairing, pairingExpired } from '../pairingCredentials'
+import { configDir, overlapsToolBridgeConfig } from '../config'
 import { deviceNameSchema, projectOrigin } from './address'
 import { projectResults } from './contract'
-import { configDir } from '../config'
 
 const grantSchema = projectResults.info.extend({
   origin: z.string(),
@@ -82,16 +82,10 @@ function mutate(scope: Scope, change: (grants: ProjectGrant[]) => void): void {
   }
 }
 
-function contains(root: string, path: string): boolean {
-  const suffix = relative(root, path)
-  return !isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith('..' + sep)
-}
-
 // The share itself must never expose the local policy store or the CLI credentials.
 // Called in the locked update after configDir exists and on every subsequent access.
 function assertSeparateRoot(grant: ProjectGrant): void {
-  const privateRoot = realpathSync(configDir())
-  if (contains(grant.root, privateRoot) || contains(privateRoot, grant.root)) {
+  if (overlapsToolBridgeConfig(grant.root)) {
     throw new TBError('invalid_argument', 'The shared project cannot overlap the Tool Bridge config directory')
   }
 }

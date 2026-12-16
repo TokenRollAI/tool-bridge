@@ -171,6 +171,8 @@ describe('未知 flag 必须报错(事故回归)', () => {
       ['skill', 'mount', 'hub', '--bogus'],
       ['skill', 'unmount', 'hub', '--bogus'],
       ['connect', '--bogus'],
+      ['join', '--bogus'],
+      ['device', 'invite', 'build-01', '--bogus'],
       ['daemon', 'install', '--bogus'],
       ['daemon', 'status', '--bogus'],
       ['daemon', 'logs', '--bogus'],
@@ -317,10 +319,10 @@ describe('--no-shell 语义(commander 原生否定 flag)', () => {
       'd-noshell',
       '--no-shell',
       '--fs',
-      '/tmp',
+      '/tmp/tb-shared-dir',
     ])
     expect(vi.mocked(runDeviceConnection)).toHaveBeenCalledWith(
-      expect.objectContaining({ expose: { fs: { roots: ['/tmp'], readOnly: false } } }),
+      expect.objectContaining({ expose: { fs: { roots: ['/tmp/tb-shared-dir'], readOnly: false } } }),
     )
   })
 

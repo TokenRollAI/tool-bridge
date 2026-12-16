@@ -3,13 +3,13 @@ import {
 } from 'node:fs'
 import { formatResourceUri, parseResourceUri, RESOURCE_KINDS, type ResourceHit } from '@tool-bridge/sdk/client'
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod/v4'
+import { configDir, overlapsToolBridgeConfig } from '../config'
 import { projectOrigin } from '../project/address'
 import { CliError, type Target } from '../http'
-import { configDir } from '../config'
 
 export interface WorkspaceEntry {
   agentId?: string
@@ -83,18 +83,8 @@ function privateStorage(s: Stats, dir: boolean) {
   }
 }
 
-function contains(root: string, path: string) {
-  const part = relative(root, path)
-  return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep)
-}
-
-// Resolve the existing prefix before the first mkdir. Even an XDG path
-// reaching the project through a symlink must not write into that project.
-function separate(root: string, config: string) {
-  let prefix = config
-  while (dirname(prefix) !== prefix && !stat(prefix)) prefix = dirname(prefix)
-  const real = join(realpathSync(prefix), relative(prefix, config))
-  if (contains(root, real) || contains(real, root)) {
+function separate(root: string) {
+  if (overlapsToolBridgeConfig(root)) {
     throw new CliError('Workspace must not overlap Tool Bridge configuration.', 'invalid_argument')
   }
 }
@@ -102,7 +92,7 @@ function separate(root: string, config: string) {
 function storage(createFor?: string) {
   const config = configDir()
   if (!isAbsolute(config)) throw new CliError('Use an absolute XDG_CONFIG_HOME.', 'invalid_argument')
-  if (createFor) separate(createFor, config)
+  if (createFor) separate(createFor)
   const dir = join(config, 'workspaces')
   for (const path of [config, dir]) {
     if (createFor) mkdirSync(path, { recursive: true, mode: 0o700 })
@@ -171,7 +161,7 @@ export function loadWorkspace(target: Target, cwd = process.cwd()): Workspace | 
     while (true) {
       const current = read(target, root, recordPath(dir, root))
       if (current) {
-        separate(root, dirname(dir))
+        separate(root)
         return current
       }
       if (stat(join(root, '.git')) || dirname(root) === root) return
@@ -245,7 +235,7 @@ export function forgetWorkspace(cwd = process.cwd()): void {
   protect(() => {
     const root = realpathSync(cwd)
     const dir = storage()
-    separate(root, dirname(dir))
+    separate(root)
     const file = recordPath(dir, root)
     const missing = () => new CliError('No workspace bound in this directory.', 'not_found')
     if (!stat(file)) throw missing()

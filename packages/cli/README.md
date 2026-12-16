@@ -85,6 +85,25 @@ tb help docs/context7            # 节点级 ~help(工具索引)
 tb call docs/context7/resolve-library-id --args '{"query":"react"}'
 ```
 
+## 一条命令接入 Linux 设备
+
+在已登录网关的管理端运行 `tb device invite build-box`，或打开 Dashboard 的「设备 → 添加 Linux 设备」。默认选择普通用户、长期 systemd 服务、仅注册。接入命令在五分钟内仅可领取一次。复制后，在目标机的对应账号下执行，看到在线提示即可关闭终端。授权需要网关的 `system/sk` 管理权限。
+
+| 需求 | 在管理端执行 |
+|---|---|
+| 只注册设备 | `tb device invite build-box` |
+| 普通用户，只提供指定命令 | `tb device invite build-box --allow uname` |
+| 两小时前台连接，关终端即断开 | `tb device invite temp-box --ttl 7200` |
+| 在已信任的 SSH 主机上直接安装 | `tb device invite build-box --ssh build-box` |
+| 在已信任的 VPS 上开放完整 root 命令权限 | `tb device invite my-vps --run-as root --allow '*' --ssh root@my-vps` |
+
+**最后一项允许拥有该 Shell 读取和调用权限的人或 Agent 完全控制目标主机。** 先核对设备、登录身份和通配授权。运行身份由目标机自报，命令不会自动提权。要挂载目录，请使用下方设备码流程。
+
+- SSH 复用本机的 SSH 别名、端口和密钥，要求主机密钥已确认、支持无交互登录。只支持长期连接。Agent 在已得到明确授权后可加 `--yes --json`，通过 SSH 交付时结果不含领取码。手动模式的输出包含私密命令，不要记录到日志、终端历史或聊天记录中。
+- 目标机需要 `sh`、`curl`、`sha256sum` 或 `shasum`、可访问的 HTTPS 网关根地址及 GitHub Releases。新安装器随 `cli-v0.45.0` 发布。首次上线需先确认对应 Release 提供 `install.sh` 和平台二进制。脚本校验 SHA-256 后安装在 `$HOME/.local/share/tool-bridge/cli/0.45.0/tb`，不会改 PATH。下文的 `tb` 可换成该路径。
+- 长期服务需要 Linux 和 systemd。普通用户还需要可用的用户会话与 linger 权限。若系统拒绝启用 linger，请管理员运行 `loginctl enable-linger <用户名>`。已安装 CLI 时可在设备上直接运行 `tb join https://bridge.example --device-id build-box`，用设备码审批后自动安装。macOS 可使用 `--foreground` 或临时连接。
+- 接入失败时先用 `tb device inspect <短码>` 和 `tb device ls` 区分领取和上线。如果已保存配对但服务启动失败，在设备上用同一网关、设备名和权限重跑 `tb join`，无需再次粘贴短时凭据。安装器不会接管其他设备的现有服务。过期且未领取时，请重新申请。
+
 ## 用设备码连接
 
 本地分支试用需要同时更新网关和 CLI。仓库根运行 `pnpm --filter @tool-bridge/cli build`，用 `node packages/cli/dist/index.js` 代替下文的 `tb`。要在同一台机器上完整试一遍，运行 `pnpm --filter @tool-bridge/cli verify:project`，它使用临时网关与独立的管理员、设备、接收方身份，不会连接生产环境。
@@ -134,7 +153,7 @@ tb connect https://bridge.example --device-id sg-vps --pair --allow '*'
 
 `--allow` 可重复指定命令名，调用者能自行传入参数。即使只开放一个程序，它也可能读写文件或运行其他程序。通配符 `'*'` 必须单独使用。文件挂载只约束文件接口，不能限制 Shell。指定 `--fs` 时使用已存在的绝对目录，默认可写，禁止挂载 `/`、与本机 Tool Bridge 配置重叠的目录或同名根目录。只使用 `--fs` 不开放 Shell。
 
-长期有效指凭据期限。前台进程结束，设备即下线。普通 Linux 用户可在首次配对后用 `tb daemon install` 携带原权限参数安装常驻服务。root 只能使用前台连接。管理员可通过 `tb sk disable <keyId>` 暂停设备，撤权无法撤回已执行的命令或文件写入。
+长期有效指凭据期限。前台进程结束，设备即下线。普通 Linux 用户可在首次配对后用 `tb daemon install` 携带原权限参数安装常驻服务。root 长期配对可显式使用 `tb daemon install --system`。管理员可通过 `tb sk disable <keyId>` 暂停设备，撤权无法撤回已执行的命令或文件写入。
 
 ## 从名字找到资源
 
@@ -393,7 +412,9 @@ tb daemon install \
   --allow npm
 ```
 
-安装命令会冻结当前解析出的网关、SK 与 expose 参数到 `0600` 私有配置，生成 systemd user
+已长期配对的 root 也可使用 `tb daemon install --system --device-id my-vps`。已有 Shell 或文件授权时，带上与审批一致的权限参数。系统服务使用 `/var/lib/tool-bridge/daemon` 下的私有配置，拒绝隐式使用个人登录档案。root 管理命令操作系统服务，普通用户管理自己的用户服务。
+
+普通用户安装命令会冻结当前解析出的网关、SK 与 expose 参数到 `0600` 私有配置，生成 systemd user
 unit、启用 login linger、立即启动，并等待设备真正连接成功。unit 与进程参数中不包含 SK；以后执行
 `tb use` 切换交互 profile 也不会改变已安装 daemon 的目标。
 
@@ -405,7 +426,7 @@ tb daemon uninstall
 ```
 
 `uninstall` 只移除本机服务和 daemon 配置，不删除登录 profile，也不吊销服务端 SK。安装与管理
-命令应以目标 Linux 用户运行，不要使用 `sudo tb daemon ...`；首次启用 linger 若需要管理员授权，CLI
+命令应以目标 Linux 用户运行。普通用户首次启用 linger 若需要管理员授权，CLI
 只会为固定的 `loginctl enable-linger` 操作请求 sudo。
 
 Shell 缺省仍然拒绝所有命令。`--allow '*'` 会把任意 shell 命令开放给有该路径 `call` 权限的

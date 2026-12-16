@@ -35,6 +35,7 @@ import { keysCommand } from './commands/keys'
 import { configureGlobalOpts } from './args'
 import { ctxCommand } from './commands/ctx'
 import { useCommand } from './commands/use'
+import { joinCommand } from './joinDevice'
 import { lsCommand } from './commands/ls'
 import { skCommand } from './commands/sk'
 
@@ -122,6 +123,7 @@ Operational feedback (when troubleshooting):
   program.addCommand(skillCommand())
   program.addCommand(shareCommand())
   program.addCommand(projectCommand())
+  program.addCommand(joinCommand())
   program.addCommand(connectCommand())
   program.addCommand(daemonCommand())
   program.addCommand(deviceCommand())

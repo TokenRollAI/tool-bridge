@@ -116,15 +116,18 @@ function fileFilter(glob: string | undefined, base?: string) {
     : basename(path))
 }
 
-// Detect a copied profile or pairing by its record shape, even when renamed.
+// Detect copied login, pairing and daemon credentials even when renamed.
 // A damaged sibling record must not make the remaining credentials readable.
 const login = z.object({ baseUrl: z.string(), sk: z.string().min(1) })
+const daemon = login.extend({ deviceId: z.string(), revision: z.string(), expose: z.object({}) })
 const pairing = z.object({ origin: z.string(), deviceId: z.string(), keyId: z.string(), secret: z.string().min(1) })
 
 function isCredentialFile(text: string): boolean {
   if (!text.startsWith('{')) return false
   try {
-    const { profiles, devices } = JSON.parse(text)
+    const record = JSON.parse(text)
+    if (daemon.safeParse(record).success) return true
+    const { profiles, devices } = record
     return (profiles !== null && typeof profiles === 'object' && Object.values(profiles).some(p => login.safeParse(p).success))
       || (Array.isArray(devices) && devices.some(d => pairing.safeParse(d).success))
   } catch {

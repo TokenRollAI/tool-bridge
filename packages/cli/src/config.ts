@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { CliError } from './http'
 
 /**
  * CLI 本地凭据配置(`tb login`/`use` 维护;纯本地,无服务端接口)。
@@ -30,6 +31,73 @@ export interface CliConfig {
 export function configDir(): string {
   const base = process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
   return join(base, 'tool-bridge')
+}
+
+export const DAEMON_SERVICE = 'tool-bridge-device.service'
+export const SYSTEM_DAEMON_DIR = '/var/lib/tool-bridge/daemon'
+export const SYSTEM_DAEMON_UNIT = join('/etc/systemd/system', DAEMON_SERVICE)
+const systemPaths = new Set(process.platform === 'win32'
+  ? []
+  : [
+      SYSTEM_DAEMON_DIR, join(SYSTEM_DAEMON_DIR, 'device.json'), SYSTEM_DAEMON_UNIT,
+    ])
+
+interface DaemonFiles {
+  config: string
+  unit: string
+}
+
+function contains(root: string, path: string) {
+  const part = relative(root, path)
+  return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep)
+}
+
+function overlaps(a: string, b: string) {
+  return contains(a, b) || contains(b, a)
+}
+
+// A fresh installation may not exist yet. Resolve aliases in the existing
+// prefix before comparing paths, without creating or reading any credentials.
+function physicalPath(path: string, system = false): string {
+  let prefix = path
+  for (;;) {
+    try {
+      return join(realpathSync(prefix), relative(prefix, path))
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      // A non-root caller may not traverse the root-owned 0700 directory.
+      if (dirname(prefix) === prefix || (code !== 'ENOENT' && !(system && code === 'EACCES'))) {
+        throw new CliError('Cannot verify the Tool Bridge configuration boundary.', 'unavailable')
+      }
+      prefix = dirname(prefix)
+    }
+  }
+}
+
+export function overlapsToolBridgeConfig(root: string, paths?: DaemonFiles): boolean {
+  const config = configDir()
+  if (!isAbsolute(config)) throw new CliError('Use an absolute XDG_CONFIG_HOME.', 'invalid_argument')
+  const protectedPaths = new Set([config, ...systemPaths])
+  if (paths) {
+    protectedPaths.add(dirname(paths.config))
+    protectedPaths.add(paths.config)
+    protectedPaths.add(paths.unit)
+  }
+  const absolute = resolve(root)
+  for (const path of protectedPaths) {
+    if (overlaps(absolute, path)) return true
+  }
+  const real = physicalPath(absolute)
+  for (const path of protectedPaths) {
+    if (overlaps(real, path) || overlaps(real, physicalPath(path, systemPaths.has(path)))) return true
+  }
+  return false
+}
+
+export function assertSafeExposureRoot(root: string, paths?: DaemonFiles): void {
+  if (overlapsToolBridgeConfig(root, paths)) {
+    throw new CliError('cannot expose a directory that overlaps Tool Bridge configuration.', 'permission_denied')
+  }
 }
 
 export function configPath(): string {
