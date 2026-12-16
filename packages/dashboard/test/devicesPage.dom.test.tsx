@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router'
 import { DevicesPage } from '@/pages/system/DevicesPage'
@@ -313,5 +313,199 @@ describe('设备配对审批', () => {
     expect(screen.getByRole('alert').textContent).toContain('HTTPS')
     expect(screen.queryByLabelText('设备码')).toBeNull()
     expect(screen.queryByText(/tb connect/)).toBeNull()
+  })
+})
+
+describe('Linux 一键接入', () => {
+  const inviteCode = 'z'.repeat(43)
+  const invite = () => json({ userCode, inviteCode, expiresAt: new Date(Date.now() + 300_000).toISOString() })
+  function button(name: string) {
+    return screen.getByRole('button', { name }) as HTMLButtonElement
+  }
+  function start() {
+    const view = page('/manage/devices?view=all')
+    fireEvent.click(button('添加 Linux 设备'))
+    expect(document.activeElement).toBe(screen.getByLabelText('设备名称'))
+    fireEvent.change(screen.getByLabelText('设备名称'), { target: { value: 'sg-vps' } })
+    return view
+  }
+
+  it('主动生成普通用户长期注册命令，单独复制，不在页面、URL 或存储保留命令和设备码', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    const persist = vi.fn()
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: persist })
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: persist })
+    const fetcher = vi.fn().mockResolvedValueOnce(invite())
+    vi.stubGlobal('fetch', fetcher)
+    start()
+    expect(button('长期 · systemd').getAttribute('aria-pressed')).toBe('true')
+    expect(button('仅注册').getAttribute('aria-pressed')).toBe('true')
+    expect(fetcher).not.toHaveBeenCalled()
+    fireEvent.click(button('生成接入命令'))
+    const copy = await screen.findByRole('button', { name: '复制接入命令' })
+    expect(fetcher).toHaveBeenCalledOnce()
+    const [url, init] = fetcher.mock.calls[0]!
+    expect(url).toBe(state.conn.baseUrl + '/~device/pair/invite')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({ deviceId: 'sg-vps', runAs: 'user' })
+    expect(writeText).not.toHaveBeenCalled()
+    fireEvent.click(copy)
+    await screen.findByText(/已复制，请粘贴/)
+    const command = writeText.mock.calls[0]![0]
+    expect(command).toContain(inviteCode)
+    expect(command).toContain(state.conn.baseUrl)
+    expect(command).not.toContain(state.conn.sk)
+    expect(command).not.toContain(userCode)
+    expect(command).not.toContain('--allow')
+    expect(command).not.toContain('--ttl')
+    expect(document.body.innerHTML).not.toContain(inviteCode)
+    expect(document.body.innerHTML).not.toContain(userCode)
+    expect(screen.getByTestId('location').textContent).toBe('?view=all')
+    expect(persist).not.toHaveBeenCalled()
+    fireEvent.click(button('关闭'))
+    fireEvent.click(button('添加 Linux 设备'))
+    expect(screen.queryByRole('button', { name: '复制接入命令' })).toBeNull()
+    expect((screen.getByLabelText('设备名称') as HTMLInputElement).value).toBe('')
+  })
+
+  it('完全命令权限须二次确认，变更运行身份或期限清除确认，前台凭据只给两小时', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(invite())
+    vi.stubGlobal('fetch', fetcher)
+    start()
+    fireEvent.click(button('完全命令权限'))
+    const generate = button('生成接入命令')
+    expect(generate.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(generate.disabled).toBe(false)
+    fireEvent.click(button('root'))
+    expect(generate.disabled).toBe(true)
+    expect(screen.getByRole('alert').textContent).toContain('完全控制整台设备')
+    fireEvent.click(screen.getByRole('checkbox', { name: /root/ }))
+    fireEvent.click(button('临时 · 前台'))
+    expect(generate.disabled).toBe(true)
+    fireEvent.click(generate)
+    expect(fetcher).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(generate)
+    await screen.findByRole('button', { name: '复制接入命令' })
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({
+      deviceId: 'sg-vps', runAs: 'root', allow: ['*'], ttlSeconds: 7200,
+    })
+  })
+
+  it('领取后清除命令，列表里同名设备有新鲜心跳才报告接入完成', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(invite()).mockResolvedValueOnce(review('consumed', { deviceId: 'sg-vps' }))
+    vi.stubGlobal('fetch', fetcher)
+    const registry = (lastSeenAt: string) => ({
+      isError: false,
+      data: { pages: [{ items: [{ kind: 'directory', path: 'device/sg-vps', online: true, lastSeenAt }] }] },
+    })
+    state.refetch.mockResolvedValueOnce(registry(new Date(0).toISOString())).mockResolvedValueOnce(registry(new Date().toISOString()))
+    start()
+    fireEvent.click(button('生成接入命令'))
+    fireEvent.click(await screen.findByRole('button', { name: '查询状态' }))
+    await screen.findByText(/设备已领取凭据，尚未确认在线/)
+    expect(screen.queryByRole('button', { name: '复制接入命令' })).toBeNull()
+    expect(fetcher.mock.calls[1]![0]).toBe(state.conn.baseUrl + '/~device/pair/inspect')
+    expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ userCode })
+    await waitFor(() => expect(state.refetch).toHaveBeenCalledOnce())
+    expect(screen.queryByText(/接入完成/)).toBeNull()
+    fireEvent.click(button('查询状态'))
+    await screen.findByText(/接入完成，设备已在线/)
+    expect(state.refetch).toHaveBeenCalledTimes(2)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    fireEvent.click(button('完成'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('恢复页面时清除过期命令，禁止继续复制或查询', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(invite())
+    vi.stubGlobal('fetch', fetcher)
+    start()
+    fireEvent.click(button('生成接入命令'))
+    await screen.findByRole('button', { name: '复制接入命令' })
+    const time = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000)
+    try {
+      fireEvent(document, new Event('visibilitychange'))
+      expect(screen.getByRole('alert').textContent).toContain('接入命令已过期')
+      expect(screen.queryByRole('button', { name: '复制接入命令' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '查询状态' })).toBeNull()
+      expect(fetcher).toHaveBeenCalledOnce()
+    } finally {
+      time.mockRestore()
+    }
+  })
+
+  it('自动查询只发送短码，网关判定失效后清除命令并停止轮询', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(invite())
+      .mockResolvedValueOnce(review('approved', { deviceId: 'sg-vps' }))
+      .mockResolvedValueOnce(json({ code: 'not_found', message: userCode, retryable: false }, 404))
+    vi.stubGlobal('fetch', fetcher)
+    start()
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        fireEvent.click(button('生成接入命令'))
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(button('复制接入命令')).toBe(document.activeElement)
+      expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ userCode })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(screen.getByRole('alert').textContent).toContain('接入命令已失效')
+      expect(document.body.innerHTML).not.toContain(userCode)
+      expect(screen.queryByRole('button', { name: '复制接入命令' })).toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000)
+      })
+      expect(fetcher).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('切换连接会中止生成，迟到的响应不会出现在新连接', async () => {
+    let respond!: (value: Response) => void
+    const fetcher = vi.fn().mockReturnValue(new Promise<Response>((resolve) => {
+      respond = resolve
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    const { rerender } = start()
+    fireEvent.click(button('生成接入命令'))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+    const signal = fetcher.mock.calls[0]![1].signal
+    state.revision++
+    rerender(
+      <MemoryRouter>
+        <DevicesPage />
+        <Location />
+      </MemoryRouter>,
+    )
+    expect(signal.aborted).toBe(true)
+    await act(async () => {
+      respond(invite())
+    })
+    expect(screen.queryByRole('button', { name: '复制接入命令' })).toBeNull()
+    expect((screen.getByLabelText('设备名称') as HTMLInputElement).value).toBe('')
+  })
+
+  it('校验设备名，拒绝回显网关错误，保留手动审批入口', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ code: 'permission_denied', message: inviteCode, retryable: false }, 403))
+    vi.stubGlobal('fetch', fetcher)
+    start()
+    const field = screen.getByLabelText('设备名称')
+    fireEvent.change(field, { target: { value: 'wrong/name' } })
+    expect(button('生成接入命令').disabled).toBe(true)
+    fireEvent.change(field, { target: { value: 'sg-vps' } })
+    fireEvent.click(button('生成接入命令'))
+    expect((await screen.findByRole('alert')).textContent).toContain('需要 system/sk 管理权限')
+    expect(document.body.innerHTML).not.toContain(inviteCode)
+    fireEvent.click(button('用设备码审批'))
+    expect(document.activeElement).toBe(screen.getByLabelText('设备码'))
+    expect(screen.getByTestId('location').textContent).toBe('?view=all&connect=1')
   })
 })
