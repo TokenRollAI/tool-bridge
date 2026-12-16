@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 tb join、tb device invite、非交互确认、tb workspace、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
+description: tb CLI 参数与返回契约，含 Commander 全局参数、activity 启动、tb join、tb device invite、非交互确认、tb workspace、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
 kind: guide
 relations:
   requires:
@@ -22,11 +22,14 @@ code:
     - packages/cli/src/commander.d.ts
     - packages/cli/src/commanderInference.typecheck.ts
     - packages/cli/src/main.ts
+    - packages/cli/src/root.ts
+    - packages/cli/src/cliError.ts
     - packages/cli/src/program.ts
     - packages/cli/src/confirm.ts
     - packages/cli/src/contentType.ts
     - packages/cli/src/http.ts
     - packages/cli/src/output.ts
+    - packages/cli/src/markdown.ts
     - packages/cli/src/deviceOutput.ts
     - packages/cli/src/registry.ts
     - packages/cli/src/scope.ts
@@ -94,6 +97,8 @@ code:
     - packages/cli/test/device.test.ts
     - packages/cli/test/status.test.ts
     - packages/cli/test/strictParsing.test.ts
+    - packages/cli/test/activity.test.ts
+    - packages/cli/test/markdown.test.ts
     - packages/cli/test/helpContract.test.ts
     - packages/cli/test/argSemantics.test.ts
     - packages/cli/test/callUx.test.ts
@@ -119,6 +124,7 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 
 - 同名参数必须同义;不同语义使用不同名称。
 - 全局参数在 root、group、leaf 三个位置都应可解析,不能依赖 Commander 的偶然继承行为。
+- 为降低每次 Hook 的启动开销，`main.ts` 用共享的 `root.ts` 让 Commander 先解析全局选项值和 `--`，仅首个操作数为 `activity` 时单独装配该命令，其余路径动态加载完整命令树。预解析会修改根对象，正式 `parseAsync` 须用新根。保持 `cliError.ts` 独立，避免本机成功路径经错误处理加载 HTTP 客户端。改动时用实际 `runMain` 覆盖三种参数位置。
 - 未知参数、缺值和多余位置参数必须失败,退出码与 stderr 保持可脚本化。
 - 互斥、依赖、默认值和枚举在解析层显式表达;不要把非法组合静默改写。
 - 密钥只从专用 secret 流程进入,不保留隐藏的旧 flag,也不把明文带入普通资源命令。
@@ -216,6 +222,7 @@ Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显�
 
 `tb workspace init` 离线创建模板，`plan --json` 预览[工作空间清单](workspace.mdx#从共享清单到本机绑定)。核对目录、登录和资源后，`apply --approve` 只接受本次预览的非空 `approval`，不能用通用确认参数代替。
 `tb activity record <标签>` 从 stdin 接收单个 Hook 或 `{session,state}` JSON（64 KiB、3 秒上限），成功时静默，失败不回显输入。`tb activity report <标签> --json` 只读[本机快照](workspace.mdx#管理者模板与本机巡检)，不查询任务。
+`tb workspace brief` 默认按清单标签离线生成[简报](workspace.mdx#工作空间简报与快照分享)。`--counts-only` 可独立使用，`--pages` 必须配合 `--tasks`，越界或缺少依赖时在联网前拒绝。两箱中任一读取失败或游标循环时返回 `unavailable`。正常分页未读完时仍返回已加载项的统计，检查 `tasks.more` 和 `tasks.counts.unresolved` 判断覆盖范围。
 
 `tb workspace bind` 把共享项目或资源 URI 关联到本机目录。现有 Codex 或 Pi 通过[工作区只读工具](workspace.mdx)使用它们。
 CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目相对路径，`unbind` 仅移除当前目录自己的关联。
@@ -270,6 +277,7 @@ CLI 输出只能声明当前证据能证明的结果。人类文本与 JSON 必�
 - `tb config` 文本区分 desired（已保存）与 responding replica 的 effective；validate 不保存，update
   不应用，apply 返回后仍按 state/appliedRevision 判断。未确认 applied revision 时不能把报告的
   effective 值当成已生效；`--json` 保持服务端原 shape。
+- `tb help` 和 `tb call` 的 Markdown 输出须等待 `printMarkdown` 完成。仅在 stdout 为 TTY 且 `NO_COLOR` 为空或未设置时按需加载 `marked` 与 `marked-terminal` 渲染 ANSI。管道、重定向或渲染失败时输出原始 Markdown，`tb help --md` 强制原始输出。Hook 和机器输出不应承担终端渲染器的启动开销。
 - 错误附带的 feedback 只展示实际返回的条目。空反馈不自动追加 submit 邀请，避免将结果诊断变成无关任务。
 
 评审须覆盖同一响应在文本、JSON、退出码上的含义，尤其是 HTTP 成功但健康未知、结果未知、取消未完成、
