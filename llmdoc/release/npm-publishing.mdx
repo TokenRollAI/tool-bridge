@@ -1,11 +1,12 @@
 ---
 description: >-
   npm 发布与打包闸门:公开包与 artifact ownership bump 判断、0.x 版本规则、pack-and-verify 同一
-  tarball 原则、协议扫描与 registry 复验、tag/workflow 纪律、PR CI 并行验收与缓存边界。
+  tarball 原则、协议扫描与 registry 复验、tag/workflow 纪律、PR CI 并行验收与缓存边界、CLI 独立版下载与 install.sh 的 SHA-256 校验。
 kind: guide
 relations:
   related:
     - device/websocket-sessions.mdx
+    - device/pairing.mdx
 code:
   paths:
     - packages/plugins/package.json
@@ -26,6 +27,11 @@ code:
     - packages/sdk/tsup.web.config.ts
     - packages/app/tsup.config.ts
     - packages/cli/tsup.config.ts
+    - packages/cli/scripts/build-binary.sh
+    - packages/cli/scripts/install.sh
+    - packages/cli/scripts/render-installer.mjs
+    - packages/cli/test/installer.test.ts
+    - packages/sdk/src/client/deviceInvite.ts
     - packages/plugin-sdk/tsup.config.ts
     - packages/sdk/tsup.config.ts
     - packages/server/tsup.config.ts
@@ -89,6 +95,15 @@ CI 可以把类型检查/lint、单元测试、集成测试和 build/pack 放到
 时刻。这里的“同一 snapshot”不是 npm 的跨包原子事务，只保证本次 planner 内每包一次观察和多个消费者同源；
 后续逐包恢复/等待可见性仍会重新查询精确版本。网络失败或 metadata 缺少合法 `versions` 时 fail closed，
 不能降级成“尚未发布”。
+
+## 独立版下载与校验
+
+[设备邀请](../device/pairing.mdx#管理员发邀请)依赖 GitHub Release 的 `cli-v<版本>/install.sh`。SDK 的 `deviceInvite.ts` 独立钉住已选 CLI 版本，不随 SDK 版本或 latest 漂移。启用新邀请命令前须确认该 tag 下脚本与目标二进制都能下载。npm 发布成功不能证明下载可用。
+
+1. 官方仓库的 `publish-cli.yml` 在 `cli-v*` tag 上构建 Linux、macOS 各 x64 和 arm64 四份 Bun 独立版。每个目标在对应架构上核对 tag、包版本和可执行文件的 `--version`，检查 `join --help` 包含 `--token-stdin`。Linux 用 `readelf -d` 检查动态依赖，发现 `libatomic.so` 即判构建失败。设备无需 Node.js，仍可能需要其他系统库。
+2. npm 任务与四份构建均成功后，`render-installer.mjs` 将版本和各文件实际 SHA-256 嵌入模板，再对生成的 `install.sh` 跑 ShellCheck。四个程序和脚本先上传同一草稿，再一起公开。失败重跑仅可覆盖草稿，已公开时只检查五个资产同名且非空，不替换、不复算远端摘要。编排器复用成功记录时不会再查下载状态。
+3. 邀请命令通过 HTTPS 完整下载脚本后才执行。脚本用 `uname` 选包，在 `$HOME/.local/share/tool-bridge/cli/<版本>/` 内暂存、校验，再用硬链接放置 `tb`。已有文件须重新校验，路径不可信、摘要不符或缺校验工具时停止。摘要的信任来源是该版本脚本，不能直接运行仓库中的占位模板。
+4. 无参数时仅安装并打印路径，不修改 PATH。带参数时调用该绝对路径的 `tb join`。安装器先关闭跟踪并清除环境中的 `TB_JOIN_TOKEN`，再通过内建 `printf` 将令牌送到 `join` 的标准输入，下载子进程和 `tb` 参数均不携带令牌。无令牌时走设备码。
 
 ## 三种独立证据
 
