@@ -49,6 +49,7 @@ code:
 - `system/registry` 和 `~register` 各自先做通道 scope 判定，随后共用 `registryMutation.ts` 的 `assertNodeConfigMutation` 完成 register/root、secret ref、OAuth/config 与出站探测顺序。device hello 因输入形状不同由 `deviceHello.ts` 编排，但必须执行同一 register/root 约束，并在小写折叠后的 expose 路径冲突上 fail closed。
 - topic 管理额外要求目标路径 admin，绑定 webhook 来源仍受 secret ref 使用授权约束。`/~hooks/` 由来源插件验证签名，入库时还要复核 topic 绑定。读流与 MCP 更新提示仍需要该 topic 当前的 read 权限。见 [持久事件主题](../events/durable-topics.mdx)。
 - Node 的 hello、调用前 device authority recheck 及 Mailbox claim/renew/complete 重验都必须携带同一部署 `reservedRoots`；不得让 WebSocket 或 Mailbox 成为绕过普通注册面的第三条通道。共享的重验/断线/回收业务序列由 `deviceLifecycle.ts` 拥有，宿主只持有连接代际与调度。
+- [设备码配对](../device/pairing.mdx)只签发注册权限。审批端须原样回传所核对的 Shell 或文件权限，运行身份由设备自报。既有通配授权可能已覆盖新节点，批准前须核对调用者。网关在投递前和返回结果前都复核授权，撤销不能回滚已执行的操作。
 
 ## 凭证
 

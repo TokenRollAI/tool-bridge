@@ -231,7 +231,8 @@ CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目�
 Pi 复用原生工具输入，实际操作走远端项目。不能只把工作目录改到本地同名目录，也不能让未授权、
 不支持或断线的文件操作、搜索、终端命令落回本地执行。编辑前须读取版本。Pi 扩展由宿主加载，
 CLI 打包需保留独立扩展入口。握手成功不证明宿主进程具有操作系统级隔离。
-`packages/cli/scripts/verify-project.ts` 通过 HTTPS/WSS 分开验证专用密钥登录与无登录设备的空挂载配对，核对接收方别名、项目短名和完整路径。
+`packages/cli/scripts/verify-project.ts` 通过 HTTPS/WSS 分开验证专用密钥、普通配对和含 Shell 与文件权限的配对。
+配对测试核对审批申请 ID、执行身份、只读文件、无权限调用和重连范围。项目测试核对接收方别名、项目短名和完整路径。
 评审任务验证无目录授权时不能领取、Pi `--check`、列表与读搜、其他文件改变时拒绝读取与交付、恢复原文后交付及终态禁止读取。
 该脚本另用 MCP SDK 启动 `tb task mcp` 子进程，核对工具清单和远端文件正文。CLI 和 stdio 两端都用每页一项的列表和搜索验证续读不会重项或漏项，无需模型。
 普通项目另用真实离线 Pi RPC 取 Git 摘要，按手动引用交付报告，核对命令限制和运行中撤销。最后禁用设备密钥，验证空闲连接也会终止。
@@ -286,8 +287,11 @@ repeatable collector 防止 wrapper 或依赖升级把推断退化成 `any`。Kn
 
 CLI 只保留 argv、profile/凭证、stdout/stderr 与 Node 宿主适配。固定控制面 HTTP 交给 `@tool-bridge/sdk/client`，Store wire/transport 交给 `@tool-bridge/sdk/store`，设备 reconnect/heartbeat/credential refresh 交给 `@tool-bridge/sdk/device` 的 portable supervisor。固定 wire 与 builtin/system view 的 public consumer 出口位于 SDK `/client`；CLI 不维护平行 shape，必须直接复用 SDK 出口或会被 CLI bundle 的 core 真源类型。`http.ts`、Store commands 与 `deviceRuntime.ts` 是 CLI 语义适配层，不应复制 SDK 中的 wire parser 或连接状态机。
 
-Linux 的 `tb connect` 与 `tb daemon install` 在专用密钥的通用暴露模式下接受可重复 `--command-profile <file>`。
-设备码配对允许空连接，仅可另开 `--projects`，不走下面的通用暴露检查。CLI 在连接/安装前读取
+`tb connect` 首次通过[设备码配对](../device/pairing.mdx)申请 `--allow` 或 `--fs` 时须显式传 `--pair` 或 `--ttl`。
+`--no-shell` 与 `--allow` 互斥，`--fs-readonly` 需要 `--fs`。含权限的申请用 `tb device approve` 加 `--yes` 批准时，
+必须同时指定 `--request-id`。已有配对可以空连接，普通配对可另开 `--projects`，含权限的配对只能原样恢复已批范围。
+
+Linux 的 `tb connect` 与 `tb daemon install` 在专用密钥的通用暴露模式下接受可重复 `--command-profile <file>`。CLI 在连接/安装前读取
 JSON,做 strict profile 校验与 HTBP path/name canonicalization,再把每个 profile 投影为既有
 `DeviceExpose.nodes` tool node。structured profile 可与 shell/FS 并存,也可配合 `--no-shell` 成为唯一暴露;
 shell、FS、profile 三者皆空才报 `nothing to expose`。profile path 与保留 `shell`/`fs` 相等或互为父子,
