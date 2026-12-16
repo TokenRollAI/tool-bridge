@@ -18,16 +18,16 @@
       "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "cli/agent-skill-integration.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     },
     "cli/argument-contract.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     },
     "dashboard/canvas-architecture.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     },
     "device/device-daemon.mdx": {
       "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
@@ -62,8 +62,8 @@
       "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "release/npm-publishing.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     },
     "search/search-index.mdx": {
       "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
@@ -98,24 +98,24 @@
       "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "device/pairing.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     },
     "protocol/resource-discovery.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     },
     "app-runtime/name-suggestion.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     },
     "protocol/agent-collaboration.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     },
     "cli/workspace.mdx": {
-      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
-      "verifiedAt": "2026-12-16T18:30:05.904Z"
+      "validatedRevision": "76d1165a75734e6b6b482b3c9397b98465c7c1ac",
+      "verifiedAt": "2026-12-16T20:43:54.645Z"
     }
   },
   "convergence": {
