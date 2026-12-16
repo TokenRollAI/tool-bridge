@@ -392,7 +392,13 @@ tb task ls --box sent
 
 ### 把本地机器接入树
 
-在新设备上运行 `tb connect https://bridge.example --device-id mac --pair`。在已登录的 Dashboard 进入「设备 → 连接设备」，输入短码并核对设备和期限。管理员也可运行 `tb device approve <短码>`。默认长期，临时配对可加 `--ttl 7200`。默认只注册设备目录，不开放文件或 Shell。
+**新 Linux 设备**可以直接从 Dashboard 的「设备 → 添加 Linux 设备」生成接入命令。选定运行账号和权限后，在目标设备粘贴一次即可，无需预装 Node.js。默认只注册设备，并用 systemd 保持在线。临时模式只在终端运行两小时。
+
+管理员也可以在已登录的终端运行 `tb device invite build-box`。如果已有验证过主机密钥的 SSH 别名，`tb device invite build-box --ssh build-box` 会通过 SSH 运行同一条接入命令。**接入命令含五分钟有效的一次性凭据**，请避免保存到终端历史或日志。详见[安装与故障恢复](packages/cli/README.md#一条命令接入-linux-设备)。
+
+**已有设备码**时，按下面的流程核对并审批。
+
+若需要申请设备码，在目标设备上运行 `tb connect https://bridge.example --device-id mac --pair`。在已登录的 Dashboard 进入「设备 → 连接设备」，输入短码并核对设备和期限。管理员也可运行 `tb device approve <短码>`。默认长期，临时配对可加 `--ttl 7200`。默认只注册设备目录，不开放文件或 Shell。
 
 需要命令或目录访问时，在新设备配对时显式附加 `--allow` 或 `--fs`，例如 `tb connect https://bridge.example --device-id build --pair --fs /srv/app --fs-readonly`。管理员必须核对并批准这份申请。[权限与重连](packages/cli/README.md#在设备码申请中声明-shell-和文件权限)说明了运行身份、root 风险和撤销方式。
 

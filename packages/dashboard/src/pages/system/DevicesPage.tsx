@@ -7,7 +7,8 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import type { RegistryNode } from '@/lib/types'
 import {
   Table,
   TableBody,
@@ -17,6 +18,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { DevicePairingDialog } from '@/components/device/DevicePairingDialog'
+import { DeviceInviteDialog } from '@/components/device/DeviceInviteDialog'
 import { DeviceMailboxPanel } from '@/components/device/DeviceMailboxPanel'
 import { mailboxTargetForRegistryNode } from '@/lib/deviceMailbox'
 import { PaginationFooter } from '@/components/PaginationFooter'
@@ -42,6 +44,14 @@ function formatActivity(value?: string): string {
   return new Date(timestamp).toLocaleString()
 }
 
+function devicePresence(node: RegistryNode) {
+  return derivePresence({
+    now: new Date().toISOString(),
+    online: node.online === true,
+    ...(node.lastSeenAt !== undefined ? { lastSeenAt: node.lastSeenAt } : {}),
+  })
+}
+
 /**
  * 设备列表(对等 `tb device ls`)。`tb connect` / `tb mount fs` 是设备侧长驻 WS 进程,
  * 在设备端运行。Dashboard 审批配对，实际在线状态仍以列表为准。
@@ -51,7 +61,9 @@ export function DevicesPage() {
   const list = useRegistryList('device')
   const [searchParams, setSearchParams] = useSearchParams()
   const connectOpen = searchParams.get('connect') === '1'
+  const [inviteOpen, setInviteOpen] = useState(false)
   const changeConnectOpen = (open: boolean) => {
+    if (open) setInviteOpen(false)
     setSearchParams((current) => {
       const next = new URLSearchParams(current)
       if (open) next.set('connect', '1')
@@ -66,45 +78,40 @@ export function DevicesPage() {
   // 而永久停在 true,只看布尔会把已失联的设备报成在线。
   const devices = (list.data?.items ?? [])
     .filter(n => n.kind === 'directory' && n.online !== undefined)
-    .map(node => ({
-      node,
-      presence: derivePresence({
-        now: new Date().toISOString(),
-        online: node.online,
-        ...(node.lastSeenAt !== undefined ? { lastSeenAt: node.lastSeenAt } : {}),
-      }),
-    }))
+    .map(node => ({ node, presence: devicePresence(node) }))
   const counts = {
     offline: devices.filter(d => d.presence.state === 'offline').length,
     online: devices.filter(d => d.presence.state === 'online').length,
     stale: devices.filter(d => d.presence.state === 'stale').length,
   }
 
-  const refresh = async () => {
-    const result = await list.refetch()
-    if (!result.isError) setRefreshedAt(Date.now())
-  }
+  const { refetch } = list
+  const refresh = useCallback(async (deviceId?: string) => {
+    const result = await refetch()
+    if (result.isError) return false
+    setRefreshedAt(Date.now())
+    // Only a fresh registry result may confirm an invitation as online.
+    return !!deviceId && !!result.data && result.data.pages.some(page => page.items.some(node =>
+      node.kind === 'directory' && node.path === `device/${deviceId}` && devicePresence(node).state === 'online',
+    ))
+  }, [refetch])
 
   return (
     <div className="workspace-page">
       <PageHeader
         actions={(
-          <>
-            <Button
-              disabled={list.isRefetching}
-              onClick={() => void refresh()}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              <RefreshCw className={cn(list.isRefetching && 'animate-spin')} />
-              {list.isRefetching ? '正在刷新' : '刷新状态'}
-            </Button>
-            <Button onClick={() => changeConnectOpen(true)} size="sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center text-xs text-muted-foreground">
+              已有设备码？
+              <Button className="min-h-10 px-1" onClick={() => changeConnectOpen(true)} size="sm" variant="link">
+                连接设备
+              </Button>
+            </div>
+            <Button className="min-h-10" onClick={() => setInviteOpen(true)} size="sm">
               <Plus />
-              连接设备
+              添加 Linux 设备
             </Button>
-          </>
+          </div>
         )}
         description="查看设备状态、打开已注册工具，管理离线任务。"
         title="设备"
@@ -114,6 +121,12 @@ export function DevicesPage() {
         onOpenChange={changeConnectOpen}
         onRefresh={() => void refresh()}
         open={connectOpen}
+      />
+      <DeviceInviteDialog
+        checkOnline={refresh}
+        onOpenChange={setInviteOpen}
+        onPair={() => changeConnectOpen(true)}
+        open={inviteOpen && !connectOpen}
       />
 
       {!list.isPending && !list.isError && devices.length > 0 && (
@@ -130,17 +143,20 @@ export function DevicesPage() {
               离线设备保留注册路径，重新连接后自动复用。
             </p>
           </div>
-          <p
-            aria-live="polite"
-            className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground"
-          >
-            <Clock3 className="size-3.5" />
-            {list.isRefetching
-              ? '正在同步会话状态…'
-              : refreshedAt
-                ? `刚刚更新 · ${new Date(refreshedAt).toLocaleTimeString()}`
-                : '状态来自最近一次列表读取'}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p aria-live="polite" className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
+              <Clock3 className="size-3.5" />
+              {list.isRefetching
+                ? '正在同步会话状态…'
+                : refreshedAt
+                  ? `刚刚更新 · ${new Date(refreshedAt).toLocaleTimeString()}`
+                  : '状态来自最近一次列表读取'}
+            </p>
+            <Button disabled={list.isRefetching} onClick={() => void refresh()} size="sm" type="button" variant="outline">
+              <RefreshCw className={cn(list.isRefetching && 'animate-spin')} />
+              {list.isRefetching ? '正在刷新' : '刷新状态'}
+            </Button>
+          </div>
         </div>
 
         {list.isPending
@@ -171,7 +187,7 @@ export function DevicesPage() {
               ? (
                   <EmptyState
                     action={(
-                      <Button onClick={() => changeConnectOpen(true)} size="sm" variant="secondary">
+                      <Button onClick={() => setInviteOpen(true)} size="sm" variant="secondary">
                         <Plus />
                         连接第一台设备
                       </Button>
@@ -180,7 +196,7 @@ export function DevicesPage() {
                     title="还没有设备接入"
                     variant="inline"
                   >
-                    <p>连接一台电脑或服务器，即可在这里查看和使用它声明的工具。</p>
+                    <p>Linux 可直接运行一次性命令，无需 Node.js。其他系统可用设备码配对。</p>
                   </EmptyState>
                 )
               : (
