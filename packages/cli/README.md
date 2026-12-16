@@ -107,12 +107,34 @@ tb device approve M7KF-W2QP
 
 确认后保持设备终端开启，看到 `connected mac -> device/mac` 才说明已经在线。批准和领取不代表设备已经连通。若审批响应丢失，用 `inspect` 核对状态。设备私有领取码和新密钥都不会显示。若领取回执丢失，用 `tb sk list` 核对 `device:mac`，管理员须清理无法使用的密钥后再发起同名配对。
 
-**3. 之后直接重连。** 首次连接只有设备目录，没有文件、命令或通用 Shell。前台按 Ctrl+C 可下线，已保存的配对仍有效。以后运行 `tb connect --device-id mac` 即可。Linux 长期配对可改用 `tb daemon install --device-id mac`。后台安装需要显式执行，限时配对只支持前台。不要让同一设备的两个进程同时争用连接。
+**3. 之后直接重连。** 上面的普通配对只注册设备目录。前台按 Ctrl+C 可下线，已保存的配对仍有效。以后运行 `tb connect --device-id mac` 即可。Linux 长期配对可改用 `tb daemon install --device-id mac`。后台安装需要显式执行，限时配对只支持前台。不要让同一设备的两个进程同时争用连接。
 
 - 设备凭据与个人登录档案分开，保存在 `$XDG_CONFIG_HOME/tool-bridge/pairings/devices.json`，未设置时位于 `~/.config/tool-bridge/` 下。文件按当前用户权限保存，不要上传或共享。
 - 设备端先使用命令行或 `TB_BASE_URL` 指定的目标，再找该 ID 唯一的配对，最后才取当前登录档案的地址。多个网关存在同名配对时指定 `--base-url`。管理端和接收方使用自己的登录档案。检查终端里的 `TB_SK` 和 `TB_BASE_URL` 是否指向预期账户。
-- 对已有部署，裸 `tb connect` 不再自动把个人登录档案的密钥拿来注册设备。显式指定专用凭据的旧连接方式仍可用。通用 FS、Shell、结构化命令与自定义挂载继续使用独立的专用设备密钥和设备 ID。
+- 对已有部署，裸 `tb connect` 不再自动把个人登录档案的密钥拿来注册设备。显式指定专用凭据的旧连接方式仍可用。结构化命令、进程会话和自定义挂载路径继续使用独立的专用设备密钥和设备 ID。
 - 配对密钥的注册范围、设备名和期限固定。管理员可以在密钥页禁用或删除该密钥。禁用可恢复，仍然占用设备名。删除或过期后，还要等待旧设备路由回收才能复用原名。重新配对用 `--pair`，已批准的目录需要重新授权。仅停止某个目录请使用 `tb share revoke`。
+
+### 在设备码申请中声明 Shell 和文件权限
+
+使用支持该功能的网关、管理端和设备 CLI（0.44.0 起）。在设备上选择符合需求的一条。两个例子申请的权限不同。
+
+```sh
+# 明确开放 git 命令和只读的 /srv/app，领取两小时后过期
+tb connect https://bridge.example --device-id build --pair --allow git --fs /srv/app --fs-readonly --ttl 7200
+
+# 以当前系统身份执行任意命令，默认长期有效
+tb connect https://bridge.example --device-id sg-vps --pair --allow '*'
+```
+
+**如果第二条命令由 root 运行，持有该 Shell 节点 read 和 call 权限的调用者就能以 root 控制整台机器。** CLI 按有效 UID 报告身份，网关无法独立证明设备自报的信息。先检查谁对 `device/sg-vps/shell` 有权限，包括覆盖该路径的通配授权。配对只签发该设备的注册权限，不会给某个接收方新增调用权限。
+
+1. 在「设备 → 连接设备」输入短码，核对设备、运行身份、命令、文件路径、读写方式和期限。勾选确认后再批准。也可在已登录的管理终端交互运行 `tb device approve <短码>`。
+2. 自动化先用 `tb device inspect <短码> --json` 核对申请。仅对已核对的内容使用 `tb device approve <短码> --yes --request-id <申请ID>`。旧审批端无法批准含权限的申请。
+3. 以后重连省去 `--pair` 和 `--ttl`，按原顺序保留全部权限选项，例如 `tb connect --device-id sg-vps --allow '*'`。省略权限选项时只连接设备。变更权限或身份需要新的审批，使用单独的设备 ID。此类配对不能用于 `tb share` 或 `--projects`。
+
+`--allow` 可重复指定命令名，调用者能自行传入参数。即使只开放一个程序，它也可能读写文件或运行其他程序。通配符 `'*'` 必须单独使用。文件挂载只约束文件接口，不能限制 Shell。指定 `--fs` 时使用已存在的绝对目录，默认可写，禁止挂载 `/`、与本机 Tool Bridge 配置重叠的目录或同名根目录。只使用 `--fs` 不开放 Shell。
+
+长期有效指凭据期限。前台进程结束，设备即下线。普通 Linux 用户可在首次配对后用 `tb daemon install` 携带原权限参数安装常驻服务。root 只能使用前台连接。管理员可通过 `tb sk disable <keyId>` 暂停设备，撤权无法撤回已执行的命令或文件写入。
 
 ## 从名字找到资源
 

@@ -392,7 +392,9 @@ tb task ls --box sent
 
 ### 把本地机器接入树
 
-在新设备上运行 `tb connect https://bridge.example --device-id mac --pair`。在已登录的 Dashboard 进入「设备 → 连接设备」，输入短码并核对设备和期限。管理员也可运行 `tb device approve <短码>`。默认长期，临时配对可加 `--ttl 7200`。首次上线只注册设备目录，不开放文件或 Shell。
+在新设备上运行 `tb connect https://bridge.example --device-id mac --pair`。在已登录的 Dashboard 进入「设备 → 连接设备」，输入短码并核对设备和期限。管理员也可运行 `tb device approve <短码>`。默认长期，临时配对可加 `--ttl 7200`。默认只注册设备目录，不开放文件或 Shell。
+
+需要命令或目录访问时，在新设备配对时显式附加 `--allow` 或 `--fs`，例如 `tb connect https://bridge.example --device-id build --pair --fs /srv/app --fs-readonly`。管理员必须核对并批准这份申请。[权限与重连](packages/cli/README.md#在设备码申请中声明-shell-和文件权限)说明了运行身份、root 风险和撤销方式。
 
 完成配对后，用 `tb share` 单独批准项目和接收方，重新以 `tb connect --device-id mac --projects` 连接。接收方在本地项目目录用 `tb workspace bind device://mac/projects/bridge` 关联，回到已有窗口刷新 `resources`。需要独立 Pi 会话时可用 `tb project open device://mac/projects/bridge`。详见[连接、授权与撤销](packages/cli/README.md#用设备码连接)。
 
