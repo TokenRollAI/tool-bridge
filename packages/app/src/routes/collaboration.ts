@@ -5,6 +5,7 @@ import { createTask, getTask, listTasks, reviewTask, transitionTask } from '../a
 import { listAgents, registerAgent, updateSession } from '../agentProfiles'
 import { resolveStoreRequestOrigin } from '../store'
 import { mailboxJsonObject } from './deviceMailbox'
+import { workSnapshot } from '../workTracking'
 import { runHandler } from '../responses'
 import { watchInbox } from '../inbox'
 
@@ -36,6 +37,8 @@ export function registerCollaboration(app: TbHono, deps: TbAppDeps) {
   post('/~agents/heartbeat', agentInputs.heartbeat, agentResults.heartbeat, (store, ctx, proof) => updateSession(store, ctx, proof.name, proof))
   post('/~agents/close', agentInputs.close, agentResults.close, (store, ctx, proof) => updateSession(store, ctx, proof.name, proof, true))
   post('/~tasks/create', taskInputs.create, taskResults.create, (_store, ctx, input) => createTask(deps, ctx, input))
+  post('/~tasks/work', taskInputs.work, taskResults.work, (_store, _ctx, _input, c) => workSnapshot(c))
+  post('/~tasks/organize', taskInputs.organize, taskResults.organize, (_store, _ctx, input, c) => workSnapshot(c, input))
   post('/~tasks/review', taskInputs.review, taskResults.review, (_store, _ctx, input, c) => reviewTask(c, deps, input))
   post('/~tasks/get', taskInputs.get, taskResults.get, (store, ctx, { id }) => getTask(store, ctx, id))
   post('/~tasks/list', taskInputs.list, taskResults.list, (store, ctx, input) => listTasks(store, ctx, input))
