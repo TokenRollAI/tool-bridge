@@ -60,8 +60,7 @@ export { processSessionListSchema, processSessionObservationSchema, type Process
 
 export { groupAgentTasks } from './taskGroups'
 
-export { isSensitiveWorkspaceText } from './workspaceText'
-
+export { groupWork, type WorkGoal, type WorkReason } from './work'
 /**
  * builtin/system 管理面视图类型的唯一对外出口(真源在 core;core 是 private 包,
  * CLI/Dashboard 经此消费,不再各自手抄 PluginManifest/CatalogListItem/SecretKeyView 等)。
@@ -106,6 +105,7 @@ export type {
 } from '@tool-bridge/core'
 
 export type { DeploymentClaim, DeploymentJobView, DeploymentSettings, DeploymentStatus } from '@tool-bridge/core/deployment'
+
 /**
  * device presence 三态派生(存储态 online+lastSeenAt → offline/stale/online 投影)。
  * `~tree` 已由宿主投影好 presence 直接读;`system/registry` 的存储态要三态就过这里。
@@ -122,6 +122,7 @@ export type {
   ProcessSessionState,
   ProcessSessionSummary,
 } from '@tool-bridge/core/device'
+export { isSensitiveWorkspaceText, isValidWorkGoal } from '@tool-bridge/core/protocol'
 export { fixedControlPlaneOpenApi, formatResourceUri, parseResourceUri, RESOURCE_KINDS } from '@tool-bridge/core/protocol'
 export type { DiscoverInput, DiscoverResult, ResourceHit, ResourceKind, ResourceUri } from '@tool-bridge/core/protocol'
 export type { WorkspaceCommand, WorkspaceInput, WorkspaceResult, WorkspaceTarget } from '@tool-bridge/core/protocol'
@@ -129,7 +130,7 @@ export { parseAgentTarget } from '@tool-bridge/core/protocol'
 
 export type {
   AgentListInput, AgentProfile, AgentRegisterInput, AgentSession, AgentTask, ProjectReview, SessionProof, TaskCreateInput, TaskListInput,
-  TaskReviewInput, TaskReviewResult, TaskWatchInput, TaskWatchResult,
+  TaskReviewInput, TaskReviewResult, TaskWatchInput, TaskWatchResult, WorkChange, WorkDecision, WorkItem, WorkSnapshot,
 } from '@tool-bridge/core/protocol'
 
 export type { FixedControlPlaneOpenApi, NameSuggestion, NameSuggestionInput } from '@tool-bridge/core/protocol'
