@@ -130,7 +130,7 @@ Open the folder in your usual agent. For existing projects, use **工作空间**
 
 **工作台** brings received and sent tasks together for the current identity. Open an item to see the report or check what happened after a lost session. Local hook observations stay on the host. Only enable scripts, hooks, or schedules you have reviewed.
 
-Run `tb workspace brief` in a project to check local sessions that are waiting or have gone quiet. Add `--tasks` to include delegated work across the current login, including other projects. Search loaded tasks in **工作台** and continue into earlier pages when needed. [Coverage and limits in Chinese](docs/workspace/coverage.md).
+Run `tb workspace brief` in a project to check local sessions that are waiting or have gone quiet. Add `--work` to surface one priority per tracked goal, or `--tasks` to include sent and received tasks across this login. In **按目标跟进**, select sent tasks, give them a shared goal, set a follow-up time, and verify each report. Your decisions stay private to the sending key. [Goal view](docs/screenshots/dashboard-goals.png). Search loaded tasks in **工作台** and continue into earlier pages when needed. [Coverage and limits in Chinese](docs/workspace/coverage.md).
 
 [Workbench](docs/screenshots/dashboard-workbench.png) · [Mobile layout](docs/screenshots/dashboard-workbench-mobile.png) · [Workspace](docs/screenshots/dashboard-workspace.png)
 

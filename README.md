@@ -130,8 +130,8 @@ node scripts/brief.mjs --demo
 
 - **工作台** 汇总当前身份收到和发出的委托，优先显示待核查、需跟进和待领取的工作。点开看报告，返回继续处理。这里只展示网关委托，本地 Hook 记录留在采集机器上。
 - **工作空间** 在 Dashboard 0.41.0 选择可见资料、工具、设备项目和协作者，把清单保存为项目根目录的 `.tbconfig`。每台机器分别预览和绑定。共享文件本身不会授予访问权。
-
-- **管理者简报** 在项目目录运行 `tb workspace brief` 查看本机等待和超时。加 `--tasks` 才会读取当前登录的全部项目委托。工作台和 CLI 按同一规则去重。见[能力范围](docs/workspace/coverage.md)和[实测记录](docs/workspace/PROGRESS.md)。
+- **按目标跟进** 在工作台选中已发出的委托，同一件事交给多个 worker 也只算一个目标。可设跟进时间、核对报告、标记验收或待修改。[使用说明](packages/cli/README.md#按目标跟进已发出的委托) · [界面](docs/screenshots/dashboard-goals.png)
+- **管理者简报** 在项目目录运行 `tb workspace brief` 查看本机等待和超时。加 `--work` 看当前登录的待判断目标，加 `--tasks` 查收发委托。两个选项均跨项目，按需启用。见[能力范围](docs/workspace/coverage.md)和[实测记录](docs/workspace/PROGRESS.md)。
 
 [工作台](docs/screenshots/dashboard-workbench.png) · [手机宽度](docs/screenshots/dashboard-workbench-mobile.png) · [工作空间](docs/screenshots/dashboard-workspace.png)
 
