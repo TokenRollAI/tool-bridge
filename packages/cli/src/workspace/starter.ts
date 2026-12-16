@@ -1,4 +1,5 @@
 import { lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { isSensitiveWorkspaceText } from '@tool-bridge/sdk/client'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { projectNameSchema } from '../project/address'
@@ -10,7 +11,7 @@ declare const __TB_STARTER__: Record<string, string>
 
 export function initWorkspace(directory: string, configOnly: boolean, label?: string) {
   const workspace = label ?? 'team-' + randomBytes(5).toString('hex')
-  if (!projectNameSchema.safeParse(workspace).success || /^(?:tbk_|sk-|gh[pousr]_|github_pat_)/.test(workspace)) {
+  if (!projectNameSchema.safeParse(workspace).success || isSensitiveWorkspaceText(workspace)) {
     throw new CliError('Use a public workspace name (1–63 lowercase letters, digits, dots, hyphens or underscores, starting with a letter or digit).', 'invalid_argument')
   }
   if (!directory.trim()) throw new CliError('Choose a new directory, or use . --config-only.', 'invalid_argument')

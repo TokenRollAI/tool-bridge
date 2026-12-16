@@ -2,7 +2,7 @@ import { Command } from 'commander'
 import { activityReport, recordActivity } from '../activity/store'
 import { readActivity, workspaceLabel } from '../activity/input'
 import { printJson, printLine, table } from '../output'
-import { CliError } from '../http'
+import { CliError } from '../cliError'
 
 function staleDuration(value: string) {
   const units = { s: 1000, m: 60000, h: 3600000, d: 86400000 }

@@ -1,5 +1,4 @@
-import { markedTerminal } from 'marked-terminal'
-import { Marked } from 'marked'
+import type { Marked } from 'marked'
 import { printLine } from './output'
 
 /**
@@ -14,8 +13,10 @@ export function shouldRenderAnsi(): boolean {
 let renderer: Marked | undefined
 
 /** markdown → ANSI 富文本(懒初始化单例;marked 同步 parse)。 */
-export function renderMarkdownAnsi(md: string): string {
+export async function renderMarkdownAnsi(md: string): Promise<string> {
   if (!renderer) {
+    // Keep the terminal renderer and its transitive dependencies out of hooks and machine output.
+    const [{ Marked }, { markedTerminal }] = await Promise.all([import('marked'), import('marked-terminal')])
     renderer = new Marked()
     // @types/marked-terminal 把返回值标成 TerminalRenderer,但 markedTerminal() 实际返回
     // MarkedExtension(官方 README 用法);断言桥接这个上游类型缺口。
@@ -28,14 +29,14 @@ export function renderMarkdownAnsi(md: string): string {
 }
 
 /** 按 TTY 判定输出 markdown(渲染失败降级裸输出,永不因渲染死掉)。 */
-export function printMarkdown(md: string): void {
+export async function printMarkdown(md: string): Promise<void> {
   const body = md.replace(/\n+$/, '')
   if (!shouldRenderAnsi()) {
     printLine(body)
     return
   }
   try {
-    printLine(renderMarkdownAnsi(body).replace(/\n+$/, ''))
+    printLine((await renderMarkdownAnsi(body)).replace(/\n+$/, ''))
   } catch {
     printLine(body)
   }

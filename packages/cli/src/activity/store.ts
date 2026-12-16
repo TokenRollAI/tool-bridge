@@ -7,8 +7,8 @@ import { createHash } from 'node:crypto'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod/v4'
 import { activityState } from './input'
+import { CliError } from '../cliError'
 import { configDir } from '../config'
-import { CliError } from '../http'
 
 // One bounded snapshot across all labels, newest first. No per-event history.
 const capacity = 512

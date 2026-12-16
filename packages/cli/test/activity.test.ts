@@ -11,6 +11,15 @@ import { activityReport, recordActivity } from '../src/activity/store'
 import { activityCommand } from '../src/commands/activity'
 import { readActivity } from '../src/activity/input'
 import { configDir } from '../src/config'
+import { runMain } from '../src/main'
+
+// Guard startup cost without relying on wall-clock timings in CI.
+vi.mock('../src/program', () => {
+  throw new Error('Offline activity loaded the full command tree')
+})
+vi.mock('../src/http', () => {
+  throw new Error('Offline activity loaded the HTTP client')
+})
 
 let home: string
 let dir: string
@@ -49,6 +58,16 @@ async function record(label: string, payload: unknown) {
 }
 
 describe('offline activity', () => {
+  it('runs the production entry with global options before, between and after commands', async () => {
+    const stdin = Readable.from(['{"session":"abc","state":"running"}'])
+    vi.spyOn(process, 'stdin', 'get').mockReturnValue(stdin as typeof process.stdin)
+    expect(await runMain(['node', 'tb', '--json', 'activity', '--timeout', '5', 'record', 'demo', '--sk', 'test']))
+      .toEqual({ ok: true })
+    expect(output).toBe('')
+    expect(await runMain(['activity', '--json', 'report', 'demo'], { from: 'user' })).toEqual({ ok: true })
+    expect(JSON.parse(output)).toMatchObject({ items: [{ state: 'running' }] })
+  })
+
   it('returns an empty report without creating storage, and rejects invalid thresholds', async () => {
     expect(JSON.parse(await run('report', 'demo', '--stale-after', '30m', '--json'))).toEqual({ items: [] })
     for (const bad of ['0m', '1.5s', '10min', '1h ', '999999999999999d']) {

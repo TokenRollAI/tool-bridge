@@ -77,7 +77,7 @@ export function helpCommand() {
         )
         // --md 强制裸输出;否则 TTY → ANSI 富文本、管道/Agent → 裸 markdown(markdown.ts 判定)。
         if (opts.md) printLine(md.replace(/\n+$/, ''))
-        else printMarkdown(md)
+        else await printMarkdown(md)
       }
     })
 }

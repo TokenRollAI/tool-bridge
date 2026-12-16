@@ -4,6 +4,7 @@ import { bindResources, canonicalUri, workspaceReader, workspaceSummary } from '
 import { forgetWorkspace, loadWorkspace, removeWorkspace, type Workspace } from '../workspace/store'
 import { parsePositiveInt, resolveTarget, withGlobalOpts } from '../args'
 import { applyWorkspace, workspacePlan } from '../workspace/manifest'
+import { showBrief, workspaceBrief } from '../workspace/brief'
 import { deviceApiTarget } from '../pairingCredentials'
 import { currentProfile, readConfig } from '../config'
 import { initWorkspace } from '../workspace/starter'
@@ -42,7 +43,11 @@ export function workspaceCommand() {
 Start offline:
   tb workspace init manager
   cd manager
-  tb workspace plan
+  node scripts/brief.mjs --demo
+  tb workspace brief
+
+After login, include tasks from this account across all projects:
+  tb workspace brief --tasks
 
 From the project root:
   tb workspace bind bridge context://notes/plan.md skill://team/review
@@ -68,6 +73,18 @@ These bindings grant no new permissions and never start an agent.`)
       printLine(opts.configOnly
         ? 'Edit .tbconfig, then run tb workspace plan from this directory.'
         : 'Open this directory with your agent or run node scripts/brief.mjs --demo there.')
+    }))
+  group.addCommand(withGlobalOpts(new Command('brief'))
+    .description('Review local activity in this workspace. No network unless --tasks is supplied.')
+    .option('--tasks', 'Include delegated tasks across the current login, independent of the local workspace')
+    .option('--pages <count>', 'With --tasks, read up to 1–10 pages of 100 per box (default 1)')
+    .option('--counts-only', 'Omit names, identifiers, terminal hints and addresses')
+    .action(async (opts) => {
+      const pages = parsePositiveInt(opts.pages, '--pages') ?? 1
+      if (pages > 10 || (opts.pages && !opts.tasks)) throw new CliError('Use --pages 1–10 with --tasks.', 'invalid_argument')
+      const result = await workspaceBrief(opts.tasks ? deviceApiTarget(opts) : undefined, pages, !!opts.countsOnly)
+      if (opts.json) return printJson(result)
+      showBrief(result)
     }))
   group.addCommand(withGlobalOpts(new Command('plan'))
     .description('Preview the nearest .tbconfig and local bindings offline. Does not bind or grant access.')

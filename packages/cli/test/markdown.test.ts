@@ -38,18 +38,18 @@ describe('shouldRenderAnsi(TTY 判定)', () => {
 })
 
 describe('printMarkdown', () => {
-  it('非 TTY:裸 markdown 原样输出(尾随空行折叠为单 \\n)', () => {
+  it('非 TTY:裸 markdown 原样输出(尾随空行折叠为单 \\n)', async () => {
     setTTY(false)
     const out = captureStdout()
-    printMarkdown('# Title\n\nSome **bold**.\n\n')
+    await printMarkdown('# Title\n\nSome **bold**.\n\n')
     expect(out.join('')).toBe('# Title\n\nSome **bold**.\n')
   })
 
-  it('TTY:经 ANSI 渲染(markdown 语法标记被消费,如 **bold**)', () => {
+  it('TTY:经 ANSI 渲染(markdown 语法标记被消费,如 **bold**)', async () => {
     setTTY(true)
     vi.stubEnv('NO_COLOR', '')
     const out = captureStdout()
-    printMarkdown('# Title\n\nSome **bold** body')
+    await printMarkdown('# Title\n\nSome **bold** body')
     const text = out.join('')
     expect(text).not.toContain('**bold**')
     expect(text).toContain('bold')
@@ -58,14 +58,14 @@ describe('printMarkdown', () => {
 })
 
 describe('renderMarkdownAnsi', () => {
-  it('表格渲染为盒线(非裸管道符语法)', () => {
-    const rendered = renderMarkdownAnsi('| A | B |\n|---|---|\n| 1 | 2 |')
+  it('表格渲染为盒线(非裸管道符语法)', async () => {
+    const rendered = await renderMarkdownAnsi('| A | B |\n|---|---|\n| 1 | 2 |')
     expect(rendered).toContain('┌')
     expect(rendered).toContain('│')
   })
 
-  it('~ 保留段不被当删除线吃掉(GFM 单波浪号回归:/~help … /~tree 同行)', () => {
-    const rendered = renderMarkdownAnsi(
+  it('~ 保留段不被当删除线吃掉(GFM 单波浪号回归:/~help … /~tree 同行)', async () => {
+    const rendered = await renderMarkdownAnsi(
       '> **Next step**: GET /<child-path>/~help describes a child node; GET /~tree?depth=N shows the subtree',
     )
     expect(rendered).toContain('~help')

@@ -224,7 +224,7 @@ Examples:
         } else {
           if (deliveryOpts === undefined) {
             // 人类模式的结果是网关的 markdown 表现:TTY → ANSI 渲染,管道 → 原样。
-            printMarkdown(await callDirectText(target, nodeUri, callArgs))
+            await printMarkdown(await callDirectText(target, nodeUri, callArgs))
           } else {
             const response = await withClient(
               target,
@@ -244,7 +244,7 @@ Examples:
               printLine('delivery: mailbox')
               printDeviceOperation(operation.data)
             } else {
-              printMarkdown(response.text)
+              await printMarkdown(response.text)
             }
           }
         }

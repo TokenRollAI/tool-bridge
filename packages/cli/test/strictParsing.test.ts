@@ -109,6 +109,7 @@ describe('未知 flag 必须报错(事故回归)', () => {
       ['feedback', 'rm', 'p', 'fb_x', '--bogus'],
       ['discover', 'bridge', '--bogus'],
       ['workspace', 'init', 'manager', '--bogus'],
+      ['workspace', 'brief', '--bogus'],
       ['workspace', 'plan', '--bogus'],
       ['workspace', 'apply', '--approve', 'test', '--bogus'],
       ['workspace', 'bind', 'bridge', '--bogus'],

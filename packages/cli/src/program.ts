@@ -1,12 +1,11 @@
-import { Command, type CommandUnknownOpts } from 'commander'
 import { pubCommand, subCommand, topicCommand, waitCommand } from './commands/events'
 import { agentCommand, delegateCommand, taskCommand } from './commands/collaboration'
 import { configCommand, setupCommand, storageCommand } from './commands/management'
+import { createRoot, showGlobalOptionsInHelp } from './root'
 import { integrationCommand } from './commands/integration'
 import { maintenanceCommand } from './commands/maintenance'
 import { federationCommand } from './commands/federation'
 import { deploymentCommand } from './commands/deployment'
-import pkg from '../package.json' with { type: 'json' }
 import { assistantCommand } from './commands/assistant'
 import { workspaceCommand } from './commands/workspace'
 import { activityCommand } from './commands/activity'
@@ -33,24 +32,11 @@ import { noteCommand } from './commands/note'
 import { toolCommand } from './commands/tool'
 import { treeCommand } from './commands/tree'
 import { keysCommand } from './commands/keys'
-import { configureGlobalOpts } from './args'
 import { ctxCommand } from './commands/ctx'
 import { useCommand } from './commands/use'
 import { joinCommand } from './joinDevice'
 import { lsCommand } from './commands/ls'
 import { skCommand } from './commands/sk'
-
-/** Prepared commands added with addCommand do not inherit Commander help settings. */
-function showGlobalOptionsInHelp(command: CommandUnknownOpts): void {
-  const declaresGlobals = command.options.some(option =>
-    ['--json', '--base-url', '--sk', '--timeout'].includes(option.long ?? ''),
-  )
-  command.configureHelp({
-    ...command.configureHelp(),
-    showGlobalOptions: Boolean(command.parent) && !declaresGlobals,
-  })
-  for (const child of command.commands) showGlobalOptionsInHelp(child)
-}
 
 /**
  * `tb` —— tool-bridge CLI(公开 API 客户端)。命令族:
@@ -72,21 +58,7 @@ function showGlobalOptionsInHelp(command: CommandUnknownOpts): void {
  * `.helpCommand(false)`:`tb help [path]` 是业务命令(节点 ~help),须让位。
  */
 export function buildProgram() {
-  const program = configureGlobalOpts(new Command('tb'))
-    .version(pkg.version)
-    .description(
-      'tool-bridge CLI — one gateway for tools, context stores and devices.\nStart with `tb login`, explore with `tb discover` / `tb help <path>`, invoke with `tb call <path>`.\nGlobal options work before, between, or after subcommands.',
-    )
-    .helpCommand(false)
-  // Feedback 是按需的排障入口；不保证每个路径都有记录，也不是每次调用的前置步骤。
-  program.addHelpText(
-    'after',
-    `
-Operational feedback (when troubleshooting):
-  inspect recorded advice: tb feedback ls <path>    (when available, also included in \`tb help <path>\`)
-  record a finding:        tb feedback submit <path> --title "<short summary>" --detail "<observed issue or verified remedy>"
-  rate recorded advice:    tb feedback vote <path> <id> up|down`,
-  )
+  const program = createRoot()
   program.addCommand(keysCommand())
   program.addCommand(maintenanceCommand())
   program.addCommand(deploymentCommand())
