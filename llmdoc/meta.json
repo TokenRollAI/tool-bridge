@@ -1,108 +1,121 @@
 {
   "schema": "llmdoc.meta/v3",
   "baseline": {
-    "revision": "fca74657f159c6a41b0a58abceb44243f025af5d",
-    "verifiedAt": "2026-09-05T22:53:32.455Z"
+    "revision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+    "verifiedAt": "2026-12-16T18:30:05.904Z"
   },
   "documents": {
     "app-runtime/host-neutral-assembly.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "app-runtime/mcp-interop.mdx": {
-      "validatedRevision": "d16b308bfe23442c0704de98b2bc3598e02b2240",
-      "verifiedAt": "2026-12-13T11:38:41.514Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "architecture.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "cli/agent-skill-integration.mdx": {
-      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
-      "verifiedAt": "2026-12-13T17:55:21.070Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "cli/argument-contract.mdx": {
-      "validatedRevision": "a48fb2f940e6ff7e99fe3547543c1cc657adaf86",
-      "verifiedAt": "2026-12-16T08:26:02.537Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "dashboard/canvas-architecture.mdx": {
-      "validatedRevision": "46a88758b6db10e680ed96e483d55325c744eaa6"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "device/device-daemon.mdx": {
-      "validatedRevision": "146da94b0e733f734c88e0659669c3e8b4124e57",
-      "verifiedAt": "2026-12-16T14:53:11.435Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "device/websocket-sessions.mdx": {
-      "validatedRevision": "a48fb2f940e6ff7e99fe3547543c1cc657adaf86",
-      "verifiedAt": "2026-12-16T08:26:02.537Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "hosts-deploy/node-docker-and-helm.mdx": {
-      "validatedRevision": "bacdae22d619b6ccfe89d2f2d3d86a746e0eb3b6"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "hosts-deploy/state-store-decision.mdx": {
-      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
-      "verifiedAt": "2026-12-13T17:55:21.070Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "plugins/designing-and-migrating-plugins.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "plugins/plugin-runtime.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "protocol/htbp-contract.mdx": {
-      "validatedRevision": "a48fb2f940e6ff7e99fe3547543c1cc657adaf86",
-      "verifiedAt": "2026-12-16T08:26:02.537Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "protocol/security-boundaries.mdx": {
-      "validatedRevision": "a48fb2f940e6ff7e99fe3547543c1cc657adaf86",
-      "verifiedAt": "2026-12-16T08:26:02.537Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "release/npm-publishing.mdx": {
-      "validatedRevision": "146da94b0e733f734c88e0659669c3e8b4124e57",
-      "verifiedAt": "2026-12-16T14:53:11.435Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "search/search-index.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "store/default-store.mdx": {
-      "validatedRevision": "a48fb2f940e6ff7e99fe3547543c1cc657adaf86",
-      "verifiedAt": "2026-12-16T08:26:02.537Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "device/durable-mailbox.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "hosts-deploy/managed-configuration.mdx": {
-      "validatedRevision": "bacdae22d619b6ccfe89d2f2d3d86a746e0eb3b6"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "hosts-deploy/maintenance-and-keys.mdx": {
-      "validatedRevision": "bacdae22d619b6ccfe89d2f2d3d86a746e0eb3b6"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "store/storage-backends.mdx": {
-      "validatedRevision": "b7c8bc5f595b8e1c781a92f8a1d95bfda78a17dc"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "device/process-sessions.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "events/durable-topics.mdx": {
-      "validatedRevision": "fbd9c512008b08799ea79bf2a64f2daf73df55cd"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "device/pairing.mdx": {
-      "validatedRevision": "146da94b0e733f734c88e0659669c3e8b4124e57",
-      "verifiedAt": "2026-12-16T14:53:11.435Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "protocol/resource-discovery.mdx": {
-      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
-      "verifiedAt": "2026-12-13T17:55:21.070Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "app-runtime/name-suggestion.mdx": {
-      "validatedRevision": "75af1ec2263f821153ceb644d0b022fcba8a5af6",
-      "verifiedAt": "2026-12-13T08:44:54.698Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "protocol/agent-collaboration.mdx": {
-      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
-      "verifiedAt": "2026-12-13T17:55:21.070Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     },
     "cli/workspace.mdx": {
-      "validatedRevision": "fa77b543679c0f969ec4190069cd2dcabda07528",
-      "verifiedAt": "2026-12-13T17:55:21.070Z"
+      "validatedRevision": "53c14fe0a987b30ae65211d81f27464d14364bdb",
+      "verifiedAt": "2026-12-16T18:30:05.904Z"
     }
   },
   "convergence": {
