@@ -61,6 +61,22 @@ it('serializes delivery, competing claims and cancellation across PostgreSQL rep
     expect((await a(agent, 'tasks/complete', { id, session: other, report })).status).toBe(409)
     expect((await b(agent, 'tasks/complete', { id, session, report })).status).toBe(200)
     expect(await (await a(sender, 'tasks/get', { id })).json()).toMatchObject({ state: 'completed', report })
+    // The private sender view is shared across replicas. Competing edits
+    // must not silently overwrite each other or modify the worker's receipt.
+    const changes = await Promise.all([a, b].map((post, index) =>
+      post(sender, 'tasks/organize', { revision: 0, action: 'track', goal: '核对价格 ' + index, ids: [id] })))
+    expect(changes.map(r => r.status).sort()).toEqual([200, 409])
+    const firstView = taskResults.work.parse(await (await a(sender, 'tasks/work', {})).json())
+    expect(firstView.revision).toBe(1)
+    expect(firstView.items).toMatchObject([{ id, state: 'completed', decision: 'open' }])
+    const review = await b(sender, 'tasks/organize', {
+      revision: firstView.revision, action: 'review', id, decision: 'accepted',
+      state: 'completed', updatedAt: firstView.items[0]!.updatedAt,
+    })
+    expect(review.status).toBe(200)
+    expect(await (await a(sender, 'tasks/work', {})).json()).toMatchObject({ revision: 2, items: [{ id, decision: 'accepted' }] })
+    expect(await (await b(agent, 'tasks/work', {})).json()).toMatchObject({ revision: 0, items: [] })
+    expect(await (await a(agent, 'tasks/get', { id })).json()).toMatchObject({ state: 'completed', report })
     // Wait on A before publishing on B. Observe the actual PG callback rather than
     // accepting a snapshot returned by the fallback timeout as proof of a wake.
     const baseline = taskResults.watch.parse(await (await a(agent, 'tasks/watch', { name })).json())

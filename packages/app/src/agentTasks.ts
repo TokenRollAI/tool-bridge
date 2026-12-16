@@ -1,13 +1,13 @@
 import {
-  type AgentTask, agentTaskSchema, parseAgentTarget, type SessionProof, type TaskCreateInput, type TaskListInput, type TaskReviewInput,
-} from '@tool-bridge/core/protocol'
-import {
-  agentPath, type AgentTaskRecord, type CallContext, check, type StateStore, TASK_PREFIX,
+  AGENT_PREFIX, agentPath, type AgentTaskRecord, type CallContext, check, type StateStore, TASK_PREFIX,
   taskBoxPrefix, taskRequestKey, TBError,
 } from '@tool-bridge/core'
+import {
+  type AgentTask, agentTaskSchema, parseAgentTarget, type SessionProof, type TaskCreateInput, type TaskListInput, type TaskReviewInput,
+} from '@tool-bridge/core/protocol'
 import { z } from 'zod/v4'
 import type { AppContext, TbAppDeps } from './deps'
-import { type AgentRecord, controlsAgent, liveSession, readAgent, requireLease } from './agentProfiles'
+import { type AgentRecord, controlsAgent, liveSession, parseAgentRecord, readAgent, requireLease } from './agentProfiles'
 import { readReview, verifyProject } from './projectReview'
 import { wakeInbox } from './inboxSignals'
 
@@ -42,10 +42,19 @@ function project(task: AgentTask, agent: AgentRecord, now = Date.now()): AgentTa
   return task
 }
 
-function parseRecord(raw: unknown, id: string) {
+function parseTaskRecord(raw: unknown, id: string) {
   const result = taskRecord.safeParse(raw)
-  if (!result.success || result.data.task.id !== id) throw new TBError('unavailable', 'Invalid task record')
-  return result.data
+  return result.success && result.data.task.id === id ? result.data : null
+}
+
+function parseRecord(raw: unknown, id: string) {
+  const record = parseTaskRecord(raw, id)
+  if (!record) throw new TBError('unavailable', 'Invalid task record')
+  return record
+}
+
+function boundRecipient(agent: AgentRecord | null, record: AgentTaskRecord): agent is AgentRecord {
+  return agent?.id === record.task.recipientId && agent.keyId === record.recipientKeyId
 }
 
 async function getBoundTask(store: StateStore, ctx: CallContext, id: string) {
@@ -55,12 +64,71 @@ async function getBoundTask(store: StateStore, ctx: CallContext, id: string) {
   const { name } = parseAgentTarget(record.task.to)
   if (!canRead(ctx, record, name)) throw TBError.notFound()
   const agent = await readAgent(store, name)
-  if (agent?.id !== record.task.recipientId || agent.keyId !== record.recipientKeyId) throw TBError.notFound()
+  if (!boundRecipient(agent, record)) throw TBError.notFound()
   return { agent, record, task: project(record.task, agent) }
 }
 
 export async function getTask(store: StateStore, ctx: CallContext, id: string) {
   return (await getBoundTask(store, ctx, id)).task
+}
+
+// A personal tracker never inherits the receiver's register permission, even
+// when one key is both sender and receiver. Only summaries leave this reader.
+export async function sentTaskSummaries(c: AppContext, ids: string[]) {
+  const store = c.get('store')
+  const caller = c.get('ctx')
+  const rows = ids.length ? await store.getMany(ids.map(id => TASK_PREFIX + id)) : new Map<string, unknown>()
+  const candidates = new Map<string, { name: string, record: AgentTaskRecord }>()
+  const names = new Set<string>()
+  for (const id of ids) {
+    const record = parseTaskRecord(rows.get(TASK_PREFIX + id), id)
+    if (!record || record.task.senderId !== caller.keyId) continue
+    const { name } = parseAgentTarget(record.task.to)
+    if (!canSend(caller, name)) continue
+    candidates.set(id, { record, name })
+    names.add(name)
+  }
+
+  const agents = new Map<string, AgentRecord>()
+  if (names.size) {
+    const profiles = await store.getMany([...names].map(name => AGENT_PREFIX + name))
+    for (const name of names) {
+      const key = AGENT_PREFIX + name
+      const agent = parseAgentRecord(profiles.get(key), key)
+      if (agent) agents.set(name, agent)
+    }
+  }
+  const now = Date.now()
+  // A session can close between the task read and the profile read, after
+  // its worker has already delivered. Only recheck rows whose stored state
+  // would be replaced by an expiry projection.
+  const projected = new Map<string, AgentTask>()
+  const derived: string[] = []
+  for (const [id, { record, name }] of candidates) {
+    const agent = agents.get(name)
+    if (!agent || !boundRecipient(agent, record)) continue
+    const task = project(record.task, agent, now)
+    projected.set(id, task)
+    if (task.state !== record.task.state) derived.push(id)
+  }
+  if (derived.length) {
+    const checked = await store.getMany(derived.map(id => TASK_PREFIX + id))
+    for (const id of derived) {
+      const latest = parseTaskRecord(checked.get(TASK_PREFIX + id), id)
+      const { record, name } = candidates.get(id)!
+      const agent = agents.get(name)
+      if (!latest || !agent || latest.task.senderId !== caller.keyId || latest.task.to !== record.task.to
+        || !boundRecipient(agent, latest)) projected.delete(id)
+      else if (latest.revision !== record.revision) projected.set(id, project(latest.task, agent, now))
+    }
+  }
+  const current = await c.get('authenticate')()
+  if (!current || current.keyId !== caller.keyId || current.owner !== caller.owner) throw TBError.unauthenticated()
+  const tasks = new Map<string, Pick<AgentTask, 'to' | 'state' | 'updatedAt'>>()
+  for (const [id, { to, state, updatedAt }] of projected) {
+    if (canSend(current, candidates.get(id)!.name)) tasks.set(id, { to, state, updatedAt })
+  }
+  return { tasks, observedAt: new Date(now).toISOString() }
 }
 
 export async function listTasks(
@@ -93,7 +161,7 @@ export async function listTasks(
       if (!canRead(ctx, record, name)) continue
       if (input.box === 'sent' ? ctx.keyId !== task.senderId : ctx.keyId !== record.recipientKeyId) continue
       const agent = agents.get(name) ?? await readAgent(store, name)
-      if (agent?.id !== task.recipientId || agent.keyId !== record.recipientKeyId) continue
+      if (!boundRecipient(agent, record)) continue
       agents.set(name, agent)
       const item = project(task, agent)
       if (pending && item.state !== 'pending') continue

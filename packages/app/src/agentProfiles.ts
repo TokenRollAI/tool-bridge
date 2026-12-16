@@ -18,10 +18,15 @@ const agentSchema = agentInputs.register.extend({
 })
 export type AgentRecord = z.infer<typeof agentSchema>
 
-function parseRecord(raw: unknown, key: string) {
+export function parseAgentRecord(raw: unknown, key: string) {
   const parsed = agentSchema.safeParse(raw)
-  if (!parsed.success || AGENT_PREFIX + parsed.data.name !== key) throw new TBError('unavailable', 'Invalid agent record')
-  return parsed.data
+  return parsed.success && AGENT_PREFIX + parsed.data.name === key ? parsed.data : null
+}
+
+function parseRecord(raw: unknown, key: string) {
+  const agent = parseAgentRecord(raw, key)
+  if (!agent) throw new TBError('unavailable', 'Invalid agent record')
+  return agent
 }
 
 export async function readAgent(store: StateStore, name: string): Promise<AgentRecord | null> {

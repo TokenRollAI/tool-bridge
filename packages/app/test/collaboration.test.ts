@@ -239,7 +239,21 @@ describe('collaboration', () => {
       expect(await call('tb_tasks', { action: 'agents' })).toMatchObject({ items: [{ uri: to }] })
       const task = taskResults.create.parse(await call('tb_delegate', { action: 'create', ...create() }))
       expect(await call('tb_tasks', { action: 'get', id: task.id })).toEqual(task)
+      const before = taskResults.work.parse(await call('tb_tasks', { action: 'work' }))
+      const tracked = taskResults.organize.parse(await call('tb_delegate', {
+        action: 'track', revision: before.revision, ids: [task.id], goal: '核对授权',
+      }))
+      expect(tracked.items).toMatchObject([{ goal: '核对授权', id: task.id, decision: 'open' }])
+      expect(tracked.items[0]).not.toHaveProperty('instruction')
       expect(await call('tb_delegate', { action: 'cancel', id: task.id })).toMatchObject({ state: 'cancelled' })
+      const current = taskResults.work.parse(await call('tb_tasks', { action: 'work' }))
+      expect(current.items[0]?.state).toBe('cancelled')
+      const checked = taskResults.organize.parse(await call('tb_delegate', {
+        action: 'review', revision: current.revision, id: task.id, decision: 'checked',
+        state: 'cancelled', updatedAt: current.items[0]!.updatedAt,
+      }))
+      expect(checked.items[0]?.decision).toBe('checked')
+      expect(await call('tb_delegate', { action: 'untrack', ids: [task.id], revision: checked.revision })).toMatchObject({ items: [] })
     } finally {
       await client.close()
     }
