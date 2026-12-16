@@ -1,5 +1,5 @@
 ---
-description: "设备码配对与退役。tb connect --pair、设备短码审批、Tailscale 反向代理 HTTPS、配对凭据选择与 PostgreSQL 一次性领取。"
+description: "设备码配对与退役。tb connect --pair、--allow 和 --fs 申请 Shell 或文件权限、root 身份、配对审批和精确重连、Tailscale HTTPS 与 PostgreSQL 一次性领取。"
 kind: architecture
 relations:
   related:
@@ -13,14 +13,23 @@ code:
     - packages/core/src/protocol/openapi.ts
     - packages/core/src/auth/sk.ts
     - packages/core/src/auth/keyValidity.ts
+    - packages/core/src/device/frames.ts
+    - packages/core/src/device/shellAllow.ts
+    - packages/core/src/node/fsObjectStore.ts
+    - packages/core/src/node/shellExecutor.ts
     - packages/core/src/store.ts
     - packages/core/src/types.ts
     - packages/core/test/protocol/pairingWire.test.ts
+    - packages/core/test/node/fsObjectStore.test.ts
+    - packages/core/test/node/shellExecutor.test.ts
     - packages/app/src/tbApp.ts
     - packages/app/src/routes/devicePairing.ts
+    - packages/app/src/routes/deviceExposure.ts
+    - packages/app/src/routes/invoke.ts
     - packages/app/src/devicePairing.ts
     - packages/app/src/deviceHello.ts
     - packages/app/test/devicePairing.test.ts
+    - packages/app/test/deviceExposure.test.ts
     - packages/server/src/pgStateStore.ts
     - packages/server/src/deviceHub.ts
     - packages/server/test/device.integration.test.ts
@@ -37,6 +46,7 @@ code:
     - packages/cli/src/deviceRuntime.ts
     - packages/cli/test/devicePairing.test.ts
     - packages/cli/test/deviceRuntime.test.ts
+    - packages/cli/test/projectGrants.test.ts
     - packages/cli/scripts/verify-project.ts
     - packages/dashboard/src/components/device/DevicePairingDialog.tsx
     - packages/dashboard/src/pages/system/DevicesPage.tsx
@@ -45,9 +55,26 @@ code:
 
 # 设备码配对与退役
 
-配对只授予指定设备在网关注册的身份。未提供设备凭据时，`tb connect <origin>` 自动发起申请。
-首次领到密钥后只连接设备目录，不开放文件或命令。之后 `tb connect` 复用设备密钥。
-要开放项目，先在设备上[单独授权目录与接收方](device-daemon.mdx#设备端项目授权)，再用 `--projects` 重连。
+设备码审批决定这台设备能注册哪些节点。调用者仍须有目标节点的权限，审批不会给任何接收方增权。
+未提供设备凭据时，`tb connect <origin>` 自动申请普通配对，首次只连接设备目录。要开放项目，
+先在设备上[单独授权目录与接收方](device-daemon.mdx#设备端项目授权)，再用 `--projects` 重连。
+
+## 申请 Shell 或文件权限
+
+首次用 `--pair` 或 `--ttl` 显式申请，管理员按整份申请批准或拒绝。以下两台设备分别申请长期命令访问和两小时只读文件访问。
+
+```sh
+tb connect https://bridge.example --device-id sg-vps --pair --allow '*'
+tb connect https://bridge.example --device-id build --ttl 7200 --fs /srv/app --fs-readonly
+```
+
+- `runAs` 是设备根据有效 UID 自报的 `root` 或 `user`，网关无法证明身份，也无法区分两个普通用户。CLI 无法确定有效 UID 时拒绝申请。批准不改变系统权限。
+  **若第一条命令由 root 运行，任何对 `device/sg-vps/shell` 有 read 和 call 的调用者都能以 root 控制整台机器。** 审批前也要检查覆盖该路径的通配授权。
+- `--allow` 可重复指定最多 32 个不同命令名，或单独用 `'*'` 开放任意命令。限制命令名仍允许调用者传参，程序可能读取文件或运行其他程序。
+  配对 Shell 启动子进程时仅传递已有的 `HOME PATH LANG LC_ALL LC_CTYPE TMPDIR USER LOGNAME TZ`，不能据此假定进程受沙箱隔离。
+- `--fs` 可指定最多 8 个现存绝对目录。按真实路径审批，目录末段不能重名，禁止根目录 `/` 及与本机 Tool Bridge 配置目录重叠的路径。
+  CLI 运行期间固定文件根的文件系统身份，根被替换时拒绝访问。默认可写，`--fs-readonly` 对所有挂载生效。单用 `--fs` 不开 Shell，两者合用时文件权限不限制 Shell。
+- 这类配对不能创建 `tb share` 授权或启用 `--projects`。自定义挂载、命令 profile 和进程会话仍用专用设备密钥及独立设备 ID。
 
 ## 网关与凭据
 
@@ -70,22 +97,40 @@ SDK 的 `pairStart`、`pairPoll` 匿名调用，不读取或转发个人密钥�
    终端提示与 `--json` 配对事件会显示短码，不输出私有领取码和设备密钥。Dashboard 只在当前对话框保留短码，
    链接、缓存、历史和错误消息不得回显。
 2. Dashboard 的「设备 → 连接设备」与 `tb device inspect|approve|deny <code>` 共用 SDK 审批接口。
-   先核对设备终端上的短码、网关、设备名和期限，再用短码及查看时的 `requestId` 作决定。非交互决策须显式 `--yes`。
+   核对设备终端上的短码、网关、设备名和期限。申请 Shell 或文件时，另核对运行身份、命令、目录与读写方式，Dashboard 须勾选确认。
+   非交互决策须显式 `--yes`。批准含权限的申请时，先运行 `tb device inspect <code> --json` 审核，再用
+   `tb device approve <code> --yes --request-id <uuid>` 指定刚核对的申请。交互批准直接用 `tb device approve <code>`。
    响应丢失先重新查看。`approved` 仅保留申请，未领取的申请到期不产生密钥。
 3. `poll` 只在首次成功签发时返回 `issued` 和明文密钥。此后 `consumed` 表示申请已消费，在线状态另查
    [实时会话](websocket-sessions.mdx)。按 `pending` 指示等待，限流后退避。领取结果未知或本机保存失败时请管理员核查已签发密钥，
    明文无法补取。停止等待也不撤销签发。
 
+`start` 的可选 `access` 含 `runAs` 和至少一项 `shell.allow` 或 `fs`（`roots` 与 `readOnly`），序列化上限 1536 字节。
+`approve` 必须提交 `userCode`、查看时的 `requestId` 并原样回传 `inspect` 返回的 `access`，数组顺序也要一致。
+重复批准同样检查，`deny` 只传前两项。设备领取时复核设备名、期限和权限才保存密钥。普通配对继续省略 `access`。
+旧网关不接受新申请，旧审批端忽略权限字段会被网关拒绝批准。发起前一起升级网关、设备 CLI 与审批端。
+
 多副本共享有界申请账本，按 revision 做 CAS，两个码都只存摘要。共享申请配额与进程内流量限制分别生效。
 PostgreSQL 在同一事务中锁定并重验审批者密钥与权限，核对账本版本、申请时限和设备占用，提交消费、SK 双索引与设备归属。
 宿主缺少设备支持、CAS 或原子 `commitDevicePairing` 时拒绝配对，不能拆成独立写入。
 
-## 注册限制与退役
+## 注册与重连
 
-配对密钥的 owner、注册范围和期限固定。内部身份标记 `pairedDeviceId` 由认证层从密钥记录读取，
+配对密钥的 owner、注册范围和期限固定。认证层读取内部 `pairedDeviceId` 和可选的 `pairedAccessHash`，
 不进入公开密钥视图或插件的 `CallContext` 契约。鉴权入口只允许设备通道与 `/~help` 探测。
-hello 校验设备归属与 `device/<id>` 挂载，只接受空暴露或 `projects/<name>` 下的实时项目工具，
-拒绝自定义路径、通用 Shell、FS、工具配置与 Mailbox。断线不会释放设备归属。
+hello 校验设备归属与 `device/<id>` 挂载。两类密钥都只授予 register，均允许空连接，不允许自定义挂载或 Mailbox。
 
-管理员用 `tb sk disable <keyId>` 暂停设备并保留名称，用 `tb sk rm <keyId>` 退役。
+- 普通配对可注册设备根与 `projects/*` 下的实时项目工具。含权限的配对仅可注册设备根和批准的 `shell`、`fs` 节点。
+  非空 hello 必须用 `expose.runAs`、`shell`、`fs` 还原整份批准内容，按协议校验后计算 SHA-256 与密钥记录比对。
+- 重连省去 `--pair` 和 `--ttl`，按原顺序给全权限选项，如 `tb connect --device-id sg-vps --allow '*'`。
+  只给部分权限也会被拒绝。全部省略只让本次连接不提供这些节点，已批准的权限仍可再次启用。
+  更换身份类别或修改范围须另用设备 ID 申请，或先退役旧身份。长期凭据不会让进程常驻，[Linux 用户服务](device-daemon.mdx#linux-常驻服务)禁止 root。
+
+## 调用与退役
+
+网关在投递配对设备的 Shell 或文件操作前、收到成功或失败结果后，复核调用者身份和节点 read，以及执行所需的 call 或写入所需的 write。
+同时复核设备密钥有效性、注册权限、归属和节点配置。在宿主提供连接元数据时也核对在线状态、声明路径和连接时间。
+配对调用禁用上传通道。复核失败丢弃在途结果，已执行的命令或写入无法撤回，重试前先核实实际结果。
+
+断线不会释放设备归属。管理员用 `tb sk disable <keyId>` 暂停设备并保留名称，用 `tb sk rm <keyId>` 退役。
 删除或过期后，若网关仍保留设备根或注册元数据，须待正常回收或改用新设备名。重配需重新确认项目授权。

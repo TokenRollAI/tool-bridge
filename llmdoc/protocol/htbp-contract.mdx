@@ -236,7 +236,8 @@ originCallId 与生命周期字段，不含 driver key 或 capability。完整�
 
 设备根的 Registry/TreeNode wire 还携带系统代写的原始 `deviceId`；它与规范化的树 `path`/mountPath 是
 不同身份，客户端不得从 `device/<segment>` 路径反解析或把 mount path 当 deviceId。该字段只由设备注册
-链路写入，普通 Registry 写入不能伪造。
+链路写入，普通 Registry 写入不能伪造。通过[设备码审批](../device/pairing.mdx)注册 Shell 或文件时，
+hello 另带设备自报的 `expose.runAs`，与命令、目录及读写方式一起核对，独立于 `expose.environment`。
 
 `expose.nodes[].cmds` 可携带 command input/output schema、effect/confirm；Linux structured command
 profile 只是该既有协议面的一个生产者,没有新增 hello 字段族或 device frame。设备所有者声明 effect，平台不会
@@ -244,7 +245,7 @@ profile 只是该既有协议面的一个生产者,没有新增 hello 字段族�
 附加的时间戳、outcome/signal 与输出截断标志仍属于同步 `result` body,不创建公开 operation identity、
 stream/status/cancel/resume 资源。confirm 是发现 metadata,不是 HTBP POST 自带的交互式审批门。
 
-call id 在同一设备进程内用于执行合并与有界结果缓存,不承诺跨进程 exactly-once。cancel 是协作式提示(AbortSignal),不能表述为外部副作用已撤销。call 帧可选 `context`(caller.keyId/owner、traceId、createdAt、expiresAt)由网关鉴权后签发,不接受来自 arguments,故意不含 scopes/SK;scope 授权在网关侧，设备消费可信身份做审计、限时与进程会话 owner 隔离，不能把 arguments 里的 owner 当身份,`expiresAt` 以网关时间为准。Store 可用时 wire 还带 `context.upload:{token,expiresAt,maxBytes,maxObjects}`:它只允许本次 call 创建受数量/字节/MIME 约束的新对象；SDK 内部消费 token，handler 的 context 只暴露非 secret 限额并通过 `call.uploadObject` 上传，服务端 reservation/CAS 权威记账，返回后网关撤销。token 不得进入 arguments、result 或日志。缺少 upload 时上传能力不可用；需要 caller context 的进程会话必须 fail closed，不得降级成共享匿名会话。老设备 decoder 忽略未知字段。
+call id 在同一设备进程内用于执行合并与有界结果缓存,不承诺跨进程 exactly-once。cancel 是协作式提示(AbortSignal),不能表述为外部副作用已撤销。call 帧可选 `context`(caller.keyId/owner、traceId、createdAt、expiresAt)由网关鉴权后签发,不接受来自 arguments,故意不含 scopes/SK;scope 授权在网关侧，设备消费可信身份做审计、限时与进程会话 owner 隔离，不能把 arguments 里的 owner 当身份,`expiresAt` 以网关时间为准。Store 可用且调用允许上传时 wire 还带 `context.upload:{token,expiresAt,maxBytes,maxObjects}`:它只允许本次 call 创建受数量/字节/MIME 约束的新对象；SDK 内部消费 token，handler 的 context 只暴露非 secret 限额并通过 `call.uploadObject` 上传，服务端 reservation/CAS 权威记账，返回后网关撤销。token 不得进入 arguments、result 或日志。缺少 upload 时上传能力不可用；需要 caller context 的进程会话必须 fail closed，不得降级成共享匿名会话。老设备 decoder 忽略未知字段。
 
 长命令的 opt-in session 仍是 `expose.nodes[].cmds` 下的普通 realtime 命令，使用 start/list/observe/stop
 与 runtime/session/request 身份；不同于同步 result 和 Mailbox operation，边界见

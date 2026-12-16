@@ -57,7 +57,8 @@ owner 是稳定 OwnerRef，SK 换钥不改变对象归属；producer 记录实�
 
 ## 设备 call capability
 
-网关给已鉴权 realtime call 的 JSON frame 下发窄 `context.upload`，绑定 caller owner、device producer、call id、期限、数量、总字节、单对象大小和 MIME。SDK 在调用用户 handler 前移除原 token，handler 仅看到限额并可调用 `call.uploadObject`。create 使用 `x-tb-store-capability`，relay/complete 使用 upload token；token 不进入 arguments/result/URL。
+网关仅为已鉴权且允许上传的 realtime call 下发 `context.upload`。工作区实时读取、项目评审读取和[设备码批准的 Shell 与文件操作](../device/pairing.mdx#调用与退役)均不下发。配对密钥也不能用于自主上传。
+上传凭证绑定 caller owner、device producer、call id、期限、数量、总字节、单对象大小和 MIME。SDK 在调用用户 handler 前移除原 token，handler 仅看到限额并可调用 `call.uploadObject`。create 使用 `x-tb-store-capability`，relay/complete 使用 upload token，token 不进入 arguments/result/URL。
 
 call 完成、取消或失败后 best-effort revoke，期限和 cleanup 是硬兜底。设备自主上传可用顶层 uploadObject 和普通 HTTP Bearer，此时 owner/producer 均为设备。Mailbox 不复用 realtime capability：Mailbox handler uploadObject 明确 unavailable，不能持久化或延长 call token。
 

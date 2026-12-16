@@ -62,7 +62,7 @@ Node 的 `DeviceHub` 持有活 WebSocket、连接 generation 与本进程 call �
   app 从命中节点提取注册者 keyId 与 mountPath，作为 `expectedRegistration` 传给宿主。
   Redis 转发须保留该约束，持有连接的 DeviceHub 在鉴权后复核连接代际及注册身份。
   hello 将相对路径 `advertisedPaths` 写入设备元信息，供其他副本的[资源发现](../protocol/resource-discovery.mdx)排除撤下的节点，不存 FS 根或参数。实时投递仍按活连接核对路径及命令。工具 `cmds` 为空表拒绝全部，省略表保留旧设备的按路径调用。
-  即使旧索引仍能搜到，发现注册身份冲突或活连接已撤回目标时也必须返回 `conflict`，不得投递或通过 fallback 转入 Mailbox。
+  即使旧索引仍能搜到，宿主发现注册身份冲突或活连接已撤回目标时也必须返回 `conflict`，不得投递或通过 fallback 转入 Mailbox。网关复核[配对设备的 Shell 和文件调用](pairing.mdx#调用与退役)时，注册或范围变化可直接返回 `not_found`。
   此约束仅用于宿主路由，不下发给设备。与随帧传递的调用者 `context.caller.keyId` 分属两种身份。
 
 设备回收以断线时间与 PG 已发布的 `deviceReclaimSec` 决定到期。配置发布后，副本重新安排已有定时器。定时器真正删除前仍查已发布值，延长后的保留窗会重新排期。只有仍有断线记录且没有活连接才继续，多副本路由查询失败时跳过当次删除。配置的发布与本地应用见 [受管理配置](../hosts-deploy/managed-configuration.mdx#pg-配置-revision-与真正生效)。
@@ -125,7 +125,7 @@ Mailbox delivery 则产生独立 durable operation，只保存最终 JSON result
 
 - 多运行时包的兼容性按**目标子入口的 JS/d.ts 依赖闭包**判定,不按包级 `engines`/`dependencies` 猜测。`ws` 可以继续被 sdk 安装,但不得进入 device 子入口的模块图;JS 与声明文件两条依赖图要同时隔离。
 - 设备核心以 WebSocket factory、credential provider 和显式 suspend/resume 注入宿主差异;RN 第三参数 headers 只存在于薄 adapter。
-- 拍照等二进制产物不新增 WebSocket 二进制帧。网关为每个已鉴权 call 把窄 Store capability 放进
+- 拍照等二进制产物不新增 WebSocket 二进制帧。仅当已鉴权的调用允许上传时，网关才将受限的 Store capability 放进
   wire `context.upload`(`token/expiresAt/maxBytes/maxObjects`)。SDK 在进入用户 handler 前删除原始 token，
   handler 的 `context.upload` 只含期限/限额，并获得
   `call.uploadObject({body,contentType,filename?,size?,checksum?,idempotencyKey?})`。它经普通 HTTP 创建
