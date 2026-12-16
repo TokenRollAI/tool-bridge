@@ -77,6 +77,13 @@ describe('全局工具搜索面板', () => {
     expect(screen.getByRole('link', { name: '返回搜索结果' }).getAttribute('href')).toBe('/search?q=%E5%A4%A9%E6%B0%94')
   })
 
+  it('页面与服务端命令同时匹配时，完整页面名优先且只出现一次', async () => {
+    mount()
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '工作空间' } })
+    await waitFor(() => expect(screen.getByRole('option', { name: '工作空间' }).getAttribute('aria-selected')).toBe('true'))
+    expect(screen.getByRole('option', { name: /z_remote/ }).getAttribute('aria-selected')).toBe('false')
+  })
+
   it('添加动作关闭面板并触发统一向导入口', () => {
     mount()
     fireEvent.click(screen.getByRole('option', { name: '添加工具' }))

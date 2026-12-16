@@ -2,6 +2,7 @@ import type { AgentProfile, AgentTask, ResourceHit, TaskCreateInput } from '@too
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
 import { AgentWindowProvider } from '@/components/collaboration/AgentWindow'
 import { SessionContext, type SessionState } from '@/lib/session-context'
 import { CollaborationPage } from '@/pages/CollaborationPage'
@@ -47,11 +48,13 @@ const fetcher = vi.fn<typeof fetch>()
 const write = vi.fn()
 const copy = vi.fn().mockResolvedValue(undefined)
 
-function page(session = account, visible = true) {
+function page(session = account, visible = true, route = '/collaboration') {
   return (
     <QueryClientProvider client={cache}>
       <SessionContext.Provider value={session}>
-        <AgentWindowProvider>{visible && <CollaborationPage />}</AgentWindowProvider>
+        <MemoryRouter initialEntries={[route]}>
+          <AgentWindowProvider>{visible && <CollaborationPage />}</AgentWindowProvider>
+        </MemoryRouter>
       </SessionContext.Provider>
     </QueryClientProvider>
   )
@@ -134,6 +137,23 @@ afterEach(() => {
 })
 
 describe('Agent collaboration workspace', () => {
+  it('opens a workbench link on the right side of a task and never acts from the URL', async () => {
+    task = pending
+    render(page(account, true, '/collaboration?box=sent&task=' + task.id + '&action=cancel'))
+    expect(await screen.findByRole('button', { name: '取消委托' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: '已发出' }).getAttribute('aria-selected')).toBe('true')
+    expect(calls('/~tasks/get')).toEqual([{ id: pending.id }])
+    expect(calls('/~tasks/cancel')).toHaveLength(0)
+    await click('关闭')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('opens a blank delegation without accepting an untrusted recipient', async () => {
+    render(page(account, true, '/collaboration?new=1&to=other'))
+    expect((await screen.findByLabelText('接收方') as HTMLInputElement).value).toBe('')
+    expect(calls('/~tasks/create')).toHaveLength(0)
+  })
+
   it('reads only on demand, searches literal text and rechecks the selected file without caching', async () => {
     task = claimed
     render(page())

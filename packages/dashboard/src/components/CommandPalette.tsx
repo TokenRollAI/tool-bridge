@@ -5,12 +5,13 @@ import { useEffect, useState } from 'react'
 import { useTheme } from 'next-themes'
 import type { TreeJson } from '@/lib/types'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command'
-import { MANAGE_LINKS, WORKSPACE_LINKS } from '@/components/layout/navigation'
+import { currentPage, NAV_LINKS, WORKSPACE_LINKS } from '@/components/layout/navigation'
 import { useInvalidate, useToolSearch, useTree } from '@/lib/queries'
 import { useSession } from '@/lib/session-context'
 import { useDebounced } from '@/lib/useDebounced'
 import { useFavorites } from '@/lib/useFavorites'
 import { toolHref } from '@/lib/toolNavigation'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { PresenceBadge } from './PresenceBadge'
 import { KIND_ICON } from './kind-icon'
@@ -20,9 +21,10 @@ function flatten(node: TreeJson): TreeJson[] {
 }
 
 /** 本地入口与服务端命令搜索共享一个面板；命令排序由服务端决定。 */
-export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus }: {
+export function CommandPalette({ open, onOpenChange, onAddTool, onLogout, onCloseAutoFocus }: {
   onAddTool: () => void
   onCloseAutoFocus?: (event: Event) => void
+  onLogout?: () => void
   onOpenChange: (open: boolean) => void
   open: boolean
 }) {
@@ -39,18 +41,26 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
   const invalidate = useInvalidate()
   const { favorites } = useFavorites()
   useEffect(() => {
-    if (!open) setDraft('')
+    if (!open) {
+      setDraft('')
+      setSelectedValue('')
+    }
   }, [open])
 
   const matches = (text: string) => text.toLowerCase().includes(draft.trim().toLowerCase())
   const nodes = tree.data ? flatten(tree.data).filter(node => matches(`${node.path} ${node.description} ${node.kind}`)).slice(0, 12) : []
-  const pages = [...WORKSPACE_LINKS, ...MANAGE_LINKS.filter(item => !WORKSPACE_LINKS.some(page => page.to === item.to))].filter(item => matches(item.label))
-  const tools = query === draft.trim() ? search.data?.pages.flatMap(page => page.items) ?? [] : []
+  const pages = draft.trim()
+    ? NAV_LINKS.filter(item => matches(`${item.label} ${item.shortLabel} ${item.to}`))
+    : WORKSPACE_LINKS
+  const current = currentPage(location.pathname)
+  const exactPage = pages.find(item => item.label === draft.trim() || item.to === draft.trim())
+  const tools = query && query === draft.trim() ? search.data?.pages.flatMap(page => page.items) ?? [] : []
   const firstTool = tools[0]
   const firstToolValue = firstTool ? `tool:${firstTool.path}:${firstTool.tool.name}` : ''
   useEffect(() => {
-    if (firstToolValue) setSelectedValue(firstToolValue)
-  }, [firstToolValue, query])
+    if (exactPage) setSelectedValue(`page:${exactPage.to}`)
+    else if (firstToolValue) setSelectedValue(firstToolValue)
+  }, [firstToolValue, query, exactPage])
   const waiting = draft.trim() !== '' && (query !== draft.trim() || search.isFetching)
   const go = (to: string, from = `${location.pathname}${location.search}`) => {
     onOpenChange(false)
@@ -61,14 +71,48 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
     { label: '连接设备', keywords: '连接设备 connect device', icon: Cpu, run: () => go('/manage/devices?connect=1') },
     { label: resolvedTheme === 'light' ? '切换到深色主题' : '切换到浅色主题', keywords: '切换主题 dark light', icon: resolvedTheme === 'light' ? Moon : Sun, run: () => setTheme(resolvedTheme === 'light' ? 'dark' : 'light') },
     { label: '刷新当前连接数据', keywords: '刷新数据 refresh', icon: RefreshCw, run: () => { void invalidate() } },
-    { label: '退出登录', keywords: '退出登录 logout', icon: LogOut, run: logout },
+    { label: '退出登录', keywords: '退出登录 logout', icon: LogOut, run: onLogout ?? logout },
   ].filter(action => matches(action.keywords) || matches(action.label))
 
+  function pageOptions(items: typeof WORKSPACE_LINKS) {
+    return items.map(({ label, to, icon: Icon }) => (
+      <CommandItem key={to} onSelect={() => go(to)} value={`page:${to}`}>
+        <Icon />
+        <span>{label}</span>
+        {current?.to === to && <span aria-hidden="true" className="ml-auto text-xs text-muted-foreground">当前页面</span>}
+      </CommandItem>
+    ))
+  }
+
   return (
-    <CommandDialog className="max-h-[calc(100svh-2rem)] sm:max-w-2xl" commandValue={selectedValue} description="查找工具命令、设备、页面或操作" onCloseAutoFocus={onCloseAutoFocus} onCommandValueChange={setSelectedValue} onOpenChange={onOpenChange} open={open} shouldFilter={false} showCloseButton={false} title="搜索与操作">
-      <CommandInput maxLength={1024} onValueChange={setDraft} placeholder="搜索工具、设备或操作…" value={draft} />
+    <CommandDialog
+      className="tb-palette max-h-[calc(100svh-2rem)] rounded-lg sm:max-w-xl"
+      commandValue={selectedValue}
+      description="查找工具命令、设备、页面或操作"
+      onCloseAutoFocus={onCloseAutoFocus}
+      onCommandValueChange={setSelectedValue}
+      onOpenChange={onOpenChange}
+      open={open}
+      shouldFilter={false}
+      showCloseButton={false}
+      title="搜索与操作"
+    >
+      <CommandInput
+        maxLength={1024}
+        onValueChange={(value) => {
+          setDraft(value)
+          setSelectedValue('')
+        }}
+        placeholder="搜索命令、页面或操作"
+        value={draft}
+      />
       <CommandList className="max-h-[min(30rem,65svh)] p-2">
         <CommandEmpty>没有匹配的入口</CommandEmpty>
+        {pages.length > 0 && (
+          <CommandGroup heading="前往页面">
+            {pageOptions(pages)}
+          </CommandGroup>
+        )}
         {draft.trim() && (
           <CommandGroup heading="工具命令">
             {waiting && (
@@ -110,7 +154,7 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
             {favorites.slice(0, 6).map(item => (
               <CommandItem key={`${item.path}:${item.tool}`} onSelect={() => go(toolHref(item.path, item.tool))} value={`favorite:${item.path}:${item.tool}`}>
                 <Star className="fill-signal/25 text-signal" />
-                <span className="font-mono text-[13px]">{item.tool}</span>
+                <span className="min-w-0 truncate font-mono text-[13px]">{item.tool}</span>
                 <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">{item.path || '/'}</span>
               </CommandItem>
             ))}
@@ -129,9 +173,13 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
               >
                 <Icon />
                 <span>{label}</span>
-                <span aria-hidden="true" className="ml-auto rounded-[6px] border border-border/80 bg-[var(--juice-w4)] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">操作</span>
               </CommandItem>
             ))}
+          </CommandGroup>
+        )}
+        {!draft.trim() && (
+          <CommandGroup heading="资源与管理">
+            {pageOptions(NAV_LINKS.filter(item => !WORKSPACE_LINKS.includes(item)))}
           </CommandGroup>
         )}
         {nodes.length > 0 && (
@@ -155,21 +203,7 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
           </>
         )}
         {tree.isError && <p className="px-3 py-2 text-xs text-muted-foreground" role="status">连接与设备未能加载，工具搜索仍可使用。</p>}
-        {pages.length > 0 && (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="页面">
-              {pages.map(({ label, to, icon: Icon }) => (
-                <CommandItem key={to} onSelect={() => go(to)} value={`page:${to}`}>
-                  <Icon />
-                  <span>{label}</span>
-                  <span aria-hidden="true" className="ml-auto rounded-[6px] border border-border/80 bg-[var(--juice-w4)] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">前往</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        )}
-        {tree.data?.truncated && (
+        {draft.trim() && tree.data?.truncated && !pages.some(item => item.to === '/canvas') && (
           <CommandItem onSelect={() => go('/canvas')} value="browse-tree">
             <Search />
             浏览完整能力树
@@ -177,7 +211,7 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
         )}
       </CommandList>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-[var(--juice-w4)] px-4 py-2.5 text-xs text-muted-foreground">
-        <div className="flex items-center gap-3">
+        <div className="hidden items-center gap-3 sm:flex">
           <span className="inline-flex items-center gap-1.5">
             <Kbd>↑↓</Kbd>
             <span>选择</span>
@@ -187,10 +221,10 @@ export function CommandPalette({ open, onOpenChange, onAddTool, onCloseAutoFocus
             <span>打开</span>
           </span>
         </div>
-        <span className="inline-flex items-center gap-1.5">
-          <Kbd>Esc</Kbd>
-          <span>关闭</span>
-        </span>
+        <Button className="ml-auto gap-1.5 text-xs" onClick={() => onOpenChange(false)} size="sm" variant="ghost">
+          <Kbd className="hidden sm:inline-flex">Esc</Kbd>
+          关闭
+        </Button>
       </div>
     </CommandDialog>
   )

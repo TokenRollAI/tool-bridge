@@ -2,7 +2,8 @@ import { type AgentProfile, type AgentTask, pairingOrigin } from '@tool-bridge/s
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { Inbox, RefreshCw, Send, UsersRound } from 'lucide-react'
 import { Alert, Spinner } from '@tokenroll/juice/primitives'
-import { useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { useEffect, useState } from 'react'
 import { AgentForm, type AgentPanel, AgentRow, SessionBar } from '@/components/collaboration/Agents'
 import { useAgentWindow } from '@/components/collaboration/agent-window-context'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -29,7 +30,9 @@ type Listing = { cursor?: string, items: (AgentProfile | AgentTask)[] }
 export function CollaborationPage() {
   const conn = useConn()
   const { session, expired } = useAgentWindow()
-  const [tab, setTab] = useState<Tab>('inbox')
+  const [params, setParams] = useSearchParams()
+  const box = params.get('box')
+  const tab = box === 'sent' || box === 'agents' ? box : 'inbox'
   const [panel, show] = useState<Panel>()
   const unavailable = !conn.sk.trim()
     ? '协作需要访问密钥，请切换到已认证的连接。'
@@ -54,19 +57,35 @@ export function CollaborationPage() {
 
   const rows = listing.data?.pages.flatMap(page => page.items) ?? []
   const current = tabs[tab]
+  // Consume the workbench handoff once. A credential switch remounts the
+  // panel and must not replay a previous account's task or open a form.
+  useEffect(() => {
+    if (!params.has('task') && !params.has('new')) return
+    const id = params.get('task')
+    if (!unavailable) {
+      if (id && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id) && tab !== 'agents') {
+        show({ mode: 'task', id })
+      } else if (params.get('new') === '1') show({ mode: 'send' })
+    }
+    setParams({ box: tab }, { replace: true, preventScrollReset: true })
+  }, [params, setParams, tab, unavailable])
+  function setTab(next: Tab) {
+    show(undefined)
+    setParams({ box: next }, { replace: true, preventScrollReset: true })
+  }
   const close = () => show(undefined)
   const open = (name: string) => show({ mode: 'open', name })
   const send = (to?: string) => show({ mode: 'send', to })
   return (
-    <main className="workspace-page max-w-6xl space-y-6">
+    <main className="workspace-page max-w-6xl space-y-5">
       <PageHeader
         actions={!unavailable && (
           <>
-            <Button disabled={listing.isFetching} onClick={refresh} variant="outline">
+            <Button disabled={listing.isFetching} onClick={refresh} size="sm" variant="outline">
               <RefreshCw />
               刷新
             </Button>
-            <Button onClick={() => send()}>
+            <Button onClick={() => send()} size="sm">
               <Send />
               发起委托
             </Button>
@@ -87,7 +106,7 @@ export function CollaborationPage() {
                   ))}
                 </TabsList>
                 <TabsContent value={tab}>
-                  <Card className="overflow-hidden rounded-[16px]" variant="slab">
+                  <Card className="overflow-hidden rounded-lg shadow-none" variant="slab">
                     {listing.isPending && (
                       <p className="flex items-center gap-2 p-5 text-sm text-muted-foreground" role="status">
                         <Spinner size="xs" />
@@ -137,8 +156,7 @@ export function CollaborationPage() {
           registered={(name) => {
             setTab('agents')
             refresh()
-            if (session) close()
-            else open(name)
+            if (!session) open(name)
           }}
         />
       )}
@@ -148,7 +166,6 @@ export function CollaborationPage() {
           sent={() => {
             setTab('sent')
             refresh()
-            close()
           }}
           to={panel.to}
         />

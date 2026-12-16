@@ -1,6 +1,6 @@
 import {
+  ArrowLeftRight,
   ArrowRight,
-  Globe,
   KeyRound,
   Moon,
   Network,
@@ -15,16 +15,15 @@ import { useEffect, useState } from 'react'
 import { useTheme } from 'next-themes'
 import { Link } from 'react-router'
 import { type ApiError, validateConnection } from '@/lib/api'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { Card, Surface } from '@/components/ui/card'
 import { useSession } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { cn } from '@/lib/utils'
 
 function endpointLabel(baseUrl: string): string {
-  if (baseUrl.trim() === '') return `同源 · ${window.location.host}`
+  if (baseUrl.trim() === '') return window.location.host
   try {
     return new URL(baseUrl).host || baseUrl
   } catch {
@@ -57,6 +56,7 @@ export function LoginPage() {
   const [setupState, setSetupState] = useState<SetupStatus['state'] | null>(null)
 
   useEffect(() => {
+    document.title = '登录 · Tool Bridge'
     let active = true
     void createSetupClient({ baseUrl: '' }).status().then((value) => {
       if (active) setSetupState(value.state)
@@ -80,12 +80,14 @@ export function LoginPage() {
   const target = usesSameOrigin ? window.location.origin : baseUrl.trim()
   const hasProfiles = profiles.length > 0
   const remoteOpen = showRemoteUrl || !usesSameOrigin
+  const replacing = profiles.some(profile => profile.name === (name.trim() || 'default'))
 
   return (
-    <div className="relative flex h-svh flex-col overflow-x-hidden overflow-y-auto bg-background">
-      <AppHeader.Root className="px-5 sm:px-8 lg:px-12">
+    <div className="tb-login flex h-svh flex-col overflow-y-auto bg-background">
+      <AppHeader.Root className="border-none bg-transparent px-5 sm:px-8">
         <AppHeader.Left>
           <AppHeader.Brand
+            className="tb-brand"
             icon={<img alt="" className="size-6 dark:invert" src="/ui/icon-light.png" />}
             title="Tool Bridge"
           />
@@ -117,237 +119,191 @@ export function LoginPage() {
         </div>
       )}
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center justify-center px-5 py-8 sm:px-8">
-        <div
-          className={cn(
-            'grid w-full items-start gap-6',
-            hasProfiles
-              ? 'lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]'
-              : 'max-w-md',
-          )}
-        >
-          {hasProfiles && (
-            <Card
-              aria-labelledby="saved-profile-title"
-              as="section"
-              className="overflow-hidden rounded-[20px] p-5"
-              variant="slab"
-            >
-              <div className="mb-3.5 flex items-center justify-between gap-3">
-                <h2 className="text-xs font-medium text-muted-foreground" id="saved-profile-title">
-                  已保存的连接档案
-                </h2>
-                <Badge className="tabular-nums" variant="secondary">
-                  {profiles.length}
-                  {' '}
-                  个档案
-                </Badge>
-              </div>
-              <div className="grid max-h-[55svh] gap-2 overflow-y-auto pr-0.5">
-                {profiles.map(profile => (
-                  <Surface
-                    className="group/profile flex min-w-0 items-stretch overflow-hidden rounded-[12px]"
-                    key={profile.id}
-                    variant="recessed"
-                  >
-                    <Button
-                      className="h-auto min-w-0 flex-1 justify-start rounded-none px-3 py-2.5 text-left font-normal hover:bg-[var(--juice-w6)] [&_.j-btn-content]:w-full [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:gap-3"
-                      disabled={mutation.isPending}
-                      onClick={() => switchTo(profile.name)}
-                      title={`使用 ${profile.name} · ${profile.baseUrl || window.location.origin}`}
-                      variant="ghost"
-                    >
-                      <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-muted-foreground shadow-[var(--juice-shadow-pill)]">
-                        <KeyRound className="size-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-mono text-xs font-medium text-foreground">
-                          {profile.name}
-                        </span>
-                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                          {endpointLabel(profile.baseUrl)}
-                        </span>
-                      </span>
-                      <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover/profile:translate-x-0.5 group-hover/profile:text-foreground" />
-                    </Button>
-                    <Button
-                      aria-label={`删除档案 ${profile.name}`}
-                      className="h-auto w-10 rounded-none border-l border-border/70 text-muted-foreground hover:text-destructive"
-                      disabled={mutation.isPending}
-                      onClick={() => removeProfile(profile.name)}
-                      size="icon"
-                      title="删除本地档案"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <X className="size-3.5" />
-                    </Button>
-                  </Surface>
-                ))}
-              </div>
-            </Card>
-          )}
-
-          <Card
-            aria-labelledby="new-connection-title"
-            as="section"
-            className="w-full rounded-[20px] p-6 sm:p-8"
-            variant="slab"
-          >
-            <div className="mb-6">
-              <h1 className="text-2xl font-semibold tracking-[-0.025em]" id="new-connection-title">
-                {hasProfiles ? '添加新连接' : '连接 Tool Bridge'}
-              </h1>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                输入访问密钥即可接入当前网关的 HTBP 工作台。
-              </p>
+      <main className="mx-auto my-auto w-full max-w-[480px] px-4 py-6 sm:px-6 sm:pb-16">
+        <Card aria-labelledby="login-title" as="section" className="overflow-hidden p-5 sm:p-8">
+          <div className="mb-6">
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight" id="login-title">登录工作台</h1>
+              <svg aria-hidden="true" className="text-muted-foreground" fill="none" height="32" viewBox="0 0 88 32" width="88">
+                <path d="M4 5h15c11 0 11 22 22 22h12c11 0 11-11 22-11h9M4 16h80M4 27h15c11 0 11-22 22-22h12c11 0 11 11 22 11" stroke="currentColor" strokeOpacity=".45" />
+                <circle cx="4" cy="5" fill="currentColor" r="2" />
+                <circle cx="4" cy="16" fill="currentColor" r="2" />
+                <circle cx="4" cy="27" fill="currentColor" r="2" />
+                <circle cx="84" cy="16" fill="var(--juice-signal)" r="4" />
+              </svg>
             </div>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {hasProfiles ? '选择已保存的连接，或使用新的访问密钥。' : '使用网关的访问密钥，查看委托和可用资源。'}
+            </p>
+          </div>
 
-            <form
-              className="grid gap-4"
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (!mutation.isPending) mutation.mutate()
-              }}
-            >
-              <div className="grid gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Label>连接目标</Label>
+          {hasProfiles && (
+            <section aria-label="已保存的连接档案" className="mb-5 grid max-h-44 gap-1.5 overflow-y-auto p-0.5">
+              {profiles.map(profile => (
+                <Surface className="flex min-w-0 items-center gap-1 pr-1" key={profile.id} variant="recessed">
                   <Button
-                    className="h-auto px-1.5 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+                    className="h-auto min-w-0 flex-1 justify-start px-3 py-2.5 text-left [&_.j-btn-content]:min-w-0 [&_.j-btn-content]:flex-1"
                     disabled={mutation.isPending}
-                    onClick={() => {
-                      if (remoteOpen) {
-                        setBaseUrl('')
-                        setShowRemoteUrl(false)
-                      } else {
-                        setShowRemoteUrl(true)
-                      }
-                      if (!mutation.isPending) mutation.reset()
-                    }}
-                    size="xs"
-                    type="button"
+                    onClick={() => switchTo(profile.name)}
+                    title={`使用 ${profile.name} · ${profile.baseUrl || window.location.origin}`}
                     variant="ghost"
                   >
-                    <Globe className="size-3" />
-                    {remoteOpen ? '切回当前同源网关' : '改用远程网关地址'}
+                    <KeyRound className="mr-1 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm">{profile.name}</span>
+                      <span className="mt-0.5 block truncate font-mono text-xs font-normal text-muted-foreground">
+                        {endpointLabel(profile.baseUrl)}
+                      </span>
+                    </span>
+                    <ArrowRight className="text-muted-foreground" />
                   </Button>
-                </div>
-
-                {!remoteOpen
-                  ? (
-                      <Surface className="flex min-w-0 items-center gap-3 rounded-[10px] px-3 py-2.5" variant="recessed">
-                        <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-foreground shadow-[var(--juice-shadow-pill)]">
-                          <Network className="size-3.5" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-medium text-foreground">当前同源网关</span>
-                          <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground">
-                            {window.location.origin}
-                          </span>
-                        </span>
-                        <Badge variant="ok">同源</Badge>
-                      </Surface>
-                    )
-                  : (
-                      <div className="grid gap-1.5">
-                        <Label className="sr-only" htmlFor="baseUrl">其他网关地址</Label>
-                        <Input
-                          autoComplete="url"
-                          className="h-10 font-mono text-sm"
-                          disabled={mutation.isPending}
-                          id="baseUrl"
-                          onChange={(event) => {
-                            setBaseUrl(event.target.value)
-                            if (!mutation.isPending) mutation.reset()
-                          }}
-                          placeholder="https://gateway.example.com"
-                          spellCheck={false}
-                          value={baseUrl}
-                        />
-                        <p className="text-xs text-muted-foreground">跨域连接需要目标网关允许当前来源的 CORS 请求。</p>
-                      </div>
+                  <ConfirmAction
+                    actionLabel="删除档案"
+                    description="将清除此浏览器保存的密钥、收藏和调用历史。网关上的密钥仍然有效。"
+                    onConfirm={() => removeProfile(profile.name)}
+                    title={`删除本机档案「${profile.name}」？`}
+                    trigger={(
+                      <Button
+                        aria-label={`删除档案 ${profile.name}`}
+                        className="text-muted-foreground hover:text-destructive"
+                        disabled={mutation.isPending}
+                        size="icon"
+                        variant="ghost"
+                      >
+                        <X />
+                      </Button>
                     )}
-              </div>
+                  />
+                </Surface>
+              ))}
+            </section>
+          )}
 
-              <MaskedSecretField
-                aria-describedby={error ? 'connection-note login-error' : 'connection-note'}
-                aria-invalid={Boolean(error)}
-                autoComplete="off"
-                className="font-mono text-sm"
-                disabled={mutation.isPending}
-                hideLabel="隐藏密钥"
-                id="sk"
-                label="访问密钥（Secret Key）"
-                onChange={(event) => {
-                  setSk(event.target.value)
-                  if (!mutation.isPending) mutation.reset()
-                }}
-                placeholder="tbk_…"
-                required
-                revealLabel="显示密钥"
-                value={sk}
-              />
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="profile">档案名</Label>
-                <Input
-                  autoComplete="off"
-                  className="h-10 font-mono text-sm"
+          <form
+            className="grid min-w-0 grid-cols-1 gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!mutation.isPending && sk.trim()) mutation.mutate()
+            }}
+          >
+            <div className="grid min-w-0 gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-medium">{remoteOpen ? '远程网关' : '当前网关'}</span>
+                <Button
+                  className="-mr-2 text-xs text-muted-foreground"
                   disabled={mutation.isPending}
-                  id="profile"
-                  onChange={(event) => {
-                    setName(event.target.value)
-                    if (!mutation.isPending) mutation.reset()
+                  onClick={() => {
+                    setBaseUrl('')
+                    setShowRemoteUrl(!remoteOpen)
+                    mutation.reset()
                   }}
-                  value={name}
-                />
-                <p className="text-xs text-muted-foreground">用于在本机区分多个网关或权限身份；同名档案会被更新。</p>
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <ArrowLeftRight />
+                  {remoteOpen ? '切回当前网关' : '切换网关'}
+                </Button>
               </div>
+              {remoteOpen
+                ? (
+                    <>
+                      <Label className="sr-only" htmlFor="baseUrl">其他网关地址</Label>
+                      <Input
+                        autoComplete="url"
+                        className="h-10 font-mono text-sm"
+                        disabled={mutation.isPending}
+                        id="baseUrl"
+                        onChange={(event) => {
+                          setBaseUrl(event.target.value)
+                          mutation.reset()
+                        }}
+                        placeholder="https://gateway.example.com"
+                        required
+                        spellCheck={false}
+                        type="url"
+                        value={baseUrl}
+                      />
+                      <p className="text-xs leading-5 text-muted-foreground">请确认地址可信，且网关允许来自本站的跨域请求。</p>
+                    </>
+                  )
+                : (
+                    <Surface className="flex min-w-0 items-center gap-2.5 px-3 py-2.5" variant="recessed">
+                      <Network className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="break-all font-mono text-[13px]">{window.location.origin}</span>
+                    </Surface>
+                  )}
+            </div>
 
-              <div className="flex items-start gap-2.5 py-1" id="connection-note">
-                {mutation.isPending
-                  ? <Spinner className="mt-0.5 shrink-0" size="xs" />
-                  : <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
-                <p aria-live="polite" className="min-w-0 text-xs leading-5 text-muted-foreground">
-                  {mutation.isPending
-                    ? (
-                        <>
-                          正在读取
-                          {' '}
-                          <span className="break-all font-mono text-foreground">
-                            {target}
-                            /~help
-                          </span>
-                          {' '}
-                          验证连接与权限…
-                        </>
-                      )
-                    : (
-                        <>仅读取 /~help 验证权限；凭据只保存在当前浏览器，请在受信任设备使用。</>
-                      )}
-                </p>
-              </div>
+            <MaskedSecretField
+              aria-describedby={error ? 'connection-note login-error' : 'connection-note'}
+              aria-invalid={Boolean(error)}
+              autoComplete="off"
+              className="font-mono text-sm"
+              disabled={mutation.isPending}
+              hideLabel="隐藏密钥"
+              id="sk"
+              label="访问密钥（Secret Key）"
+              onChange={(event) => {
+                setSk(event.target.value)
+                mutation.reset()
+              }}
+              placeholder="tbk_…"
+              required
+              revealLabel="显示密钥"
+              value={sk}
+            />
 
-              {error && (
-                <Alert id="login-error" role="alert" tone="danger">
-                  {connectionErrorMessage(error)}
-                </Alert>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="profile">档案名</Label>
+              <Input
+                autoComplete="off"
+                className="h-10 font-mono text-sm"
+                disabled={mutation.isPending}
+                id="profile"
+                onChange={(event) => {
+                  setName(event.target.value)
+                  mutation.reset()
+                }}
+                placeholder="default"
+                value={name}
+              />
+              {replacing && (
+                <p className="text-xs leading-5 text-warn" role="status">登录后会更新同名档案。换个名称可保留原连接。</p>
               )}
+            </div>
 
-              <Button
-                className="mt-1 w-full disabled:opacity-45"
-                disabled={mutation.isPending || sk.trim() === ''}
-                loading={mutation.isPending}
-                size="lg"
-                type="submit"
-              >
-                {!mutation.isPending && <KeyRound />}
-                {mutation.isPending ? '正在验证…' : '连接工作区'}
-                {!mutation.isPending && <ArrowRight className="ml-auto" />}
-              </Button>
-            </form>
-          </Card>
+            {error && (
+              <Alert id="login-error" role="alert" tone="danger">
+                {connectionErrorMessage(error)}
+              </Alert>
+            )}
+
+            <Button
+              className="mt-1 w-full gap-2 disabled:opacity-45"
+              disabled={mutation.isPending || !sk.trim() || (remoteOpen && usesSameOrigin)}
+              loading={mutation.isPending}
+              size="lg"
+              type="submit"
+            >
+              {mutation.isPending ? '正在验证…' : '进入工作台'}
+              {!mutation.isPending && <ArrowRight />}
+            </Button>
+          </form>
+        </Card>
+        <div className="mt-4 flex items-start justify-center gap-2 px-2 text-muted-foreground" id="connection-note">
+          {mutation.isPending ? <Spinner className="mt-0.5 shrink-0" size="xs" /> : <ShieldCheck className="mt-0.5 size-4 shrink-0" />}
+          <p aria-live="polite" className="min-w-0 text-xs leading-5">
+            {mutation.isPending
+              ? (
+                  <span className="break-all">
+                    正在读取
+                    {target}
+                    /~help 验证权限…
+                  </span>
+                )
+              : '密钥保存在当前浏览器中，请仅在可信设备上登录。'}
+          </p>
         </div>
       </main>
     </div>

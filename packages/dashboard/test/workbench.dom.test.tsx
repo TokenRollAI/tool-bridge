@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { SessionContext, type SessionState } from '@/lib/session-context'
 import { toggleFavorite } from '@/lib/favorites'
 import { historyScope } from '@/lib/history'
 
-const mocks = vi.hoisted(() => ({ useHelp: vi.fn(), useHistory: vi.fn(), useRegistryList: vi.fn(), useTree: vi.fn(), invoke: vi.fn() }))
-vi.mock('@/lib/queries', () => ({
+const mocks = vi.hoisted(() => ({ useHelp: vi.fn(), useHistory: vi.fn(), useRegistryList: vi.fn(), invoke: vi.fn() }))
+vi.mock('@/lib/queries', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/queries')>(),
   useHelp: mocks.useHelp,
   useHistory: mocks.useHistory,
   useRegistryList: mocks.useRegistryList,
-  useTree: mocks.useTree,
   useToolHelp: () => ({ isPending: false, isError: false }),
   useInvoke: () => ({ mutateAsync: mocks.invoke, isPending: false }),
   useInvalidate: () => vi.fn(),
@@ -21,35 +22,40 @@ vi.mock('@/components/add-tool/AddToolWizard', () => ({ AddToolWizard: ({ trigge
 import { WorkspacePage } from '../src/pages/WorkspacePage'
 import { ToolPage } from '../src/pages/ToolPage'
 
+let cache: QueryClient
 let session: SessionState
 let sequence = 0
 const tool = { path: 'team/weather', tool: 'forecast' }
 function app(state = session) {
   return (
-    <SessionContext.Provider value={state}>
-      <MemoryRouter>
-        <Routes>
-          <Route element={<WorkspacePage />} path="/" />
-          <Route element={<ToolPage />} path="/tools/*" />
-        </Routes>
-      </MemoryRouter>
-    </SessionContext.Provider>
+    <QueryClientProvider client={cache}>
+      <SessionContext.Provider value={{ ...state, conn: state.active }}>
+        <MemoryRouter>
+          <Routes>
+            <Route element={<WorkspacePage />} path="/" />
+            <Route element={<ToolPage />} path="/tools/*" />
+          </Routes>
+        </MemoryRouter>
+      </SessionContext.Provider>
+    </QueryClientProvider>
   )
 }
 
 describe('工作台到工具调用', () => {
   afterEach(() => {
     cleanup()
+    cache.clear()
     vi.unstubAllGlobals()
   })
   beforeEach(() => {
     vi.clearAllMocks()
+    cache = new QueryClient()
+    vi.stubGlobal('fetch', async () => Response.json({ items: [] }))
     const values = new Map<string, string>()
     vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) })
     session = { active: { id: `workbench-${sequence++}`, name: '测试连接', baseUrl: 'https://one.test', sk: 'test' }, revision: 1, profiles: [], conn: null, login: vi.fn(), logout: vi.fn(), removeProfile: vi.fn(), switchTo: vi.fn() }
     mocks.useHistory.mockReturnValue([])
     mocks.useRegistryList.mockReturnValue({ data: { items: [] }, isPending: false, isError: false })
-    mocks.useTree.mockReturnValue({ data: { path: '', kind: 'directory', children: [] }, isPending: false, isError: false })
     mocks.useHelp.mockReturnValue({ data: { node: { kind: 'tool' }, cmds: [{ name: 'forecast', path: '/actual/weather/forecast', scope: 'read' }] }, isPending: false, isError: false })
   })
 
