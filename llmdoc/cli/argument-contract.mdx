@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 Commander 全局参数、activity 启动、tb join、tb device invite、非交互确认、tb workspace、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
+description: tb CLI 参数与返回契约，含 Commander 全局参数、activity 启动、tb join、tb device invite、非交互确认、tb workspace、tb work track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
 kind: guide
 relations:
   requires:
@@ -40,6 +40,7 @@ code:
     - packages/cli/src/commands/help.ts
     - packages/cli/src/commands/discover.ts
     - packages/cli/src/commands/collaboration.ts
+    - packages/cli/src/commands/work.ts
     - packages/cli/src/commands/watch.ts
     - packages/cli/src/commands/workspace.ts
     - packages/cli/src/commands/activity.ts
@@ -178,6 +179,21 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 接收方先 `tb task claim`，再用原窗口 `complete` 或 `decline`。状态与越权边界见[任务委托](../protocol/agent-collaboration.mdx)。
 `verify:collaboration` 用 HTTPS 和两个接收窗口验证丢失回执恢复、竞争领取、交付和失联。
 
+### 按目标跟进已发出的委托
+
+- `tb work ls --json` 查看[当前身份的目标](../protocol/agent-collaboration.mdx#发起方私有跟进)与版本。`--attention` 只筛明细，计数仍覆盖所有可见目标。`--counts-only` 省略版本、目标和任务明细。`unavailable` 是不可见任务数。
+- `tb work track <goal> <ids...>` 添加或改组。`--follow-at` 接受带时区的 ISO 时间并转为 UTC，与 `--clear-follow` 互斥。省略两者保留已有安排。`tb work untrack <ids...>` 只移除个人跟进。
+- 先用 `tb task get <id>` 核对原报告，再用 `tb work review <id> <decision>`。已完成可记 `accepted` 或 `changes`，其余终态用 `checked`，撤销判断用 `open`。命令从跟进快照取状态与更新时间，不替用户审阅报告。
+- 上述三种写操作可加 `--if-revision <n>`（含 0），约束到先前看过的版本。
+- 写操作均先读快照。预读失败或版本不符时未发送变更。写入超时、断连或回执无法核实时保留 `outcome: 'unknown'`、`retryable: false`，不要自动重试。结果未知或冲突后用同一登录重查 `tb work ls --json`，验收前还要核实原报告。
+
+### 清除不可见跟进
+
+1. 先用完整的 `tb work ls` 核对可见任务和不可见数量。当 `unavailable > 0` 时提供确认指纹，文本输出给出带指纹的命令，`--json` 返回 `clearApproval`。`--attention`、`--counts-only`、工作空间简报和写入回执都不提供指纹。
+2. 确认永久移除全部不可见跟进及判断后，执行 `tb work clear-unavailable --if-revision <n> --confirm <clearApproval>`。两个参数均必填，`--confirm` 只接受 64 位小写十六进制指纹。原委托与报告保留。
+3. CLI 用当前登录密钥做 HMAC-SHA256，绑定网关地址、清单版本、不可见数量和排序后的全部可见任务 ID。写前重读并复核版本和指纹。仅顺序变化不影响确认。若可见任务发生替换，即使数量相同也会拒绝写入，须重新列出并确认。
+4. 通过后只向 `/~tasks/organize` 提交 `action: clearUnavailable`、`revision` 和完整可见 ID 集合 `keep`。网关独立核对版本和集合，防止预读后权限再次变化。
+
 ### 只读评审
 
 `tb delegate --project` 先按项目规则将短名或 URI 解析为明确的设备地址，再发起[核验项目评审](../protocol/agent-collaboration.mdx#核验项目评审)。
@@ -222,7 +238,7 @@ Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显�
 
 `tb workspace init` 离线创建模板，`plan --json` 预览[工作空间清单](workspace.mdx#从共享清单到本机绑定)。核对目录、登录和资源后，`apply --approve` 只接受本次预览的非空 `approval`，不能用通用确认参数代替。
 `tb activity record <标签>` 从 stdin 接收单个 Hook 或 `{session,state}` JSON（64 KiB、3 秒上限），成功时静默，失败不回显输入。`tb activity report <标签> --json` 只读[本机快照](workspace.mdx#管理者模板与本机巡检)，不查询任务。
-`tb workspace brief` 默认按清单标签离线生成[简报](workspace.mdx#工作空间简报与快照分享)。`--counts-only` 可独立使用，`--pages` 必须配合 `--tasks`，越界或缺少依赖时在联网前拒绝。两箱中任一读取失败或游标循环时返回 `unavailable`。正常分页未读完时仍返回已加载项的统计，检查 `tasks.more` 和 `tasks.counts.unresolved` 判断覆盖范围。
+`tb workspace brief` 默认按清单标签离线生成[简报](workspace.mdx#工作空间简报与快照分享)。`--work` 读取当前登录的跟进目标，`--tasks` 读取收发箱，可分别或一起使用。`--counts-only` 可独立使用，`--pages` 必须配合 `--tasks`，越界或缺少依赖时在联网前拒绝。两箱中任一读取失败或游标循环时返回 `unavailable`。正常分页未读完时仍返回已加载项的统计，检查 `tasks.more` 和 `tasks.counts.unresolved` 判断覆盖范围。
 
 `tb workspace bind` 把共享项目或资源 URI 关联到本机目录。现有 Codex 或 Pi 通过[工作区只读工具](workspace.mdx)使用它们。
 CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目相对路径，`unbind` 仅移除当前目录自己的关联。
