@@ -196,7 +196,9 @@ describe('设备配对审批', () => {
     expect(screen.getByText('device/macbook')).toBeTruthy()
     expect(screen.getByText('2 小时')).toBeTruthy()
     expect(screen.getByText(userCode)).toBeTruthy()
-    expect(screen.getByText(/只批准你自己发起的配对/)).toBe(document.activeElement)
+    // The approval button is committed before the effect moves focus to the warning.
+    const warning = screen.getByText(/只批准你自己发起的配对/)
+    await waitFor(() => expect(document.activeElement).toBe(warning))
     expect(screen.getByText(/不会自动共享文件或命令/)).toBeTruthy()
     fireEvent.click(approve)
     await screen.findByText(/等待设备领取凭据/)
