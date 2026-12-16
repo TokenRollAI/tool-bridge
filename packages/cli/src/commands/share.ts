@@ -10,8 +10,8 @@ import {
   revokeProjectGrant,
   saveProjectGrant,
 } from '../project/grants'
+import { deviceApiTarget, deviceGateway, devicePairing } from '../pairingCredentials'
 import { parsePositiveInt, resolveTarget, withGlobalOpts } from '../args'
-import { deviceApiTarget, deviceGateway } from '../pairingCredentials'
 import { projectNameSchema, projectOrigin } from '../project/address'
 import { printJson, printLine } from '../output'
 import { resolveDeviceId } from '../deviceId'
@@ -123,6 +123,9 @@ function addShareCommand() {
         expiresAt = new Date(Date.now() + 1000 * seconds).toISOString()
       }
       const { origin, deviceId } = target(opts)
+      if (devicePairing(origin, deviceId)?.access) {
+        throw new CliError('This pairing is for shell or filesystem access. Choose a separate project device with --device-id.', 'permission_denied')
+      }
       const { keyId, uri } = await resolveRecipient(opts.to, origin, opts)
       const grant = await saveProjectGrant(origin, deviceId, {
         name, root, keyId, editable: Boolean(opts.edit),

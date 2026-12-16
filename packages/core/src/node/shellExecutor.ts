@@ -50,19 +50,29 @@ export interface ShellExecutorOptions {
   defaultTimeoutMs?: number
   /** 单流输出上限;缺省 SHELL_OUTPUT_LIMIT_BYTES。 */
   maxOutputBytes?: number
+  /** Device-code approvals use literal executable names and a limited child environment. */
+  pairedAccess?: boolean
   /** 单测注入;缺省 node:child_process.spawn。 */
   spawn?: SpawnFn
 }
 
 export type ShellExecutor = (command: string, opts?: ShellExecOptions) => Promise<ShellExecResult>
 
+function shellEnvironment() {
+  return Object.fromEntries(['HOME', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'USER', 'LOGNAME', 'TZ']
+    .flatMap(name => process.env[name] === undefined ? [] : [[name, process.env[name]!]]))
+}
+
 export function createShellExecutor(opts: ShellExecutorOptions = {}): ShellExecutor {
-  const spawn: SpawnFn = opts.spawn ?? ((command, spawnOpts) => nodeSpawn(command, spawnOpts))
+  const spawn: SpawnFn = opts.spawn ?? ((command, spawnOpts) => nodeSpawn(command, {
+    ...spawnOpts,
+    ...(opts.pairedAccess && { env: shellEnvironment() }),
+  }))
   const limit = opts.maxOutputBytes ?? SHELL_OUTPUT_LIMIT_BYTES
   const defaultTimeoutMs = opts.defaultTimeoutMs ?? SHELL_EXEC_DEFAULT_TIMEOUT_MS
 
   return async (command, execOpts = {}) => {
-    if (!isCommandAllowed(command, opts.allow)) {
+    if (!isCommandAllowed(command, opts.allow, { literalName: opts.pairedAccess })) {
       throw new TBError(
         'permission_denied',
         `command not in allowlist — ${describeAllow(opts.allow)}`,
@@ -100,8 +110,7 @@ export function createShellSessionBinding(path: string, allow?: string[]): Proce
         executable: command,
         argv: [],
         shell: true,
-        env: Object.fromEntries(['HOME', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'USER', 'LOGNAME', 'TZ']
-          .flatMap(name => process.env[name] === undefined ? [] : [[name, process.env[name]!]])),
+        env: shellEnvironment(),
         ...(input.cwd === undefined ? {} : { cwd: input.cwd as string }),
       }
     },

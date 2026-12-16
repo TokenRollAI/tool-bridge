@@ -1,6 +1,8 @@
-import { lstatSync, mkdirSync, readFileSync } from 'node:fs'
+import type { PairingAccess } from '@tool-bridge/sdk/client'
+import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { pairingAccessSchema } from '@tool-bridge/core/protocol'
 import writeFileAtomic from 'write-file-atomic'
-import { dirname, join } from 'node:path'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod/v4'
 import { projectNameSchema, projectOrigin } from './project/address'
@@ -15,10 +17,67 @@ const credential = z.strictObject({
   keyId: z.uuid(),
   secret: z.string().regex(/^[A-Za-z0-9_-]+$/),
   expiresAt: z.iso.datetime({ offset: true }).optional(),
+  access: pairingAccessSchema.optional(),
 })
 export type DevicePairing = z.infer<typeof credential>
 const storage = z.strictObject({ version: z.literal(1), devices: z.array(credential) })
   .refine(({ devices }) => new Set(devices.map(d => d.origin + '/' + d.deviceId)).size === devices.length)
+
+export function effectivePairingUser(): PairingAccess['runAs'] {
+  const uid = process.geteuid?.()
+  if (uid === undefined) {
+    throw new CliError('Pairing with shell or files requires a detectable effective user ID.', 'permission_denied')
+  }
+  return uid === 0 ? 'root' : 'user'
+}
+
+export function pairingRoot(path: string): string {
+  try {
+    if (isAbsolute(path)) {
+      const root = realpathSync(path)
+      if (lstatSync(root).isDirectory()) return root
+    }
+  } catch {
+    // Avoid echoing private paths from native filesystem errors.
+  }
+  throw new CliError('Each --fs must be an absolute path to an existing directory.', 'invalid_argument')
+}
+
+// A new device may have no config directory yet. Resolve the existing parent
+// before checking for overlap, including when XDG_CONFIG_HOME names a symlink.
+function realConfigDir() {
+  const config = configDir()
+  if (!isAbsolute(config)) throw new CliError('Use an absolute XDG_CONFIG_HOME.', 'invalid_argument')
+  let parent = config
+  for (;;) {
+    try {
+      return join(realpathSync(parent), relative(parent, config))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === dirname(parent)) {
+        throw new CliError('Cannot verify the Tool Bridge configuration directory.', 'unavailable')
+      }
+      parent = dirname(parent)
+    }
+  }
+}
+
+export function checkedPairingAccess(input: unknown): PairingAccess {
+  const result = pairingAccessSchema.safeParse(input)
+  if (!result.success) throw new CliError('Use distinct command names or a single "*", and distinct absolute directories other than /.', 'invalid_argument')
+  const access = result.data
+  if (access.runAs !== effectivePairingUser()) {
+    throw new CliError('The runtime user differs from the approved pairing.', 'permission_denied')
+  }
+  if (access.fs) {
+    const config = realConfigDir()
+    for (const root of access.fs.roots) {
+      if (root !== pairingRoot(root) || root === config || root.startsWith(config + sep) || config.startsWith(root + sep)) {
+        throw new CliError('A paired directory must keep its real path and cannot overlap Tool Bridge configuration.', 'permission_denied')
+      }
+    }
+  }
+  return access
+}
 
 function storeFile() {
   return join(configDir(), 'pairings', 'devices.json')

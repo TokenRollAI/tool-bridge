@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,6 +38,21 @@ afterAll(async () => {
 })
 
 describe('构造', () => {
+  it('pins approved physical directories and rejects redirected writes and replacements', async () => {
+    const root = await realpath(await mkdtemp(join(base, 'approved-')))
+    const store = new FsObjectStore([root], { pinRoots: true })
+    const key = root.split('/').at(-1) + '/entry.txt'
+    await symlink(join(outside, 'missing.txt'), join(root, 'entry.txt'))
+    await expect(store.put(key, new Uint8Array([1]))).rejects.toBeInstanceOf(Error)
+    await expect(realpath(join(outside, 'missing.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await rename(root, root + '-old')
+    await mkdir(root)
+    await writeFile(join(root, 'entry.txt'), 'replacement')
+    await expect(store.get(key)).rejects.toMatchObject({ code: 'permission_denied' })
+    await expect(store.list('')).rejects.toMatchObject({ code: 'permission_denied' })
+    await expect(store.delete(key)).rejects.toMatchObject({ code: 'permission_denied' })
+  })
+
   it('根 basename 冲突 → invalid_argument(正常应由 hello 校验先拒)', async () => {
     const other = join(base, 'nested', 'roota')
     await mkdir(other, { recursive: true })

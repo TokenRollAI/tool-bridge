@@ -29,6 +29,7 @@ import {
 } from '@tool-bridge/core/node'
 import WS, { type ClientOptions } from 'ws'
 import { assertDeviceSessionPaths, deviceSessionBindings, sessionExposeNodes } from './deviceSessions'
+import { checkedPairingAccess, effectivePairingUser } from './pairingCredentials'
 import { createFileDeviceOperationJournal } from './deviceMailboxJournal'
 import { createProjectRuntime } from './project/runtime'
 import { CliError } from './http'
@@ -129,11 +130,17 @@ export function startDeviceConnection(opts: DeviceConnectionOptions): DeviceConn
   if (opts.projects && (Object.keys(opts.expose).length || opts.mountPath || opts.commandProfiles?.length || opts.shellSessionPath)) {
     throw new CliError('Projects cannot be mixed with other exposures or custom mount paths')
   }
+  // Daemons re-open a frozen config in a new process. Recheck the effective
+  // user and real filesystem paths before accepting calls on that registration.
+  const access = opts.expose.runAs === undefined ? undefined : checkedPairingAccess(opts.expose)
+  if (access && (opts.mountPath !== undefined || opts.commandProfiles?.length || opts.shellSessionPath !== undefined)) {
+    throw new CliError('Paired access cannot be combined with custom paths, profiles or sessions.', 'permission_denied')
+  }
   let projects: ReturnType<typeof createProjectRuntime> | undefined
   const shell = opts.expose.shell === undefined
     ? undefined
-    : createShellExecutor({ allow: opts.expose.shell.allow ?? [] })
-  const store = opts.expose.fs === undefined ? undefined : new FsObjectStore(opts.expose.fs.roots)
+    : createShellExecutor({ allow: opts.expose.shell.allow ?? [], pairedAccess: !!access })
+  const store = opts.expose.fs === undefined ? undefined : new FsObjectStore(opts.expose.fs.roots, { pinRoots: !!access })
   const readOnly = opts.expose.fs?.readOnly ?? false
   const structured = new Map<string, ReturnType<typeof createStructuredCommandRuntime>>()
   for (const profile of opts.commandProfiles ?? []) {
@@ -194,6 +201,7 @@ export function startDeviceConnection(opts: DeviceConnectionOptions): DeviceConn
     const mount = slash < 0 ? call.path : call.path.slice(0, slash)
     const cmd = slash < 0 ? '' : call.path.slice(slash + 1)
     try {
+      if (access && effectivePairingUser() !== access.runAs) throw new TBError('permission_denied', 'The device user changed')
       if (projects) return await projects.invoke(mount, cmd, call)
       if (sessionPaths.has(mount)) {
         return await sessions.invoke(mount, cmd, call.arguments, {
@@ -319,6 +327,7 @@ export function startDeviceConnection(opts: DeviceConnectionOptions): DeviceConn
     baseUrl: opts.baseUrl,
     deviceId: opts.deviceId,
     expose: async () => {
+      if (access) checkedPairingAccess(access)
       if (!opts.projects) return expose
       // Re-read the saved roots at every handshake; never keep a stale project handler across reconnects.
       projects = undefined

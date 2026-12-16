@@ -1,15 +1,29 @@
-import type { PairingStartResult } from '@tool-bridge/sdk/client'
+import type { PairingStartInput, PairingStartResult } from '@tool-bridge/sdk/client'
+import { samePairingAccess } from '@tool-bridge/core/protocol'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pRetry from 'p-retry'
-import { type DevicePairing, pairingExpired, storePairing } from './pairingCredentials'
+import { checkedPairingAccess, type DevicePairing, pairingExpired, storePairing } from './pairingCredentials'
 import { CliError, withClient } from './http'
 import { printJson } from './output'
 
-export interface PairingRequest {
+export interface PairingRequest extends PairingStartInput {
   baseUrl: string
-  deviceId: string
   previous?: DevicePairing
-  ttlSeconds?: number
+}
+
+function describeAccess({ access }: PairingRequest) {
+  if (!access) return ['No files or shell are shared by pairing.']
+  const { fs, runAs, shell } = access
+  return [
+    `Running as ${runAs === 'root' ? 'root (UID 0)' : 'a non-root user'}.`,
+    ...(shell
+      ? [
+          shell.allow.includes('*') ? 'WARNING: authorized callers can execute ANY shell command.' : 'Allowed commands: ' + shell.allow.join(', '),
+          'Filesystem limits do not restrict shell commands.',
+        ]
+      : []),
+    ...(fs ? [`Files (${fs.readOnly ? 'read only' : 'read/write'}): ${JSON.stringify(fs.roots)}`] : []),
+  ]
 }
 
 async function collect(baseUrl: string, request: PairingStartResult, cancel: AbortSignal) {
@@ -59,6 +73,7 @@ async function collect(baseUrl: string, request: PairingStartResult, cancel: Abo
 
 export async function pairDevice(input: PairingRequest, json: boolean): Promise<DevicePairing> {
   const { baseUrl, deviceId, previous, ttlSeconds } = input
+  const access = input.access && checkedPairingAccess(input.access)
   const controller = new AbortController()
   const { signal } = controller
   const stop = () => controller.abort()
@@ -75,29 +90,32 @@ export async function pairDevice(input: PairingRequest, json: boolean): Promise<
       if (check.status !== 401) throw new CliError('Device pairing already saved. Omit --pair or choose another --device-id.', 'conflict')
     }
     const request = await withClient({ baseUrl, timeoutMs: 15_000 }, client =>
-      client.pairStart({ deviceId, ttlSeconds }, { signal }))
+      client.pairStart({ deviceId, ttlSeconds, access }, { signal }))
     const { expiresAt, userCode } = request
     const dashboard = baseUrl + '/ui/manage/devices?connect=1'
     const duration = ttlSeconds ? ttlSeconds + ' seconds' : 'until revoked'
     process.stderr.write([
-      `Pair ${deviceId} on ${baseUrl} (${duration}). No files or shell are shared by pairing.`,
+      `Pair ${deviceId} on ${baseUrl} (${duration}).`,
+      ...describeAccess(input),
       `Dashboard: ${dashboard}`,
       `On a trusted admin terminal for this gateway: tb device approve ${userCode}`,
       `Waiting until ${expiresAt}. Ctrl+C to stop waiting.`,
     ].join('\n') + '\n')
-    if (json) printJson({ event: 'pairing', baseUrl, dashboard, deviceId, userCode, expiresAt, ttlSeconds })
+    if (json) printJson({ event: 'pairing', baseUrl, dashboard, deviceId, userCode, expiresAt, ttlSeconds, access })
     const issued = await collect(baseUrl, request, signal)
-    if (issued.deviceId !== deviceId || !!issued.expiresAt !== !!ttlSeconds
+    if (!samePairingAccess(access, issued.access) || issued.deviceId !== deviceId || !!issued.expiresAt !== !!ttlSeconds
       || (issued.expiresAt && (Date.parse(issued.expiresAt) <= Date.now()
         || Date.parse(issued.expiresAt) > Date.now() + ttlSeconds! * 1000 + 5000))) {
-      throw new CliError('Unexpected device identity or lifetime. Review the issued key with the administrator.', 'conflict')
+      throw new CliError('Unexpected device identity, access or lifetime. Review the issued key with the administrator.', 'conflict')
     }
     const { keyId, secret } = issued
-    const pairing = { deviceId, origin: baseUrl, keyId, secret, expiresAt: issued.expiresAt }
+    const pairing = { deviceId, origin: baseUrl, keyId, secret, expiresAt: issued.expiresAt, access: access && checkedPairingAccess(access) }
     storePairing(pairing, previous?.keyId)
     if (json) printJson({ event: 'paired', baseUrl, deviceId, keyId, expiresAt: issued.expiresAt })
     else process.stderr.write(`Device pairing saved for ${deviceId} (key ${keyId}). Connecting…\n`)
-    if (!json && !ttlSeconds && process.platform === 'linux') {
+    if (!json && access) {
+      process.stderr.write('To reconnect, repeat the approved --allow and --fs options without --pair or --ttl. Omitting them opens an empty connection.\n')
+    } else if (!json && !ttlSeconds && process.platform === 'linux' && process.geteuid?.() !== 0) {
       process.stderr.write(`For a persistent connection without shares, stop this process and run tb daemon install --device-id ${deviceId} --base-url '${baseUrl}'\n`)
     }
     return pairing

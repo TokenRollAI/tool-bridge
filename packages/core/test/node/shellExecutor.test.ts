@@ -24,6 +24,24 @@ afterAll(async () => {
 })
 
 describe('真实 spawn(shell:true)', () => {
+  it('does not pass the launching terminal credentials to a paired shell', async () => {
+    vi.stubEnv('TB_SK', 'synthetic-actor')
+    vi.stubEnv('OTHER_API_KEY', 'synthetic-other')
+    try {
+      const run = createShellExecutor({ allow: ['*'], pairedAccess: true })
+      const result = await run('printf "%s" "$TB_SK$OTHER_API_KEY"')
+      expect(result).toMatchObject({ stdout: '', exitCode: 0 })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('requires a literal approved name on PATH for a restricted paired shell', async () => {
+    const run = createShellExecutor({ allow: ['echo'], pairedAccess: true })
+    await expect(run('echo ok')).resolves.toMatchObject({ exitCode: 0 })
+    await expect(run('/bin/echo hi')).rejects.toMatchObject({ code: 'permission_denied' })
+  })
+
   it('echo → stdout 聚合,exitCode 0', async () => {
     const exec = createShellExecutor({ allow: ['echo'] })
     const result = await exec('echo hi')

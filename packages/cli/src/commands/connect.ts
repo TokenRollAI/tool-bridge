@@ -4,11 +4,15 @@ import {
   parseStructuredCommandProfile,
   type StructuredCommandProfile,
 } from '@tool-bridge/core/node'
+import { samePairingAccess } from '@tool-bridge/core/protocol'
 import { pairingOrigin } from '@tool-bridge/sdk/client'
 import { Command, type OptionValues } from 'commander'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { deviceGateway, devicePairing, implicitKeyGateway, pairingExpired } from '../pairingCredentials'
+import {
+  checkedPairingAccess, deviceGateway, devicePairing, effectivePairingUser,
+  implicitKeyGateway, pairingExpired, pairingRoot,
+} from '../pairingCredentials'
 import { assertDeviceSessionPaths, deviceSessionBindings, sessionExposeNodes } from '../deviceSessions'
 import { projectNameSchema, projectOrigin } from '../project/address'
 import { collect, parsePositiveInt, withGlobalOpts } from '../args'
@@ -136,6 +140,22 @@ export function buildExpose(
   return expose
 }
 
+// Only explicitly requested capabilities enter the approval. In particular,
+// FS-only pairing must not implicitly register an empty Shell node.
+function requestedPairingAccess(args: ConnectArgs) {
+  const allow = asArray(args.allow)
+  const roots = asArray(args.fs)
+  if (args.path !== undefined || args.shellSessionPath !== undefined || asArray(args.commandProfile).length) {
+    throw new CliError('Device pairing cannot include custom paths, command profiles or shell sessions.', 'invalid_argument')
+  }
+  if (!allow.length && !roots.length) return
+  return checkedPairingAccess({
+    runAs: effectivePairingUser(),
+    ...(allow.length && { shell: { allow } }),
+    ...(roots.length && { fs: { roots: roots.map(pairingRoot), readOnly: Boolean(args.fsReadonly) } }),
+  })
+}
+
 /** 前台 connect 与 daemon install 共用的参数/目标解析，避免安全语义漂移。 */
 function resolveConnection(args: ConnectArgs): PreparedConnect | PairingRequest {
   if (args.timeout !== undefined) {
@@ -179,12 +199,18 @@ function resolveConnection(args: ConnectArgs): PreparedConnect | PairingRequest 
   }
   const sk = args.sk ?? process.env.TB_SK ?? profileKey
   if (requestPair || useSaved || !sk) {
-    if (legacyExposure) throw new CliError('Device pairing permits only --projects or an empty connection. Supply a dedicated --sk for legacy exposures.')
+    if (legacyExposure && !requestPair && !useSaved) {
+      throw new CliError('Use --pair to request shell or files, or supply a dedicated device key.', 'permission_denied')
+    }
     const origin = projectOrigin(baseUrl)
+    const access = requestedPairingAccess(args)
     if (!requestPair && useSaved) {
       if (pairingExpired(saved)) throw new CliError('Device pairing expired. Run tb connect --pair to request a new one.', 'permission_denied')
+      if ((args.projects && saved.access) || (access && !samePairingAccess(access, saved.access))) {
+        throw new CliError('These permissions differ from the saved pairing. Use the approved options or request a new pairing under another --device-id.', 'permission_denied')
+      }
       return {
-        baseUrl: origin, deviceId, sk: saved.secret, expose: {},
+        baseUrl: origin, deviceId, sk: saved.secret, expose: access ?? {},
         ...(saved.expiresAt ? { pairingExpiresAt: saved.expiresAt } : {}),
         ...(args.projects ? { projects: true } : {}),
       }
@@ -193,7 +219,7 @@ function resolveConnection(args: ConnectArgs): PreparedConnect | PairingRequest 
       throw new CliError('Pair without --projects first. Then run tb share on this device and reconnect with --projects.', 'invalid_argument')
     }
     if (!projectNameSchema.safeParse(deviceId).success) throw new CliError('Choose a --device-id of 1–63 letters, digits, dots, dashes or underscores starting with a letter or digit.')
-    return { baseUrl: origin, deviceId, ttlSeconds, previous: saved }
+    return { baseUrl: origin, deviceId, ttlSeconds, previous: saved, access }
   }
   if (args.projects) {
     return { projects: true, deviceId, baseUrl: projectOrigin(baseUrl), sk, expose: {} }
@@ -225,12 +251,12 @@ export async function runConnect(args: ConnectArgs): Promise<void> {
   if ('sk' in resolved) {
     prepared = resolved
   } else {
-    const { secret, expiresAt } = await pairDevice(resolved, asJson)
+    const { secret, expiresAt, access } = await pairDevice(resolved, asJson)
     prepared = {
       baseUrl: resolved.baseUrl,
       deviceId: resolved.deviceId,
       sk: secret,
-      expose: {},
+      expose: access ?? {},
       ...(expiresAt ? { pairingExpiresAt: expiresAt } : {}),
     }
   }
@@ -255,10 +281,10 @@ export async function runConnect(args: ConnectArgs): Promise<void> {
 export function connectCommand() {
   return withDeviceConnectionGlobalOpts(new Command('connect'))
     .description(
-      'Connect a device. Without credentials request pairing, with no files or shell shared.',
+      'Connect a device. Pairing shares no files or shell unless explicitly requested and approved.',
     )
     .argument('[url]', 'Gateway base URL (mutually exclusive with --base-url)')
-    .option('--pair', 'Request pairing even when logged in. Ignore environment and profile keys.')
+    .option('--pair', 'Request approval for this device and any explicit --allow or --fs options. Ignore environment and profile keys.')
     .option('--ttl <seconds>', 'Request a temporary pairing for 60–86400 seconds (default: until revoked)')
     .option('--projects', 'Serve approved projects only (tb share). No general shell or fs.')
     .option('--device-id <id>', 'Override stable local device id')
@@ -285,6 +311,8 @@ export function connectCommand() {
 Examples:
   tb connect https://bridge.example --pair      # approve on another device
   tb connect https://bridge.example --ttl 7200  # two-hour pairing
+  tb connect https://bridge.example --pair --allow git --fs /srv/app --fs-readonly
+  tb connect https://bridge.example --pair --allow '*'  # any command as the current user, including root
   tb connect --projects                         # grants from tb share
   tb connect --allow git --allow npm            # shell restricted to git/npm
   tb connect --no-shell --fs ~/projects --fs-readonly

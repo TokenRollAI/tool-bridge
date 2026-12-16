@@ -189,6 +189,52 @@ describe('网关拒绝帧(error + close 1008)', () => {
 })
 
 describe('SDK device supervisor 的 Node adapter', () => {
+  it('fails before opening a socket if the daemon user or approved capabilities changed', () => {
+    vi.spyOn(process, 'geteuid').mockReturnValue(0)
+    const options = {
+      baseUrl: 'https://gw.example', sk: 'tbk_paired', deviceId: 'd-paired',
+      expose: { runAs: 'user' as const, shell: { allow: ['echo'] } },
+    }
+    expect(() => startDeviceConnection(options)).toThrow(/runtime user/)
+    vi.mocked(process.geteuid!).mockReturnValue(501)
+    expect(() => startDeviceConnection({ ...options, shellSessionPath: 'sessions' })).toThrow(/cannot be combined/)
+    expect(FakeWs.instances).toHaveLength(0)
+  })
+
+  it('advertises the paired role and keeps the ambient login out of shell calls', async () => {
+    const uid = vi.spyOn(process, 'geteuid').mockReturnValue(501)
+    vi.stubEnv('TB_SK', 'tbk_synthetic_login')
+    const handle = startDeviceConnection({
+      baseUrl: 'https://gw.example', sk: 'tbk_paired', deviceId: 'd-paired',
+      expose: { runAs: 'user', shell: { allow: ['*'] } },
+    })
+    try {
+      await vi.waitFor(() => expect(FakeWs.instances).toHaveLength(1))
+      const socket = FakeWs.instances[0]!
+      socket.dispatch('open', {})
+      const hello = JSON.parse(socket.sent[0]!)
+      expect(hello.expose).toMatchObject({ runAs: 'user', shell: { allow: ['*'] } })
+      expect(hello.expose).not.toHaveProperty('fs')
+      socket.dispatch('message', { data: JSON.stringify({ type: 'ready', mountPath: 'device/d-paired' }) })
+      await handle.ready
+      const invoke = async (id: string) => {
+        socket.sent.splice(0)
+        socket.dispatch('message', { data: JSON.stringify({
+          type: 'call', id, path: 'shell/exec', arguments: { command: 'printf "%s" "${TB_SK-unset}"' },
+        }) })
+        await vi.waitFor(() => expect(socket.sent).toHaveLength(1))
+        return JSON.parse(socket.sent[0]!)
+      }
+      expect(await invoke('a')).toMatchObject({ ok: true, value: { stdout: 'unset' } })
+      uid.mockReturnValue(0)
+      expect(await invoke('b')).toMatchObject({ ok: false, error: { code: 'permission_denied' } })
+    } finally {
+      vi.unstubAllEnvs()
+      handle.close()
+      await handle.closed
+    }
+  })
+
   it('ends a temporary foreground connection at its deadline, even when idle', async () => {
     vi.useFakeTimers()
     try {

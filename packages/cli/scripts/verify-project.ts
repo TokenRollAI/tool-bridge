@@ -1,5 +1,5 @@
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { getRequestListener } from '@hono/node-server'
 import { Client } from '@modelcontextprotocol/client'
 import { execFile, spawn } from 'node:child_process'
@@ -110,6 +110,39 @@ try {
     await run(['login', '--profile', 'device'], manual.secret)
     await waitFor(start('manual', ['--allow', 'echo'], config(manual.secret)).stdout, /^connected manual -> device\/manual$/)
     await stop()
+
+    // Exercise device-code access independently of project grants. Only the
+    // administrator sees the decision. The device has no prior login.
+    const share = await realpath(await mkdtemp(join(dir, 'shared-')))
+    await writeFile(join(share, 'sample.txt'), 'device-only')
+    const options = ['--allow', '*', '--fs', share, '--fs-readonly']
+    const accessDevice = start('paired-shell', [baseUrl, '--pair', ...options], unpaired)
+    const accessCode = await waitFor(accessDevice.stderr, /tb device approve ([A-Z2-9]{4}-[A-Z2-9]{4})$/)
+    assert(accessCode)
+    const inspected = await admin(['device', 'inspect', accessCode])
+    assert.deepEqual(inspected.access, {
+      runAs: process.geteuid?.() === 0 ? 'root' : 'user', shell: { allow: ['*'] }, fs: { roots: [share], readOnly: true },
+    })
+    await assert.rejects(admin(['device', 'approve', accessCode, '--yes']))
+    await admin(['device', 'approve', accessCode, '--yes', '--request-id', inspected.requestId])
+    await waitFor(accessDevice.stdout, /^connected paired-shell -> device\/paired-shell$/)
+    const shell = ['call', 'device/paired-shell/shell/exec', JSON.stringify({ command: 'id -u' })]
+    const targetFile = basename(share) + '/sample.txt'
+    assert.equal((await admin(shell)).stdout.trim(), String(process.geteuid?.()))
+    await assert.rejects(run(shell))
+    assert.equal((await admin(['call', 'device/paired-shell/fs/get', JSON.stringify({ path: targetFile })])).content, 'device-only')
+    await assert.rejects(admin(['call', 'device/paired-shell/fs/write', JSON.stringify({
+      path: targetFile, entry: { content: 'not allowed', contentType: 'text/plain' },
+    })]))
+    assert.equal(await readFile(join(share, 'sample.txt'), 'utf8'), 'device-only')
+    await stop()
+    await waitFor(start('paired-shell', [baseUrl, ...options], unpaired).stdout, /^connected paired-shell -> device\/paired-shell$/)
+    assert.equal((await admin(shell)).stdout.trim(), String(process.geteuid?.()))
+    await stop()
+    await waitFor(start('paired-shell', [baseUrl], unpaired).stdout, /^connected paired-shell -> device\/paired-shell$/)
+    await assert.rejects(admin(shell))
+    await stop()
+    console.log('PASS: explicit device access, effective UID, read-only FS, caller checks, scoped and empty reconnect')
 
     // A fresh machine has neither a profile nor any TB_* variables. The public code alone goes to the administrator.
     const initial = start('mac', [baseUrl], unpaired)

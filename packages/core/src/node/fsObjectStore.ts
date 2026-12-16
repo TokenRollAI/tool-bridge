@@ -13,7 +13,8 @@
  * put 传入的 contentType 同样不持久化,读回以扩展名推断为准(与 storage/s3 的差异见文件语义)。
  */
 
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { type BigIntStats, lstatSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import {
   bytesToObjectStream,
@@ -93,8 +94,9 @@ interface ResolvedKey {
 export class FsObjectStore implements ObjectStore {
   /** root basename → root 绝对路径。 */
   private readonly rootsByBase = new Map<string, string>()
+  private readonly pins = new Map<string, BigIntStats>()
 
-  constructor(roots: string[]) {
+  constructor(roots: string[], options: { pinRoots?: boolean } = {}) {
     if (roots.length === 0) {
       throw new TBError('invalid_argument', 'FsObjectStore: roots 不能为空')
     }
@@ -106,6 +108,13 @@ export class FsObjectStore implements ObjectStore {
       }
       if (this.rootsByBase.has(base)) {
         throw new TBError('invalid_argument', `FsObjectStore: 根 basename 冲突 '${base}'`)
+      }
+      if (options.pinRoots) {
+        const identity = lstatSync(abs, { bigint: true })
+        if (!identity.isDirectory() || abs !== root || realpathSync(abs) !== abs) {
+          throw new TBError('permission_denied', 'Expected the approved physical directory')
+        }
+        this.pins.set(abs, identity)
       }
       this.rootsByBase.set(base, abs)
     }
@@ -192,6 +201,7 @@ export class FsObjectStore implements ObjectStore {
       // 剪枝:该根的所有 key 均以 `${base}/` 开头,与 prefix 无交集则跳过
       const rootPrefix = `${base}/`
       if (!rootPrefix.startsWith(prefix) && !prefix.startsWith(rootPrefix)) continue
+      if (this.pins.size) await this.verifyRoot(root)
       let names: string[]
       try {
         names = (await readdir(root, { recursive: true })) as string[]
@@ -215,6 +225,7 @@ export class FsObjectStore implements ObjectStore {
         }
       }
     }
+    for (const root of this.pins.keys()) await this.verifyRoot(root)
     files.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     // delimiter 折叠 + cursor 分页:与 MemoryObjectStore 同一套语义(sortKey 字典序)
     const entries: Array<{ item: ObjectMeta | { prefix: string }, sortKey: string }> = []
@@ -261,6 +272,19 @@ export class FsObjectStore implements ObjectStore {
     return { root, rel, full: join(root, ...rel.split('/')), key: normalized }
   }
 
+  private async verifyRoot(root: string) {
+    const pin = this.pins.get(root)
+    const physical = await realpath(root)
+    if (pin) {
+      const current = await lstat(root, { bigint: true })
+      if (physical !== root || !current.isDirectory() || current.dev !== pin.dev || current.ino !== pin.ino
+        || current.birthtimeNs !== pin.birthtimeNs) {
+        throw new TBError('permission_denied', 'Approved directory was replaced')
+      }
+    }
+    return physical
+  }
+
   /**
    * realpath-in-root:full 的最近存在祖先(含自身)realpath 必须仍在 root 的 realpath 内。
    * 字面判定挡不住 symlink——root 内的链接可指向根外,必须按解析后的真实路径判。
@@ -268,7 +292,7 @@ export class FsObjectStore implements ObjectStore {
   private async assertInRoot(root: string, full: string, key: string): Promise<void> {
     let rootReal: string
     try {
-      rootReal = await realpath(root)
+      rootReal = await this.verifyRoot(root)
     } catch (e) {
       if (isErrnoCode(e, 'ENOENT')) {
         throw new TBError('unavailable', `fs root 不存在:'${root}'`)
@@ -280,10 +304,19 @@ export class FsObjectStore implements ObjectStore {
       try {
         const real = await realpath(probe)
         if (real !== rootReal && !real.startsWith(rootReal + sep)) throw escapeError(key)
+        if (this.pins.size && real !== probe) throw escapeError(key)
         return
       } catch (e) {
         if (isTBError(e)) throw e
         if (!isErrnoCode(e, 'ENOENT')) throw e
+        // A dangling symlink still exists and a write through it can create
+        // a file outside the approved root. Only ascend over missing entries.
+        if (this.pins.size) {
+          const entry = await lstat(probe).catch((error: unknown) => {
+            if (!isErrnoCode(error, 'ENOENT')) throw error
+          })
+          if (entry) throw escapeError(key)
+        }
         const parent = dirname(probe)
         if (parent === probe) throw escapeError(key) // 走到文件系统根仍不存在:异常兜底
         probe = parent

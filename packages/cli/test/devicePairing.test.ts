@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
@@ -253,11 +253,97 @@ describe('paired connections', () => {
     }
   })
 
+  it('pairs a foreground root shell only on explicit approval, then requires the same options and effective role', async () => {
+    vi.stubEnv('TB_SK', personal)
+    const uid = vi.spyOn(process, 'geteuid').mockReturnValue(0)
+    const access = { runAs: 'root', shell: { allow: ['*'] } }
+    const fetcher = replies(start(), { ...issued, access })
+    expect(await invoke(...connect, '--pair', '--allow', '*')).toEqual({ ok: true })
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ deviceId, access })
+    for (const [, opts] of fetcher.mock.calls) expect(new Headers(opts?.headers).has('authorization')).toBe(false)
+    expect(output(process.stderr)).toContain('root (UID 0)')
+    expect(output(process.stderr)).toContain('ANY shell command')
+    expect(output(process.stderr)).not.toContain('tb daemon install')
+    expect(devicePairing(origin, deviceId)).toEqual({ ...saved, access })
+    expect(runDeviceConnection).toHaveBeenCalledWith(expect.objectContaining({ sk: secret, expose: access }))
+    expect(prepareConnect({ deviceId }).expose).toEqual({})
+    expect(prepareConnect({ deviceId, allow: '*' }).expose).toEqual(access)
+    expect(() => prepareConnect({ deviceId, allow: 'git' })).toThrow(/saved pairing/)
+    expect(() => prepareConnect({ deviceId, projects: true })).toThrow(/saved pairing/)
+    uid.mockReturnValue(501)
+    expect(() => prepareConnect({ deviceId, allow: '*' })).toThrow(/saved pairing/)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps filesystem-only access separate from shell and resolves actual directories before requesting approval', async () => {
+    vi.spyOn(process, 'geteuid').mockReturnValue(501)
+    const root = join(home, 'project files')
+    const alias = join(home, 'alias')
+    mkdirSync(root)
+    symlinkSync(root, alias, 'dir')
+    const access = { runAs: 'user', fs: { roots: [realpathSync(root)], readOnly: true } }
+    const fetcher = replies(start(), { ...issued, access })
+    expect(await invoke(...connect, '--pair', '--fs', alias, '--fs-readonly')).toEqual({ ok: true })
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ deviceId, access })
+    expect(runDeviceConnection).toHaveBeenCalledWith(expect.objectContaining({ sk: secret, expose: access }))
+    expect(prepareConnect({ deviceId, fs: root, fsReadonly: true }).expose).toEqual(access)
+    for (const args of [{ fs: root }, { fs: root, fsReadonly: true, allow: 'git' }, { allow: '*' }]) {
+      expect(() => prepareConnect({ deviceId, ...args })).toThrow(/saved pairing/)
+    }
+    rmSync(alias)
+    symlinkSync(configDir(), alias, 'dir')
+    expect(() => prepareConnect({ deviceId, fs: alias, fsReadonly: true })).toThrow(/overlap/)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('pairs temporary shell and directory access together and refuses to persist it as a daemon', async () => {
+    vi.spyOn(process, 'geteuid').mockReturnValue(501)
+    const root = join(home, 'src')
+    mkdirSync(root)
+    const access = { runAs: 'user', shell: { allow: ['git', 'rg'] }, fs: { roots: [realpathSync(root)], readOnly: false } }
+    const expiresAt = new Date(Date.now() + 60_000).toISOString()
+    const fetcher = replies(start(), { ...issued, access, expiresAt })
+    const flags = ['--allow', 'git', '--allow', 'rg', '--fs', root]
+    expect(await invoke(...connect, '--ttl', '60', ...flags)).toEqual({ ok: true })
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ deviceId, ttlSeconds: 60, access })
+    expect(runDeviceConnection).toHaveBeenCalledWith(expect.objectContaining({ pairingExpiresAt: expiresAt, expose: access }))
+    expect((await invoke('daemon', 'install', '--device-id', deviceId, ...flags)).ok).toBe(false)
+    expect(output()).toContain('Temporary pairings')
+  })
+
+  it('never accepts a missing, different or unrequested access receipt', async () => {
+    vi.spyOn(process, 'geteuid').mockReturnValue(501)
+    const access = { runAs: 'user', shell: { allow: ['git'] } }
+    const fetched = replies(start(), issued, start(), { ...issued, access: { ...access, runAs: 'root' } },
+      start(), { ...issued, access: { ...access, shell: { allow: ['*'] } } }, start(), { ...issued, access })
+    for (let i = 0; i < 3; i++) {
+      expect(await invoke(...connect, '--pair', '--allow', 'git')).toMatchObject({ code: 'conflict' })
+    }
+    expect(await invoke(...connect, '--pair')).toMatchObject({ code: 'conflict' })
+    expect(fetched).toHaveBeenCalledTimes(8)
+    expect(devicePairing(origin, deviceId)).toBeUndefined()
+    expect(runDeviceConnection).not.toHaveBeenCalled()
+  })
+
+  it('refuses to expose the pairing store even before it exists under an aliased config path', async () => {
+    const shared = join(home, 'shares')
+    const alias = join(home, 'config-link')
+    mkdirSync(shared)
+    symlinkSync(shared, alias, 'dir')
+    vi.stubEnv('XDG_CONFIG_HOME', join(alias, 'future'))
+    const fetcher = replies()
+    expect(await invoke(...connect, '--pair', '--fs', shared)).toMatchObject({ code: 'permission_denied' })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
   it('fails closed on mixed legacy exposures, invalid origins, private keys and out-of-range TTLs', async () => {
     const fetcher = replies()
     for (const options of [
-      ['--sk', 'x'], ['--allow', 'git'], ['--fs', home], ['--path', 'other'], ['--ttl', '59'], ['--ttl', '86401'],
+      ['--sk', 'x'], ['--allow', 'git', '--allow', '*'], ['--allow', 'git', '--projects'], ['--allow', 'git --help'],
+      ['--fs', home], ['--fs', '.'], ['--fs', '/'], ['--fs', join(home, 'missing')], ['--fs-readonly'],
+      ['--path', 'other'], ['--shell-session-path', 'jobs'], ['--command-profile', 'file'], ['--ttl', '59'], ['--ttl', '86401'],
     ]) expect((await invoke(...connect, '--pair', ...options)).ok).toBe(false)
+    expect((await invoke(...connect, '--allow', 'git')).ok).toBe(false)
     for (const url of ['http://bridge.example', 'https://bridge.example/a/..', 'https://u@bridge.example']) {
       expect((await invoke('connect', url, '--pair')).ok).toBe(false)
     }
@@ -299,6 +385,22 @@ describe('pairing decisions', () => {
   beforeEach(() => {
     vi.stubEnv('TB_BASE_URL', origin)
     vi.stubEnv('TB_SK', personal)
+  })
+
+  it('requires the reviewed request ID for automated access approvals and echoes the grant', async () => {
+    const access = { runAs: 'root', shell: { allow: ['*'] }, fs: { roots: ['/srv/code'], readOnly: true } }
+    const pending = { ...review(), access }
+    const fetcher = replies(pending, pending, pending, pending, { ...pending, status: 'approved' })
+    const cmd = ['device', 'approve', userCode]
+    expect(await invoke(...cmd)).toMatchObject({ code: 'permission_denied' })
+    expect(output()).toContain('root (UID 0)')
+    expect(output()).toContain('ALL commands')
+    expect(output()).toContain('/srv/code')
+    expect(await invoke(...cmd, '--yes')).toMatchObject({ code: 'permission_denied' })
+    expect(await invoke(...cmd, '--yes', '--request-id', randomUUID())).toMatchObject({ code: 'conflict' })
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(await invoke(...cmd, '--yes', '--request-id', pending.requestId)).toEqual({ ok: true })
+    expect(JSON.parse(String(fetcher.mock.calls[4]![1]?.body))).toEqual({ userCode, requestId: pending.requestId, access })
   })
 
   it.each(['approve', 'deny'])('inspects and pins the exact application before %s, requiring explicit automation consent', async (action) => {
