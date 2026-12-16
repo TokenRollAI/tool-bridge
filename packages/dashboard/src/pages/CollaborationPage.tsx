@@ -164,8 +164,10 @@ export function CollaborationPage() {
         <DelegateForm
           close={close}
           sent={() => {
+            // A recipient can also be the sender. Never refresh the previous
+            // inbox during navigation and briefly offer the wrong actions.
             setTab('sent')
-            refresh()
+            void cache.invalidateQueries({ queryKey: prefix, refetchType: tab === 'sent' ? 'active' : 'none' })
           }}
           to={panel.to}
         />
