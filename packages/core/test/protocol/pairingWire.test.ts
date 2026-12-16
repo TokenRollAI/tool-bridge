@@ -85,8 +85,8 @@ describe('device pairing wire', () => {
     }
   })
 
-  it('publishes the five POST operations with the correct authentication split and component references', () => {
-    for (const action of ['start', 'poll', 'inspect', 'approve', 'deny'] as const) {
+  it('publishes the pairing POST operations with the correct authentication split and component references', () => {
+    for (const action of ['start', 'poll', 'invite', 'inspect', 'approve', 'deny'] as const) {
       const { post } = fixedControlPlaneOpenApi.paths[`/~device/pair/${action}`]
       expect(post.security).toEqual(['start', 'poll'].includes(action) ? [] : [{ bearerAuth: [] }])
       expect(post.requestBody.required).toBe(true)

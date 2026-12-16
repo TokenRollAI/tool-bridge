@@ -22,6 +22,8 @@ export type {
   ToolBridgeClientOptions,
 } from './client'
 
+export { createDeviceInvite, type DeviceInvite } from './deviceInvite'
+
 export {
   createSetupClient,
   parseConfigUpdate,
@@ -131,6 +133,8 @@ export type { FixedControlPlaneOpenApi, NameSuggestion, NameSuggestionInput } fr
 
 export type {
   WireAction as Action,
+  DeviceInviteInput,
+  DeviceInviteResult,
   WireDeviceOperationDetail as DeviceOperationDetail,
   WireDeviceOperationListRequest as DeviceOperationListRequest,
   WireDeviceOperationState as DeviceOperationState,

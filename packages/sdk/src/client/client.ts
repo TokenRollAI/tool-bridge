@@ -6,6 +6,8 @@ import {
   agentResults,
   type AgentSession,
   type AgentTask,
+  type DeviceInviteInput,
+  type DeviceInviteResult,
   deviceOperationDetailSchema,
   deviceOperationIdentityRequestSchema,
   deviceOperationListRequestSchema,
@@ -287,6 +289,8 @@ export interface ToolBridgeClient {
   pairApprove(input: PairingDecisionInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
   pairDeny(input: PairingDenialInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
   pairInspect(input: PairingInspectInput, opts?: { signal?: AbortSignal }): Promise<PairingReview>
+  /** Authorize a single-use registration. Never cache the returned invitation. */
+  pairInvite(input: DeviceInviteInput, opts?: { expectedOrigin?: string, signal?: AbortSignal }): Promise<DeviceInviteResult>
   /** One poll only. The caller owns the waiting interval and cancellation. */
   pairPoll(input: PairingPollInput, opts?: { signal?: AbortSignal }): Promise<PairingPollResult>
   /** Starts a device-only flow without resolving or forwarding the client's credential. */
@@ -1051,6 +1055,10 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
       claim: (input, opts) => taskAction('claim', input, opts?.signal),
       complete: (input, opts) => taskAction('complete', input, opts?.signal),
       decline: (input, opts) => taskAction('decline', input, opts?.signal),
+    },
+    pairInvite: async (input, opts) => {
+      if (opts?.expectedOrigin !== undefined && opts.expectedOrigin !== pairingOrigin(configuredUrl)) throw invalidRequest()
+      return pair('invite', input, pairingResults.invite, opts?.signal)
     },
     pairStart: (input, opts) => pair('start', input, pairingResults.start, opts?.signal),
     pairPoll: (input, opts) => pair('poll', input, pairingResults.poll, opts?.signal),

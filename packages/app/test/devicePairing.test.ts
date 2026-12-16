@@ -56,7 +56,7 @@ describe('device pairing', () => {
       { pattern: '**', actions: ['read', 'write', 'call', 'register', 'admin'] },
       { pattern: 'system/sk', actions: ['admin'], effect: 'deny' },
     ] }, new Date().toISOString())
-    for (const action of ['inspect', 'approve', 'deny']) {
+    for (const action of ['invite', 'inspect', 'approve', 'deny']) {
       expect((await post(action, decision)).status).toBe(401)
       expect((await post(action, decision, secret)).status).toBe(403)
     }
@@ -64,6 +64,53 @@ describe('device pairing', () => {
     expect((await post('approve', { ...decision, requestId: crypto.randomUUID() }, TEST_ADMIN_SK)).status).toBe(409)
     expect((await post('approve', { ...decision, ttlSeconds: 100 }, TEST_ADMIN_SK)).status).toBe(400)
     expect(await poll()).toEqual({ status: 'pending', intervalSeconds: 3 })
+  })
+
+  it('reserves and approves an invitation atomically and issues one access-bound key on redemption', async () => {
+    const input = { deviceId, runAs: 'root', allow: ['*'], ttlSeconds: 120 }
+    const response = await post('invite', input, TEST_ADMIN_SK)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    const { userCode, inviteCode } = pairingResults.invite.parse(await response.json())
+    const review = await post('inspect', { userCode }, TEST_ADMIN_SK)
+    const access = { runAs: 'root', shell: { allow: ['*'] } }
+    expect(await review.json()).toMatchObject({ deviceId, status: 'approved', access, ttlSeconds: 120 })
+    expect((await keys.list()).items).toHaveLength(1)
+    const ledger = JSON.stringify(await tb.state.get(KEY_PAIRINGS))
+    for (const token of [userCode, inviteCode, TEST_ADMIN_SK]) expect(ledger).not.toContain(token)
+    expect((await post('invite', input, TEST_ADMIN_SK)).status).toBe(409)
+    advance(3)
+    const collect = async () => pairingResults.poll.parse(await (await post('poll', { deviceCode: inviteCode })).json())
+    const results = await Promise.all([collect(), collect()])
+    expect(results.map(r => r.status).sort()).toEqual(['consumed', 'issued'])
+    const issue = results.find(r => r.status === 'issued')!
+    expect(issue).toMatchObject({ deviceId, access, expiresAt: new Date(Date.now() + 120000).toISOString() })
+    expect(JSON.stringify(await tb.state.list(''))).not.toContain(issue.secret)
+    const key = await keys.get(issue.keyId)
+    expect(checkScopes(key.scopes, path + '/shell', 'register')).toBe(true)
+    expect(checkScopes(key.scopes, path + '/fs', 'register')).toBe(false)
+    expect((await post('invite', input, TEST_ADMIN_SK)).status).toBe(409)
+  })
+
+  it('expires unclaimed invites and denies redemption after the issuer loses admin', async () => {
+    const { secret, key } = await keys.write({
+      owner: 'user:issuer', scopes: [{ pattern: 'system/sk', actions: ['admin'] }],
+    }, new Date().toISOString())
+    const input = { deviceId, runAs: 'user' }
+    for (const bad of [{ allow: ['*', 'git'] }, { ttlSeconds: 1 }, { allow: [] }, { runAs: 'sudo' }, { approvedBy: 'x' }]) {
+      expect((await post('invite', { ...input, ...bad }, secret)).status).toBe(400)
+    }
+    const tooLong = Array.from({ length: 16 }, (_, n) => 'command' + n + 'x'.repeat(93))
+    expect((await post('invite', { ...input, allow: tooLong }, secret)).status).toBe(400)
+    const issue = async () => pairingResults.invite.parse(await (await post('invite', input, secret)).json())
+    const first = await issue()
+    advance(300)
+    expect(await (await post('poll', { deviceCode: first.inviteCode })).json()).toEqual({ status: 'expired' })
+    const second = await issue()
+    await keys.update(key.id, { disabled: true })
+    advance(3)
+    expect(await (await post('poll', { deviceCode: second.inviteCode })).json()).toEqual({ status: 'denied' })
+    expect((await keys.list()).items).toHaveLength(2)
   })
 
   it('requires bounded JSON and a secure target, including behind a configured TLS terminator', async () => {
