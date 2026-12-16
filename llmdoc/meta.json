@@ -26,8 +26,8 @@
       "verifiedAt": "2026-12-16T22:22:25.552Z"
     },
     "dashboard/canvas-architecture.mdx": {
-      "validatedRevision": "d204d0a4f00e02931bf542d36d53f489c6a04cec",
-      "verifiedAt": "2026-12-16T22:22:25.552Z"
+      "validatedRevision": "a9e61752210985f30274339269a1272bc9706c45",
+      "verifiedAt": "2026-12-16T22:28:20.668Z"
     },
     "device/device-daemon.mdx": {
       "validatedRevision": "fcf129b00aa56175eed099cac67459ebbda8c132",
@@ -98,8 +98,8 @@
       "verifiedAt": "2026-12-16T22:22:25.552Z"
     },
     "device/pairing.mdx": {
-      "validatedRevision": "d204d0a4f00e02931bf542d36d53f489c6a04cec",
-      "verifiedAt": "2026-12-16T22:22:25.552Z"
+      "validatedRevision": "a9e61752210985f30274339269a1272bc9706c45",
+      "verifiedAt": "2026-12-16T22:28:20.668Z"
     },
     "protocol/resource-discovery.mdx": {
       "validatedRevision": "d204d0a4f00e02931bf542d36d53f489c6a04cec",
