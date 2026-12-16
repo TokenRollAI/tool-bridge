@@ -1,10 +1,12 @@
 ---
-description: "Herdr 已有 Codex 和 Pi 窗口的工作区绑定。tb workspace bind、tb_workspace 本机 MCP、嵌套 Git 边界、登录与解绑继承、/~workspace 直读、按行续读和目录分页。"
+description: "工作空间 .tbconfig、tb workspace init/plan/apply 与 bind、管理者模板、Claude Hook 和 tb activity 本机巡检。Herdr、Codex 和 Pi 窗口的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
 kind: architecture
 relations:
   related:
     - cli/argument-contract.mdx
     - cli/agent-skill-integration.mdx
+    - dashboard/canvas-architecture.mdx
+    - protocol/agent-collaboration.mdx
     - protocol/resource-discovery.mdx
     - device/device-daemon.mdx
 code:
@@ -18,6 +20,31 @@ code:
     - packages/sdk/src/client/index.ts
     - packages/sdk/test/client/workspace.test.ts
     - packages/cli/src/commands/workspace.ts
+    - packages/cli/src/commands/activity.ts
+    - packages/cli/src/activity/input.ts
+    - packages/cli/src/activity/store.ts
+    - packages/cli/src/workspace/manifest.ts
+    - packages/cli/src/workspace/starter.ts
+    - packages/cli/src/workspace/starterFiles.ts
+    - packages/cli/examples/manager/.tbconfig
+    - packages/cli/examples/manager/README.md
+    - packages/cli/examples/manager/AGENTS.md
+    - packages/cli/examples/manager/CLAUDE.md
+    - packages/cli/examples/manager/GEMINI.md
+    - packages/cli/examples/manager/.agents/skills/tb-manager/SKILL.md
+    - packages/cli/examples/manager/.agents/subagents/worker.md
+    - packages/cli/examples/manager/.agents/subagents/reviewer.md
+    - packages/cli/examples/manager/.codex/agents/tb_worker.toml
+    - packages/cli/examples/manager/.codex/agents/tb_reviewer.toml
+    - packages/cli/examples/manager/adapters/claude/.claude-plugin/plugin.json
+    - packages/cli/examples/manager/adapters/claude/.mcp.json
+    - packages/cli/examples/manager/adapters/claude/agents/worker.md
+    - packages/cli/examples/manager/adapters/claude/agents/reviewer.md
+    - packages/cli/examples/manager/adapters/claude/hooks/hooks.json
+    - packages/cli/examples/manager/cron/manager.crontab
+    - packages/cli/examples/manager/scripts/brief.mjs
+    - packages/cli/test/workspaceStarter.test.ts
+    - packages/cli/test/activity.test.ts
     - packages/cli/src/config.ts
     - packages/cli/test/configProtection.test.ts
     - packages/cli/src/workspace/material.ts
@@ -36,35 +63,46 @@ code:
     - packages/cli/scripts/verify-project.ts
 ---
 
-# 在已有 Codex 或 Pi 窗口使用工作区资源
+# 工作空间声明、本机活动与只读资源
 
-Herdr 或用户原有的启动器管理窗口。Tool Bridge 按本机工作目录提供已选资源的只读入口。
-无需登记 Agent、开启收件箱、领取任务或另起常驻服务。宿主的原生文件和 Shell 工具仍操作本机。
+Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本机。Tool Bridge 按工作目录提供只读资源，无需登记 Agent、开启收件箱、领取任务或另起常驻服务。
+
+## 从共享清单到本机绑定
+
+`tb workspace init <新目录>` 离线生成管理者模板。已有仓库用 `init . --config-only`，只新建 `.tbconfig`，不覆盖文件或合并宿主指令。
+清单可以从 [Dashboard](../dashboard/canvas-architecture.mdx#工作台与工作空间) 导出。只接受最多 16 KiB 的普通文件，拒绝符号链接和多重硬链接。按 YAML 解析（兼容 JSON），仅含 `version: 1`、公开名称 `workspace` 和最多 24 个规范化后互异的资源 URI（`resources` 默认空）。清单不能指定登录、执行命令或安装 Hook。
+
+1. `tb workspace plan` 从物理目录向上找最近的清单，止于首个 Git 根。遇到无效清单立即停止。预览不联网，列出的资源尚未核实。登录完整、资源非空且无冲突时才给出 `approval`，用当前密钥对网关、规范化清单、物理根路径与目录实体、当前生效绑定记录 ID 做 HMAC。
+2. 若更近的本机绑定遮住清单根，或同根已有资源未列入清单，须先核对 `show`，调整清单或显式解绑。应用到子根可遮住继承的绑定，父记录保留。改动、清空或删除清单都不会自动改变绑定。
+3. `tb workspace apply --approve <approval>` 在发现前和保存锁内复查确认码。目录、登录、绑定或声明变化须重新预览。用执行者身份逐项精确发现，全部通过才在清单根合并写入。项目必须显式写 `device://<设备>/projects/<项目>`，即使 `context://` 别名只命中一个项目，也在读取项目 `info` 前拒绝，防止引入未经预览的设备。
+
+确认码只覆盖本机预览，远端登记身份和项目授权在应用时核实。绑定 Agent 地址不会登记身份、开会话或发起委托，实际[登记与协作](../protocol/agent-collaboration.mdx)须另获授权。
+
+## 管理者模板与本机巡检
+
+模板的 `tb-manager` 提供离线演练和分工指引。Codex 项目角色和 Claude 插件角色用于分工，权限仍由宿主与各自登录限制。`init` 不修改宿主设置。审查模板和 `tb` 路径后，可在模板根显式运行 `claude --plugin-dir ./adapters/claude`，本次加载角色、只读 MCP 和五个 Hook。
+
+- 模板把 `UserPromptSubmit`、`PostToolUse` 记为 `running`，`PermissionRequest` 记为 `waiting`，`Stop` 记为 `idle`，`SessionEnd` 记为 `ended`。解析器还接受其他事件，不能据此假定宿主已接入。
+- `tb activity record <标签>` 与 `report` 按本机配置目录和标签归组，独立于当前目录和网关登录。`init` 默认生成独立标签，`--name` 可显式同名共享。Hook 命令写入固定标签，改清单名称后需同步调整。
+- 私有快照跨标签共保留最近 512 个会话的最新状态，默认只存标签散列、按标签区分的会话散列、状态和本机接收时间。仅 `record --herdr` 可从本机环境取合法的 `HC_TERMINAL_ID` 作定位提示。忽略事件中的终端地址，不保存原文，不上传网关。
+- 仅 `running` 距上次更新严格超过阈值（默认 30 分钟）才标 `stale`。漏报或静默不能证明卡死，先向原窗口核实进度和网关回执，禁止自动重派。`scripts/brief.mjs --demo` 只读内置样例，真实巡检核对清单根后按标签取本机报告。cron 需单独配置，使用仓库外审过的私有脚本副本，避免定时执行项目改动。
 
 ## 一次配置与日常读取
 
-需要持久配置时，使用同一份 `tb login` 档案，只为选定宿主执行一条命令。
-
-- Codex 用 `codex mcp add tb_workspace -- tb workspace mcp`。
-- Pi 用 `pi mcp add tb_workspace --exposure direct -- tb workspace mcp`。
-
-在实际运行宿主的电脑上配置。若 Codex 未继承自定义配置目录，在 `--` 前加 `--env XDG_CONFIG_HOME="$XDG_CONFIG_HOME"`，不传密钥。
-在要关联的本机目录执行 `tb workspace bind bridge context://notes/plan.md skill://team/review`。
-从这里或子目录启动宿主即可，例如 `hc run --bg --cwd <目录> codex --no-daemon` 或 `hc run --bg --cwd <目录> pi`。
-已配置的窗口先调用 `tb_workspace` 的 `resources`，复用所列地址。没有该服务时，在同一目录用 `tb workspace show --json`。
-两者均只查本机关联。CLI 另显示根目录，其网关与身份可能受参数或环境变量覆盖，读取前须与宿主核对。
+在宿主机用同一份 `tb login` 档案配置选定宿主。Codex 用 `codex mcp add tb_workspace -- tb workspace mcp`，Pi 用 `pi mcp add tb_workspace --exposure direct -- tb workspace mcp`。若 Codex 未继承自定义配置目录，在 `--` 前加 `--env XDG_CONFIG_HOME="$XDG_CONFIG_HOME"`，不传密钥。
+应用清单或手动执行 `tb workspace bind bridge context://notes/plan.md skill://team/review` 后，从绑定根或子目录启动宿主。已有窗口调用 `tb_workspace` 的 `resources` 刷新地址。没有该服务时，在同一目录用 `tb workspace show --json`。两者只查本机关联，CLI 另显示根目录，读取前须核对参数或环境变量是否覆盖了宿主所用的网关和身份。
 
 ## 绑定与目录边界
 
 - 工作区根不能与 Tool Bridge 用户配置目录重叠。非 Windows 平台还保护系统 daemon 数据目录及其 systemd unit 文件。相同路径、祖先、后代及符号链接解析后的别名都受限。
   写入绑定、读取命中的旧记录和 `--forget-local` 都会复查。即使绑定后才发生重叠，也会停止解析，不能跳过该记录继承父目录。
-- 裸名只解析共享项目。完整 URI 走[精确发现](../protocol/resource-discovery.mdx)，单个地址可用 `--path` 消歧。
+- 手动 `bind` 的裸名只解析共享项目。完整 URI 走[精确发现](../protocol/resource-discovery.mdx)，单个地址可用 `--path` 消歧。
   有歧义、结果不完整或任一项失败时整批不保存。每个根最多 24 项。相同 URI 重复绑定同一目标不改变记录，改指其他目标须先解绑。
 - 项目须核对设备、标准路径与[当前目录授权](../device/device-daemon.mdx#设备端项目授权)，保存物理 URI 如 `device://mac/projects/bridge`、设备登记密钥 ID 和目录授权标识。
   列表中仍为 `kind: context`，以 `project: true` 区分。其他资源只绑定地址与身份，不在绑定时下载内容。
 - 从启动目录的真实路径向上找最近的记录，查到第一个含 `.git` 文件或目录的根为止。嵌套 Git 仓库不继承外层记录。
   子目录自行绑定后覆盖上级范围，不合并。记录损坏、目录被替换或身份不符时停止，不能跳到父级。
-- 写入只影响当前目录自己的记录。用 `tb workspace unbind <确切 URI>` 移除一项，`--all` 清空该根。远端授权不变。
+- 手动 `bind` 和 `unbind` 只影响当前目录自己的记录。用 `tb workspace unbind <确切 URI>` 移除一项，`--all` 清空该根。远端授权不变。
   清除最后一项可能恢复继承。普通解绑重新解析生效根，若继承父目录则显示父级项目与 URI，读取前先核对目标。
   遗失原登录时，`tb workspace unbind --all --forget-local` 只允许在原物理根删除本机记录，核对目录与文件实体。此时仅确认本地清除，需另用 `show` 查实际生效范围。
 - 记录在项目外的私有配置目录 `workspaces/`，按真实路径散列定位，持锁原子写入。以当前密钥对网关与记录做 HMAC 校验，

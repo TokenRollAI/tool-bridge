@@ -6,6 +6,8 @@ relations:
     - protocol/resource-discovery.mdx
     - app-runtime/mcp-interop.mdx
     - cli/argument-contract.mdx
+    - dashboard/canvas-architecture.mdx
+    - cli/workspace.mdx
     - device/device-daemon.mdx
     - events/durable-topics.mdx
     - hosts-deploy/state-store-decision.mdx
@@ -63,14 +65,16 @@ code:
     - packages/dashboard/src/components/collaboration/Tasks.tsx
     - packages/dashboard/src/components/collaboration/shared.ts
     - packages/dashboard/src/pages/CollaborationPage.tsx
+    - packages/dashboard/src/components/workbench/TaskInbox.tsx
+    - packages/dashboard/src/components/workbench/tasks.ts
+    - packages/dashboard/test/workbenchInbox.dom.test.tsx
     - packages/dashboard/test/collaboration.dom.test.tsx
 ---
 
 # Agent 登记、会话与任务委托
 
 网关保存接收方、委托和报告。接收窗口主动查看收件箱、领取、执行并交付。登记或开启会话不会启动模型、进程或工具。
-固定接口 `/~agents/*`、`/~tasks/*` 要求已认证的 JSON POST，不接受查询串，响应禁止缓存。
-SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 HTTP。
+`/~agents/*`、`/~tasks/*` 要求已认证的 JSON POST，拒绝查询串，响应禁止缓存。SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，仅本机回环允许 HTTP。
 
 ## 身份与地址
 
@@ -80,16 +84,14 @@ SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 H
 | `session://reviewer/<uuid>` | 某次接收窗口的公开地址，只用于协作。定向委托要求该会话仍有效，其他窗口即使使用同一密钥也不能领取。 |
 | 会话证明 | 包含名称、会话 ID 和随机 token。网关只保存 token 摘要。续期、关闭、领取和提交报告同时核验登记密钥、权限和活跃会话证明。 |
 
-登记人及具备对应路径 `read` 权限的调用者可查看档案和当前会话。登记密钥停用、删除、过期或失去 `register` 后，
-档案从目录隐藏。仍有效的会话决定在线状态。每个档案最多 16 个活跃会话，租期一小时，须在过期前续期。
+登记人及具备对应路径 `read` 权限者可查看档案和当前会话。登记密钥停用、删除、过期或失去 `register` 后隐藏档案。有效会话决定在线状态，每档案最多 16 个活跃会话，租期一小时，须在过期前续期。
 调用者可用[资源发现](resource-discovery.mdx)查询名称，发起委托时以独立登记档案为准。仅有旧密钥别名不能接收任务。
 
 ## 委托与失联
 
-发起方需要目标路径的 `read,call`，无需注册自己。创建时绑定发起密钥、接收方档案 ID 和登记密钥。
-只有双方相应密钥在具备当前权限时能读任务，管理员没有额外查阅权。定向会话限制领取，不隔离同一接收密钥的收件箱。
-任务说明与报告是待核实的文本。普通引用 `reference` 与 `version` 成对提供，版本由发起方声明，须自行核实。
-核验项目评审改用独立的 `project` 字段。两种形式互斥，也可都省略。委托不转交凭据或资源权限。
+发起方需要目标路径的 `read,call`，无需登记自己。创建时绑定发起密钥、接收方档案 ID 和登记密钥。仅双方相应密钥在具备当前权限时能读任务，管理员没有额外查阅权。
+定向会话只限制领取，同一接收密钥共享收件箱。[工作台](../dashboard/canvas-architecture.mdx#工作台与工作空间)按当前密钥分别查询收发箱，同一身份兼任双方时须按任务 ID 去重。
+任务说明、报告和发起方声明的版本均须核实。普通引用 `reference` 与 `version` 成对提供，核验项目评审用 `project`。两者互斥，也可都省略。委托不转交凭据或资源权限。
 
 | 当前状态 | 允许的后续动作 |
 |---|---|
@@ -97,8 +99,8 @@ SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 H
 | `claimed` | 仅原领取会话可提交报告成为 `completed` 或说明原因成为 `declined`。发起方不能再取消。 |
 | `needs_review` | 已领取的任务到期或领取会话关闭、过期。先核实已做过的工作，再决定是否另发委托。禁止自动重派或转交新窗口。 |
 
-任务期限自创建起 24 小时，延长会话不延长任务。过期与待核查都是读取时推导的状态，查询不写回、不续期。
-已完成、拒绝或取消的结果不随会话关闭改变。重复提交相同结果须满足原身份及会话校验，不能改写报告。
+任务自创建起 24 小时到期，续会话不延长任务。过期与待核查在读取时推导，查询不写回、不续期。两箱的 `updatedAt` 相同也可能跨过租约失效时刻。[本机 Hook](../cli/workspace.mdx#管理者模板与本机巡检) 的 `stale` 不改变任务状态，不能代替回执或触发重派。
+完成、拒绝或取消后，关闭会话不改变结果。重交相同结果仍须通过原身份和会话校验，不能改写报告。
 
 ## 并发与回执
 
@@ -130,11 +132,9 @@ SDK 的 `agents` 与 `tasks` 使用 HTTPS 根地址，只有本机回环允许 H
 
 - [CLI](../cli/argument-contract.mdx) 每个窗口使用独立私有文件，网关与登录身份必须匹配。文件放在共享目录外。
   项目实时读取与评审核验按内容排除可识别的会话和工作区文件，以及含登录、配对或 daemon 凭据的配置副本，改名也会过滤。进程与测试仍须另行隔离。
-- Dashboard 的「协作」页位于 `/ui/collaboration`。证明和最后一次未确认的委托仅在当前标签页内存中保留。
-  应用内导航保留会话，切换身份或刷新页面后无法恢复证明。离开页面不等于已在服务端关闭会话。
+- Dashboard 协作页 `/ui/collaboration` 仅在当前标签页内存中保留证明和最后一次未确认的委托。应用内导航保留会话，切换身份或刷新页面后无法恢复证明。离开页面不会自动关闭服务端会话。
 - [网关 MCP](../app-runtime/mcp-interop.mdx) 通过 `tb_tasks` 查询，`tb_delegate` 发起或取消。接收方的会话管理、领取与报告由宿主完成。
-  [本机评审 MCP](../cli/argument-contract.mdx#codex-评审与本机-mcp) 仅把已领取任务的只读文件工具交给客户端。
-  证明不得交给模型或写入 URI、任务正文、报告、日志及普通输出。
+  [本机评审 MCP](../cli/argument-contract.mdx#codex-评审与本机-mcp) 仅提供已领取任务的只读文件工具。证明不得交给模型或写入 URI、任务正文、报告、日志及普通输出。
 
 ## 核验项目评审
 
