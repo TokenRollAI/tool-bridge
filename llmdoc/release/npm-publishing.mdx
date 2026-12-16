@@ -29,6 +29,7 @@ code:
     - packages/sdk/tsup.web.config.ts
     - packages/app/tsup.config.ts
     - packages/cli/tsup.config.ts
+    - packages/cli/src/workspace/starterFiles.ts
     - packages/cli/scripts/build-binary.sh
     - packages/cli/scripts/install.sh
     - packages/cli/scripts/render-installer.mjs
@@ -114,6 +115,7 @@ PR CI 的 `verify` 汇总类型检查、lint、根目录 `scripts/*.test.mjs`、
 
 ## 打包检查
 
+- [管理者模板](../cli/workspace.mdx#管理者模板与本机巡检)随 CLI 分发。`starterFiles.ts` 按显式清单读取 `examples/manager`，tsup 通过 `__TB_STARTER__` 内嵌到 npm 和 Bun 共用的入口。改模板要核对隐藏文件和 Hook，在源码树外用重建产物执行 `tb workspace init`。npm 的 `files` 还包含整个 `examples`，内嵌清单不能代替对实际 tarball 的检查。
 - 所有公开包统一用 `node scripts/pack-and-verify-package.mjs packages/<pkg> --output-dir <dir>` 打包和验证;CLI 额外传 `--bin tb`。
 - 默认模式通过 `pnpm pack` 生成确切 tarball、扫描 packed manifest,并在仓库外创建干净 npm 消费者安装;CLI 还执行 `tb --version` 与 `tb --help`(可安装不足以证明 bin 契约正常)。
 - `files`、exports、bin、types 与 `publishConfig` 必须指向构建后真实存在的文件。
