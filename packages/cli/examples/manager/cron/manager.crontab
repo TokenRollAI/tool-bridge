@@ -1,3 +1,5 @@
 # 仅供手动配置。替换并验证全部路径后，将命令行加入当前普通用户的 crontab。
 # 工作日 09:00（主机时间）。只运行本人私有目录中审阅过的脚本副本。
+# 只提示异常和等待时可在命令末尾追加 --only-alerts。
+# 核对登录并允许读取全部跟进目标后，可再追加 --work。默认离线。
 0 9 * * 1-5 cd /home/lin/manager && PATH=/opt/node/bin:/usr/bin:/bin /opt/node/bin/node /home/lin/.local/lib/tb-manager/brief.mjs --tb /opt/node/bin/tb

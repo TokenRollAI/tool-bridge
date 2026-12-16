@@ -108,6 +108,11 @@ describe('未知 flag 必须报错(事故回归)', () => {
       ['feedback', 'vote', 'p', 'fb_x', 'up', '--bogus'],
       ['feedback', 'rm', 'p', 'fb_x', '--bogus'],
       ['discover', 'bridge', '--bogus'],
+      ['work', 'ls', '--bogus'],
+      ['work', 'track', 'goal', 'task', '--bogus'],
+      ['work', 'review', 'task', 'accepted', '--bogus'],
+      ['work', 'untrack', 'task', '--bogus'],
+      ['work', 'clear-unavailable', '--if-revision', '1', '--confirm', 'approval', '--bogus'],
       ['workspace', 'init', 'manager', '--bogus'],
       ['workspace', 'brief', '--bogus'],
       ['workspace', 'plan', '--bogus'],
@@ -254,6 +259,11 @@ describe('未知 flag 必须报错(事故回归)', () => {
 
 describe('缺 required option / positional 必须报错', () => {
   it.each([
+    [['work', 'clear-unavailable', '--if-revision', '1'], 'commander.missingMandatoryOptionValue'],
+    [['work', 'clear-unavailable', '--confirm', 'approval'], 'commander.missingMandatoryOptionValue'],
+    [['work', 'track', 'goal'], 'commander.missingArgument'],
+    [['work', 'review', 'task'], 'commander.missingArgument'],
+    [['work', 'untrack'], 'commander.missingArgument'],
     [['sk', 'create'], 'commander.missingMandatoryOptionValue'],
     [['tool', 'mount', 'p'], 'commander.missingMandatoryOptionValue'],
     [['ctx', 'mount', 'p'], 'commander.missingMandatoryOptionValue'],

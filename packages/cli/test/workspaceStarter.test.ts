@@ -58,6 +58,43 @@ function declared() {
 }
 
 describe('portable workspace declaration', () => {
+  it('loads tracked work only when requested, independently of the task lists, and summarizes one concern per goal', async () => {
+    declared()
+    vi.stubEnv('TB_BASE_URL', target.baseUrl)
+    vi.stubEnv('TB_SK', target.sk)
+    const now = new Date().toISOString()
+    const item = { id: randomUUID(), goal: 'Release', to: 'agent://reviewer', state: 'completed', decision: 'open', updatedAt: now }
+    const urgent = { ...item, id: randomUUID(), state: 'needs_review' }
+    const active = { ...item, id: randomUUID(), goal: 'Planning', state: 'claimed' }
+    const snapshot = { revision: 4, observedAt: now, unavailable: 1, items: [item, active, urgent] }
+    const counts = { total: 2, attention: 1, active: 1, accepted: 0, closed: 0 }
+    discover.mockImplementation(async url => Response.json(new URL(String(url)).pathname === '/~tasks/work' ? snapshot : { items: [] }))
+    expect((await run('brief')).work).toBeUndefined()
+    expect((await run('brief', '--work', '--pages', '2')).code).toBe('invalid_argument')
+    expect(discover).not.toHaveBeenCalled()
+    const brief = await run('brief', '--work')
+    expect(brief.work).toMatchObject({
+      scope: 'account', counts, unavailable: 1, attention: [{ goal: item.goal, id: urgent.id, reason: 'verify' }],
+    })
+    expect(brief.tasks).toBeUndefined()
+    expect(discover).toHaveBeenCalledTimes(1)
+    const combined = await run('brief', '--work', '--tasks', '--counts-only')
+    expect(combined.work).toEqual({ scope: 'account', counts, observedAt: now, unavailable: 1 })
+    expect(combined.tasks).toMatchObject({ scope: 'account', counts: { total: 0 } })
+    expect(JSON.stringify(combined)).not.toMatch(/reviewer|Release|Planning|team|https|session|revision/)
+    expect(discover).toHaveBeenCalledTimes(4)
+    const stdout = vi.mocked(process.stdout.write)
+    stdout.mockClear()
+    await runMain(['workspace', 'brief', '--work'], { from: 'user' })
+    const text = stdout.mock.calls.map(([s]) => s).join('')
+    expect(text).toContain('Incomplete')
+    expect(text).toContain('Release · verify')
+    expect(text).toContain('tb task get ' + urgent.id)
+    expect(text).not.toContain(item.id)
+    discover.mockRejectedValueOnce(new Error('private failure'))
+    expect(await run('brief', '--work', '--counts-only')).toMatchObject({ code: 'unavailable', error: expect.not.stringContaining('private') })
+  })
+
   it('separates local observations from optional login-wide tasks and emits no private bodies', async () => {
     declared()
     vi.stubEnv('TB_BASE_URL', target.baseUrl)

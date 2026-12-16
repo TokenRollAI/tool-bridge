@@ -72,6 +72,12 @@ function uncertainResponse(message: string, code: string, kind: ClientErrorKind)
 
 function clientError(error: unknown, target: Target): CliError {
   if (error instanceof ToolBridgeClientError) {
+    if (error.outcome === 'unknown') {
+      const failure = new CliError(error.message, error.code === 'network' ? 'unavailable' : error.code, false)
+      failure.outcome = error.outcome
+      failure.kind = error.kind
+      return failure
+    }
     if (error.kind === 'timeout') {
       const timeoutMs = target.timeoutMs ?? DEFAULT_TIMEOUT_MS
       return uncertainResponse(
