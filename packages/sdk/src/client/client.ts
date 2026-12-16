@@ -94,6 +94,8 @@ import {
   type WireToolSearchPage,
   type WireToolSearchRequest,
   type WireTreeJson,
+  type WorkChange,
+  type WorkSnapshot,
   type WorkspaceCommand,
   type WorkspaceInput,
   workspaceInputs,
@@ -112,6 +114,8 @@ export class ToolBridgeClientError extends Error {
   readonly kind: ClientErrorKind
   /** 仅保留形如 ECONNREFUSED 的安全 transport code；绝不保留原始 error/URL。 */
   readonly networkCode?: string
+  /** An in-flight edit may have been saved. Fetch a fresh view before making another decision. */
+  readonly outcome?: 'unknown'
   readonly retryable: boolean
   readonly status: number
 
@@ -122,12 +126,14 @@ export class ToolBridgeClientError extends Error {
     retryable = false,
     kind: ClientErrorKind = 'http',
     networkCode?: string,
+    outcome?: 'unknown',
   ) {
     super(message)
     this.name = 'ToolBridgeClientError'
     this.code = code
     this.kind = kind
     this.networkCode = networkCode
+    this.outcome = outcome
     this.retryable = retryable
     this.status = status
   }
@@ -316,12 +322,14 @@ export interface ToolBridgeClient {
     decline(input: { id: string, report: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     get(input: { id: string }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     list(input: TaskListInput, opts?: { signal?: AbortSignal }): Promise<WirePage<AgentTask>>
+    organize(input: WorkChange, opts?: { signal?: AbortSignal }): Promise<WorkSnapshot>
     /** Read the project bound to this claim without a device credential. */
     review<T extends TaskReviewInput>(
       input: T, opts?: { signal?: AbortSignal },
     ): Promise<Extract<TaskReviewResult, { action: T['action'] }>>
     /** One read or long poll. Pass the previous cursor as after to wait for a changed inbox. */
     watch(input: TaskWatchInput, opts?: { signal?: AbortSignal }): Promise<TaskWatchResult>
+    work(input: Record<string, never>, opts?: { signal?: AbortSignal }): Promise<WorkSnapshot>
   }
   text(opts: ClientRequestOptions): Promise<string>
   validateConnection(opts?: { signal?: AbortSignal }): Promise<void>
@@ -522,6 +530,30 @@ function redacted(value: string, secrets: readonly string[]): string {
     if (secret !== '') result = result.split(secret).join('[REDACTED]')
   }
   return result
+}
+
+function matchesWorkChange(change: WorkChange, result: WorkSnapshot) {
+  if (result.revision !== change.revision + 1) return false
+  const byId = new Map(result.items.map(item => [item.id, item]))
+  switch (change.action) {
+    case 'review': {
+      const item = byId.get(change.id)
+      return item && item.decision === change.decision && item.state === change.state && item.updatedAt === change.updatedAt
+    }
+    case 'track':
+      return change.ids.every((id) => {
+        const item = byId.get(id)
+        if (!item || item.goal !== change.goal) return false
+        if (change.followAt === undefined) return true
+        if (change.followAt === null) return item.followAt === undefined
+        return item.followAt !== undefined && Date.parse(item.followAt) === Date.parse(change.followAt)
+      })
+    case 'untrack':
+      return change.ids.every(id => !byId.has(id))
+    case 'clearUnavailable':
+      return result.items.length + result.unavailable === change.keep.length
+        && result.items.every(item => change.keep.includes(item.id))
+  }
 }
 
 function protocolError(message: string): ToolBridgeClientError {
@@ -1027,6 +1059,20 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
       },
     },
     tasks: {
+      work: (input, opts) => collaborate('/~tasks/work', parseRequest(input, taskInputs.work), taskResults.work, opts?.signal),
+      async organize(input, opts) {
+        const body = parseRequest(input, taskInputs.organize)
+        try {
+          const result = await collaborate('/~tasks/organize', body, taskResults.organize, opts?.signal)
+          if (!matchesWorkChange(body, result)) throw protocolError('Unexpected follow-up receipt')
+          return result
+        } catch (error) {
+          if (!(error instanceof ToolBridgeClientError) || error.kind === 'invalid'
+            || (error.kind === 'http' && (error.status === 501 || (error.status < 500 && error.status !== 408)))) throw error
+          throw new ToolBridgeClientError(error.code, error.status, 'Follow-up result unknown. Read tracked work before another edit.',
+            false, error.kind, error.networkCode, 'unknown')
+        }
+      },
       async create(input, opts) {
         const body = parseRequest(input, taskInputs.create)
         const result = await collaborate('/~tasks/create', body, taskResults.create, opts?.signal)

@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { isValidWorkGoal } from './workspaceText'
 import { parseResourceUri } from './discoverWire'
 import { EVENT_MAX_WAIT_MS } from './eventWire'
 import { TBError } from '../errors'
@@ -236,7 +237,80 @@ export function matchesTaskReview(input: TaskReviewInput, result: TaskReviewResu
   return !result.truncated || (result.action === 'grep' && count > 0)
 }
 
+export type WorkDecision = 'open' | 'accepted' | 'changes' | 'checked'
+
+/** Personal follow-up stored separately from the worker's original task and report. */
+export interface WorkItem {
+  decidedAt?: string
+  decision: WorkDecision
+  followAt?: string
+  goal: string
+  id: string
+  state: AgentTask['state']
+  to: string
+  updatedAt: string
+}
+
+export interface WorkSnapshot {
+  items: WorkItem[]
+  observedAt: string
+  revision: number
+  /** Number of hidden entries. Their IDs, labels and task content are never returned. */
+  unavailable: number
+}
+
+export type WorkChange
+  = | { action: 'track', followAt?: string | null, goal: string, ids: string[], revision: number }
+    | { action: 'review', decision: WorkDecision, id: string, revision: number, state: AgentTask['state'], updatedAt: string }
+    | { action: 'untrack', ids: string[], revision: number }
+    | { action: 'clearUnavailable', keep: string[], revision: number }
+
+const taskState = z.enum(['pending', 'claimed', 'completed', 'declined', 'cancelled', 'expired', 'needs_review'])
+const workRevision = z.int().nonnegative()
+const workIds = z.array(id).min(1).max(24).refine(ids => new Set(ids).size === ids.length, 'Duplicate task ID').meta({ uniqueItems: true })
+export const workGoalSchema = z.string().min(1)
+  .refine(value => isValidWorkGoal(value), 'Expected a short label without links or credentials')
+  .meta({ maxLength: 80 })
+export const workDecisionSchema = z.enum(['open', 'accepted', 'changes', 'checked'])
+
+export function validWorkDecision({ decision, state }: Pick<WorkItem, 'decision' | 'state'>) {
+  if (decision === 'open') return true
+  if (decision === 'accepted' || decision === 'changes') return state === 'completed'
+  return state === 'declined' || state === 'expired' || state === 'cancelled' || state === 'needs_review'
+}
+
+const observation = { id, state: taskState, updatedAt: expiresAt, decision: workDecisionSchema }
+const workChange = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('track'), revision: workRevision, ids: workIds, goal: workGoalSchema,
+    followAt: z.iso.datetime().nullable().optional().describe('UTC follow-up time for pending or claimed tasks. Null clears the reminder.'),
+  }),
+  z.strictObject({ action: z.literal('review'), revision: workRevision, ...observation })
+    .refine(validWorkDecision, 'Decision must match the observed state'),
+  z.strictObject({ action: z.literal('untrack'), revision: workRevision, ids: workIds }),
+  z.strictObject({
+    action: z.literal('clearUnavailable'), revision: workRevision,
+    keep: z.array(id).max(99).refine(ids => new Set(ids).size === ids.length).meta({ uniqueItems: true })
+      .describe('All currently visible tracked task IDs. Confirm explicitly before forgetting unavailable entries.'),
+  }),
+])
+
+const workItem = z.strictObject({
+  ...observation, to, goal: workGoalSchema, decidedAt: expiresAt.optional(), followAt: z.iso.datetime().optional(),
+}).refine(item => validWorkDecision(item) && (item.decision === 'open') === (item.decidedAt === undefined)
+  && (!item.followAt || item.state === 'pending' || item.state === 'claimed'), 'Inconsistent task observation')
+const workSnapshot = z.strictObject({
+  revision: workRevision,
+  observedAt: expiresAt,
+  items: z.array(workItem).max(100),
+  unavailable: z.int().min(0).max(100),
+}).refine(snapshot => snapshot.items.length + snapshot.unavailable <= 100
+  && new Set(snapshot.items.map(item => item.id)).size === snapshot.items.length,
+'Inconsistent follow-up list')
+
 export const taskInputs = {
+  work: z.strictObject({}),
+  organize: workChange,
   create: z.strictObject({
     ...createFields,
     project: projectUriSchema.optional().describe('Exact device://<id>/projects/<name> for device-verified review. Omit reference and version.'),
@@ -269,7 +343,7 @@ export const taskInputs = {
 export const agentTaskSchema = z.strictObject({
   ...createFields, id, senderId: id, recipientId: id, createdAt: expiresAt, updatedAt: expiresAt, expiresAt,
   project: projectReviewSchema.optional(),
-  state: z.enum(['pending', 'claimed', 'completed', 'declined', 'cancelled', 'expired', 'needs_review']),
+  state: taskState,
   claimantId: id.optional(), report: report.optional(),
 }).refine(hasValidReference, referenceError).refine((task) => {
   const finished = task.state === 'completed' || task.state === 'declined'
@@ -281,6 +355,8 @@ export const agentTaskSchema = z.strictObject({
 }, 'Inconsistent task state').meta(referenceRules)
 
 export const taskResults = {
+  work: workSnapshot,
+  organize: workSnapshot,
   create: agentTaskSchema,
   list: z.strictObject({ items: z.array(agentTaskSchema).max(100), cursor }),
   watch: z.strictObject({
