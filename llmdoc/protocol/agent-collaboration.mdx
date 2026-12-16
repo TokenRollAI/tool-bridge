@@ -1,5 +1,5 @@
 ---
-description: "Agent 登记、会话与任务委托。agent:// 离线投递、session:// 定向领取、回执恢复、needs_review、收件箱订阅 /~tasks/watch 和核验项目评审 /~tasks/review。"
+description: "Agent 登记、会话与任务委托。agent:// 离线投递、session:// 定向领取、回执恢复、needs_review、SDK groupAgentTasks 收发箱分组、任务去重与 unresolved、收件箱订阅 /~tasks/watch 和核验项目评审 /~tasks/review。"
 kind: architecture
 relations:
   related:
@@ -42,9 +42,12 @@ code:
     - packages/server/test/collaboration.integration.test.ts
     - packages/sdk/src/client/client.ts
     - packages/sdk/src/client/index.ts
+    - packages/sdk/src/client/taskGroups.ts
+    - packages/sdk/test/client/taskGroups.test.ts
     - packages/sdk/test/client/collaboration.test.ts
     - packages/cli/src/agentSession.ts
     - packages/cli/src/commands/collaboration.ts
+    - packages/cli/src/workspace/brief.ts
     - packages/cli/src/commands/watch.ts
     - packages/cli/src/commands/discover.ts
     - packages/cli/src/project/files.ts
@@ -90,7 +93,7 @@ code:
 ## 委托与失联
 
 发起方需要目标路径的 `read,call`，无需登记自己。创建时绑定发起密钥、接收方档案 ID 和登记密钥。仅双方相应密钥在具备当前权限时能读任务，管理员没有额外查阅权。
-定向会话只限制领取，同一接收密钥共享收件箱。[工作台](../dashboard/canvas-architecture.mdx#工作台与工作空间)按当前密钥分别查询收发箱，同一身份兼任双方时须按任务 ID 去重。
+定向会话只限制领取，同一接收密钥共享收件箱。
 任务说明、报告和发起方声明的版本均须核实。普通引用 `reference` 与 `version` 成对提供，核验项目评审用 `project`。两者互斥，也可都省略。委托不转交凭据或资源权限。
 
 | 当前状态 | 允许的后续动作 |
@@ -112,6 +115,15 @@ code:
   取消定向委托也受原目标会话租期约束。等待提交时若已过期，取消返回冲突，重新查询显示 `expired`。
 - 新建任务、请求去重索引、发件和收件索引同事务提交。索引只指向任务 ID，状态和正文只存一份。
   列表重新核验可见性，游标只从可见记录生成。写入时复核发起方和接收方的有效权限，发起方取消待领取任务无需接收密钥仍有效。
+
+## 收发箱分组
+
+[工作台](../dashboard/canvas-architecture.mdx#工作台与工作空间)与[工作空间简报](../cli/workspace.mdx#工作空间简报与快照分享)共用 `@tool-bridge/sdk/client` 的 `groupAgentTasks`。调用方按同一登录分别读两箱，先裁去不需要的私有字段。分组函数只处理传入的摘要，不取页、不验权。调用方用 `more.inbox` 和 `more.sent` 分别标明缺页、不可用或仍有游标的箱。省略标记按对应箱已完整处理。
+
+- 箱内及跨箱按任务 ID 去重，保留较新的 `updatedAt`。同一时间戳下，已离开 `pending` 的状态优先于 `pending`，待核查、拒绝或完成优先于 `claimed`。这能避免读取跨过租约失效时仍提示领取或交付。
+- 两箱都有的任务，待领取和已领取从收件箱进入，其余从发件箱进入。`all` 按更新时间倒序。`attention` 依次列出待核查、发出后被拒绝或失效、收到待领取的任务，同级按最近更新优先。
+- 同一登录可能兼任双方。若仅在发件箱见到 `pending` 且收件箱不完整，不能推定应由别人领取。若仅在收件箱见到 `declined` 或 `expired` 且发件箱不完整，也无法排除自己需要跟进。这两类行标为 `unresolved`，保留在 `all` 并单独分组，补页后重新判断。
+- `active` 包含已领取任务，以及已确认只在发件箱的待领取任务。`delivered` 只含已完成。已取消等任务可能只在 `all` 中，总数按 `all` 计算。
 
 ## 收件箱订阅
 

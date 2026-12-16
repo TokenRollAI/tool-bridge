@@ -1,5 +1,5 @@
 ---
-description: "工作空间 .tbconfig、tb workspace init/plan/apply 与 bind、管理者模板、Claude Hook 和 tb activity 本机巡检。Herdr、Codex 和 Pi 窗口的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
+description: "工作空间 .tbconfig、SDK isSensitiveWorkspaceText 常见凭据筛查、tb workspace init/plan/apply 与 bind、管理者模板、按交付物复盘、Claude Hook 和 tb activity 本机巡检。tb workspace brief 本机简报、--tasks 账号范围与 --counts-only 快照分享。Herdr、Codex 和 Pi 窗口的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
 kind: architecture
 relations:
   related:
@@ -18,11 +18,14 @@ code:
     - packages/app/test/workspace.test.ts
     - packages/sdk/src/client/client.ts
     - packages/sdk/src/client/index.ts
+    - packages/sdk/src/client/workspaceText.ts
+    - packages/sdk/test/client/taskGroups.test.ts
     - packages/sdk/test/client/workspace.test.ts
     - packages/cli/src/commands/workspace.ts
     - packages/cli/src/commands/activity.ts
     - packages/cli/src/activity/input.ts
     - packages/cli/src/activity/store.ts
+    - packages/cli/src/workspace/brief.ts
     - packages/cli/src/workspace/manifest.ts
     - packages/cli/src/workspace/starter.ts
     - packages/cli/src/workspace/starterFiles.ts
@@ -72,9 +75,12 @@ Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本�
 `tb workspace init <新目录>` 离线生成管理者模板。已有仓库用 `init . --config-only`，只新建 `.tbconfig`，不覆盖文件或合并宿主指令。
 清单可以从 [Dashboard](../dashboard/canvas-architecture.mdx#工作台与工作空间) 导出。只接受最多 16 KiB 的普通文件，拒绝符号链接和多重硬链接。按 YAML 解析（兼容 JSON），仅含 `version: 1`、公开名称 `workspace` 和最多 24 个规范化后互异的资源 URI（`resources` 默认空）。清单不能指定登录、执行命令或安装 Hook。
 
+CLI 和 Dashboard 共用 `@tool-bridge/sdk/client` 的 `isSensitiveWorkspaceText` 筛查工作空间名称与资源路径。调用方须检查解码后的 URI。它识别常见凭据格式（如 Bearer、Basic、API Key 赋值）、Store 能力链接和不可见格式字符，传入当前密钥时还会忽略大小写检查文本中是否包含该密钥。离线初始化也做格式筛查。规则可能漏检，分享前仍须人工审阅。
+
 1. `tb workspace plan` 从物理目录向上找最近的清单，止于首个 Git 根。遇到无效清单立即停止。预览不联网，列出的资源尚未核实。登录完整、资源非空且无冲突时才给出 `approval`，用当前密钥对网关、规范化清单、物理根路径与目录实体、当前生效绑定记录 ID 做 HMAC。
 2. 若更近的本机绑定遮住清单根，或同根已有资源未列入清单，须先核对 `show`，调整清单或显式解绑。应用到子根可遮住继承的绑定，父记录保留。改动、清空或删除清单都不会自动改变绑定。
-3. `tb workspace apply --approve <approval>` 在发现前和保存锁内复查确认码。目录、登录、绑定或声明变化须重新预览。用执行者身份逐项精确发现，全部通过才在清单根合并写入。项目必须显式写 `device://<设备>/projects/<项目>`，即使 `context://` 别名只命中一个项目，也在读取项目 `info` 前拒绝，防止引入未经预览的设备。
+3. `tb workspace apply --approve <approval>` 在发现前和保存锁内复查确认码。目录、登录、绑定或声明变化须重新预览。确认通过后以执行者身份按清单顺序分批精确发现，每批最多 4 项并发。若有失败，等本批全部结束后按清单顺序报告首个失败项，不启动下一批。只有全部通过才在清单根合并写入。手动 `bind` 仍串行，失败即停。
+4. 清单中的项目必须显式写 `device://<设备>/projects/<项目>`，即使 `context://` 别名只命中一个项目，也在读取项目 `info` 前拒绝，防止引入未经预览的设备。
 
 确认码只覆盖本机预览，远端登记身份和项目授权在应用时核实。绑定 Agent 地址不会登记身份、开会话或发起委托，实际[登记与协作](../protocol/agent-collaboration.mdx)须另获授权。
 
@@ -85,7 +91,23 @@ Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本�
 - 模板把 `UserPromptSubmit`、`PostToolUse` 记为 `running`，`PermissionRequest` 记为 `waiting`，`Stop` 记为 `idle`，`SessionEnd` 记为 `ended`。解析器还接受其他事件，不能据此假定宿主已接入。
 - `tb activity record <标签>` 与 `report` 按本机配置目录和标签归组，独立于当前目录和网关登录。`init` 默认生成独立标签，`--name` 可显式同名共享。Hook 命令写入固定标签，改清单名称后需同步调整。
 - 私有快照跨标签共保留最近 512 个会话的最新状态，默认只存标签散列、按标签区分的会话散列、状态和本机接收时间。仅 `record --herdr` 可从本机环境取合法的 `HC_TERMINAL_ID` 作定位提示。忽略事件中的终端地址，不保存原文，不上传网关。
-- 仅 `running` 距上次更新严格超过阈值（默认 30 分钟）才标 `stale`。漏报或静默不能证明卡死，先向原窗口核实进度和网关回执，禁止自动重派。`scripts/brief.mjs --demo` 只读内置样例，真实巡检核对清单根后按标签取本机报告。cron 需单独配置，使用仓库外审过的私有脚本副本，避免定时执行项目改动。
+- 仅 `running` 距上次更新严格超过阈值（默认 30 分钟）才标 `stale`。漏报或静默不能证明卡死，先向原窗口核实进度和网关回执，禁止自动重派。
+
+### 工作空间简报与快照分享
+
+`tb workspace brief` 沿用 `plan` 的查找规则，从最近的 `.tbconfig` 取标签，默认离线，无需登录或先应用清单。只读快照记录观测时间和本机活动计数，待关注项包括等待输入和静默超过 30 分钟的运行中会话。`stale` 已计入 `running`，不能重复相加。
+
+- 获准查看当前登录的跨项目委托后，显式加 `--tasks` 才会并行查询收发箱（HTTPS 网关根地址，回环可用 HTTP）。账号任务与本机活动分列，不能凭工作空间名或终端提示推断任务归属。`--pages` 仅随 `--tasks` 使用，为每箱指定页数上限（1–10，默认 1），每页最多 100 项。达到页数上限时，`tasks.more` 分箱标明是否还有后页。按[收发箱分组](../protocol/agent-collaboration.mdx#收发箱分组)统计已加载项，`tasks.counts.unresolved` 单列因另一箱不完整而暂不能判断的数量。
+- 每箱独立记录本轮见过的游标。任一箱读取失败或游标成环（包括 A → B → A），就中止另一箱的读取，返回 `unavailable`，不输出部分快照或上游错误正文。去掉 `--tasks` 可单独读取本机简报。
+- 文本输出对本机和账号两组待关注明细各显示最多 8 行。`--json` 返回两组已加载的全部待关注摘要，不含任务说明和报告，疑似凭据的 Agent 名替换为 `[redacted]`。`--counts-only` 省略明细、名称、标识、终端提示和网关地址，保留范围、观测时间、`local.atRoot` 和适用的分页标记。
+- 简报与 Hook 均不自动上传。需人工分享时，先审阅 `tb workspace brief --counts-only --json` 的输出，确认接收范围和写入授权后，可另用 `tb ctx put <命名空间> <条目> --file <快照文件>` 发布。该操作可替换同名条目。每台机器用独立条目，接收方只读已授权快照，按观测时间判断时效。多台机器看到的账号委托可能重叠，不能直接相加。
+- 模板 `scripts/brief.mjs --demo` 只读内置样例。真实巡检用 `--tb` 指定绝对路径，仅调用一次 `tb workspace brief --counts-only --json`，校验版本、本机范围、清单根、阈值及计数。校验失败退出 1，发现静默会话退出 2。cron 需单独配置，使用仓库外审过的私有脚本副本，避免定时执行项目改动。
+
+### 按交付物复盘
+
+管理者先确认时区、时间范围、项目和允许读取的来源，只读获授权的委托、提交、PR、会话索引或用户提供的材料，不自动扫描私人历史。Hook 只保留最新状态，无法还原一天的工作过程。
+
+按目标和可验证成果归并父子会话、同一委托的收发记录及同一 PR 的修订。缺少关联证据就分开，不能从时间接近、窗口数或耗时推断产出。区分提议、执行、交付、验收和上线。独立复核时先给证据，暂不提供原结论。复盘默认留在当前对话，对外仅分享获准的结论和证据引用。
 
 ## 一次配置与日常读取
 
