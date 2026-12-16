@@ -48,6 +48,7 @@ Start offline:
 
 After login, include tasks from this account across all projects:
   tb workspace brief --tasks
+  tb workspace brief --work
 
 From the project root:
   tb workspace bind bridge context://notes/plan.md skill://team/review
@@ -75,14 +76,16 @@ These bindings grant no new permissions and never start an agent.`)
         : 'Open this directory with your agent or run node scripts/brief.mjs --demo there.')
     }))
   group.addCommand(withGlobalOpts(new Command('brief'))
-    .description('Review local activity in this workspace. No network unless --tasks is supplied.')
+    .description('Review local activity in this workspace. No network unless --tasks or --work is supplied.')
     .option('--tasks', 'Include delegated tasks across the current login, independent of the local workspace')
+    .option('--work', 'Include tracked goals across the current login and the top concern for each goal needing attention')
     .option('--pages <count>', 'With --tasks, read up to 1–10 pages of 100 per box (default 1)')
     .option('--counts-only', 'Omit names, identifiers, terminal hints and addresses')
     .action(async (opts) => {
       const pages = parsePositiveInt(opts.pages, '--pages') ?? 1
       if (pages > 10 || (opts.pages && !opts.tasks)) throw new CliError('Use --pages 1–10 with --tasks.', 'invalid_argument')
-      const result = await workspaceBrief(opts.tasks ? deviceApiTarget(opts) : undefined, pages, !!opts.countsOnly)
+      const target = opts.tasks || opts.work ? deviceApiTarget(opts) : undefined
+      const result = await workspaceBrief(target, pages, !!opts.countsOnly, { tasks: !!opts.tasks, work: !!opts.work })
       if (opts.json) return printJson(result)
       showBrief(result)
     }))

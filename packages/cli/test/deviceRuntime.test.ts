@@ -165,6 +165,8 @@ describe('网关拒绝帧(error + close 1008)', () => {
   })
 
   it('tb connect 被拒 → stderr 输出错误信息、退出码非 0', async () => {
+    // 让 waitFor 只等待真实连接流程，避免把完整命令树的 Vite 首次转换时间算入握手。
+    await import('../src/program')
     // connect 是长驻命令:runCli 的 promise 在连接关闭后才 resolve,先派发帧再 await。
     const running = runCli([
       'connect',

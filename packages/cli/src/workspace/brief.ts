@@ -1,5 +1,6 @@
 import { type AgentTask, groupAgentTasks, isSensitiveWorkspaceText, parseAgentTarget } from '@tool-bridge/sdk/client'
 import { realpathSync } from 'node:fs'
+import { showWorkCounts, workBrief } from '../commands/work'
 import { CliError, type Target, withClient } from '../http'
 import { activityReport } from '../activity/store'
 import { findManifest } from './manifest'
@@ -62,7 +63,7 @@ async function accountTasks(target: Target, pages: number, countsOnly: boolean) 
   }
 }
 
-export async function workspaceBrief(target: Target | undefined, pages: number, countsOnly: boolean) {
+export async function workspaceBrief(target: Target | undefined, pages: number, countsOnly: boolean, include = { tasks: !!target, work: false }) {
   const { workspace, root } = findManifest(target?.sk)
   const { items } = activityReport(workspace, minutes * 60_000)
   const counts = { running: 0, waiting: 0, idle: 0, ended: 0, stale: 0 }
@@ -81,11 +82,12 @@ export async function workspaceBrief(target: Target | undefined, pages: number, 
         attention: items.filter(item => item.stale || item.state === 'waiting'),
       }),
     },
-    ...(target && { tasks: await accountTasks(target, pages, countsOnly) }),
+    ...(target && include.tasks && { tasks: await accountTasks(target, pages, countsOnly) }),
+    ...(target && include.work && { work: await workBrief(target, countsOnly) }),
   }
 }
 
-export function showBrief({ local, tasks }: Awaited<ReturnType<typeof workspaceBrief>>) {
+export function showBrief({ local, tasks, work }: Awaited<ReturnType<typeof workspaceBrief>>) {
   const { running, waiting, idle, ended, stale } = local.counts
   const limit = 8
   printLine('Local activity' + (local.workspace ? ' · ' + local.workspace : ''))
@@ -97,6 +99,13 @@ export function showBrief({ local, tasks }: Awaited<ReturnType<typeof workspaceB
   }
   if (local.attention && local.attention.length > limit) printLine('  … ' + (local.attention.length - limit) + ' more sessions. Use --json for all loaded entries.')
   if (stale) printLine('Verify the original session and receipts before considering another attempt.')
+  if (work) {
+    showWorkCounts(work)
+    for (const item of work.attention?.slice(0, limit) ?? []) {
+      printLine('  ' + item.goal + (item.mixed ? ' · mixed decisions' : '') + ' · ' + item.reason + ' · ' + item.state + ' · tb task get ' + item.id)
+    }
+    if (work.attention && work.attention.length > limit) printLine('  … ' + (work.attention.length - limit) + ' more goals. Use tb work ls --attention.')
+  }
   if (!tasks) return
   printLine('Tasks across this login' + (tasks.gateway ? ' · ' + tasks.gateway : ''))
   const { total, attention, active, delivered } = tasks.counts

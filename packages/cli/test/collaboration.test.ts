@@ -456,3 +456,129 @@ describe('inbox subscription', () => {
     expect(deliver).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('personal work by goal', () => {
+  const goal = 'Review deployment'
+  const id = task.id
+  const pending = { id, goal, to: uri, state: 'pending', decision: 'open', updatedAt: createdAt }
+  const completed = { ...pending, state: 'completed' }
+  const empty = { items: [], revision: 0, observedAt: expiresAt, unavailable: 0 }
+  const current = { ...empty, revision: 2, items: [completed] }
+  const read = ['/~tasks/work', {}]
+
+  it('groups by goal and filters attention without counting unseen tasks or exposing detail in counts', async () => {
+    const active = { ...pending, id: randomUUID(), goal: 'Draft rollout' }
+    const snapshot = {
+      ...current, unavailable: 1,
+      items: [active, completed, { ...pending, id: randomUUID(), followAt: expiresAt }],
+    }
+    const fetcher = mock(snapshot, snapshot, snapshot, snapshot)
+    const counts = { total: 2, attention: 1, active: 1, accepted: 0, closed: 0 }
+    expect(await json('work', 'ls', '--attention')).toMatchObject({
+      counts, revision: 2, unavailable: 1,
+      goals: [{ goal, status: 'attention', items: [{ reason: 'due' }, { id, reason: 'review' }] }],
+    })
+    expect(await json('work', 'ls', '--counts-only')).toEqual({
+      scope: 'account', observedAt: expiresAt, unavailable: 1, counts,
+    })
+    const detail = (await invoke('work', 'ls')).stdout
+    expect(detail).toContain('Incomplete')
+    expect(detail).toContain('tb task get ' + id)
+    expect(detail).toContain(active.goal)
+    expect((await invoke('work', 'ls', '--counts-only', '--attention')).stdout).not.toMatch(/Review deployment|Draft rollout|reviewer|tb task get|revision/)
+    expect(requests(fetcher)).toEqual([read, read, read, read])
+  })
+
+  it('uses CAS for tracking, normalizes offset times and distinguishes preserve, clear and untrack', async () => {
+    const ids = [id, randomUUID()]
+    const items = ids.map(id => ({ ...pending, id }))
+    const first = { ...empty, revision: 1, items: items.map(item => ({ ...item, followAt: '2026-07-01T02:00:00.000Z' })) }
+    const second = { ...first, revision: 2 }
+    const third = { ...empty, revision: 3, items }
+    const hidden = { ...third, items: [pending], unavailable: 1 }
+    const fetcher = mock(empty, first, first, second, second, third, hidden, { ...empty, revision: 4 })
+    const track = { action: 'track', ids, goal }
+    expect(await json('work', 'track', goal, ...ids, '--follow-at', '2026-07-01T10:00:00+08:00', '--if-revision', '0')).toMatchObject({ revision: 1 })
+    expect(await json('work', 'track', goal, ...ids)).toMatchObject({ revision: 2 })
+    expect(await json('work', 'track', goal, ...ids, '--clear-follow')).toMatchObject({ revision: 3 })
+    expect(await json('work', 'untrack', ...ids)).toMatchObject({ revision: 4, goals: [] })
+    expect(requests(fetcher)).toEqual([
+      read, ['/~tasks/organize', { ...track, revision: 0, followAt: '2026-07-01T02:00:00.000Z' }],
+      read, ['/~tasks/organize', { ...track, revision: 1 }],
+      read, ['/~tasks/organize', { ...track, revision: 2, followAt: null }],
+      read, ['/~tasks/organize', { action: 'untrack', revision: 3, ids }],
+    ])
+  })
+
+  it('binds the verdict to the visible task state and update, with no write on stale or missing observations', async () => {
+    const accepted = { ...completed, decision: 'accepted', decidedAt: expiresAt }
+    const fetcher = mock(current, { ...current, items: [accepted], revision: 3 }, current, empty, current)
+    const args = ['work', 'review', id, 'accepted']
+    expect(await json(...args, '--if-revision', '2')).toMatchObject({ counts: { accepted: 1 } })
+    expect(await json(...args, '--if-revision', '0')).toMatchObject({ code: 'conflict', hint: expect.stringContaining('tb work ls') })
+    expect(await json(...args)).toMatchObject({ code: 'not_found' })
+    expect(await json('work', 'review', id, 'checked')).toMatchObject({ code: 'invalid_argument' })
+    expect(requests(fetcher)).toEqual([
+      read, ['/~tasks/organize', { action: 'review', revision: 2, id, state: 'completed', updatedAt: createdAt, decision: 'accepted' }],
+      read, read, read,
+    ])
+  })
+
+  it('requires manual verification after concurrent changes or missing receipts and never retries a write', async () => {
+    const conflict = Response.json({ code: 'conflict', message: 'private error', retryable: false }, { status: 409 })
+    const timeout = Response.json({ code: 'unavailable', message: 'private error', retryable: true }, { status: 504 })
+    for (const reply of [conflict, timeout, new Error('private error'), current]) {
+      const fetcher = mock(current, reply)
+      const result = await json('work', 'review', id, 'changes')
+      expect(result).toMatchObject(reply === conflict ? { code: 'conflict' } : { outcome: 'unknown' })
+      expect(result.retryable).not.toBe(true)
+      expect(result.hint).toContain('tb work ls')
+      expect(result.hint).toContain('tb task get ' + id)
+      expect(JSON.stringify(result)).not.toContain('private error')
+      expect(fetcher).toHaveBeenCalledTimes(2)
+    }
+  })
+
+  it('requires confirmation of the exact visible set before forgetting hidden follow-ups', async () => {
+    const listed = { ...current, unavailable: 1 }
+    const swapped = { ...listed, items: [{ ...completed, id: randomUUID() }] }
+    const fetcher = mock(listed, listed, swapped, listed, { ...current, revision: 3 })
+    const args = ['work', 'clear-unavailable', '--if-revision', '2']
+    expect(await json(...args, '--confirm', '0')).toMatchObject({ code: 'invalid_argument' })
+    expect(await json('work', 'ls', '--counts-only')).not.toHaveProperty('clearApproval')
+    const { clearApproval } = await json('work', 'ls')
+    expect(clearApproval).toMatch(/^[a-f0-9]{64}$/)
+    expect(await json(...args, '--confirm', clearApproval)).toMatchObject({ code: 'conflict' })
+    expect(await json(...args, '--confirm', clearApproval)).toMatchObject({ revision: 3, unavailable: 0 })
+    expect(requests(fetcher)).toEqual([read, read, read, read, ['/~tasks/organize', {
+      action: 'clearUnavailable', revision: 2, keep: [id],
+    }]])
+  })
+
+  it('distinguishes failed reads from lost receipts and can reopen a decision without printing other goals', async () => {
+    const accepted = { ...completed, decision: 'accepted', decidedAt: expiresAt }
+    const fetcher = mock(new Error('private failure'), { ...current, items: [accepted] }, { ...current, revision: 3 })
+    const args = ['work', 'review', id, 'open']
+    const failure = await json(...args)
+    expect(failure.error).toContain('No change was sent')
+    expect(failure.outcome).toBeUndefined()
+    const receipt = await invoke(...args)
+    expect(receipt.stdout).toContain('Decision saved · open')
+    expect(receipt.stdout).not.toContain(goal)
+    expect(requests(fetcher)).toEqual([read, read, ['/~tasks/organize', {
+      action: 'review', revision: 2, id, state: 'completed', updatedAt: createdAt, decision: 'open',
+    }]])
+  })
+
+  it('rejects conflicting flags, missing zones, bad revisions, duplicate IDs and sensitive labels before fetching', async () => {
+    const fetcher = mock()
+    const track = ['work', 'track', goal, id]
+    for (const args of [
+      [...track, '--follow-at', expiresAt, '--clear-follow'], [...track, '--follow-at', '2026-07-01T10:00:00'],
+      [...track, '--if-revision', '-1'], [...track, '--if-revision', '1e2'], [...track, '--if-revision', '9007199254740992'],
+      [...track, id], ['work', 'track', key, id], ['work', 'track', 'https://example.org', id],
+      ['work', 'review', id, 'completed'], ['work', 'untrack', 'bad-id'],
+    ]) expect(await json(...args)).toMatchObject({ ok: false })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+})

@@ -32,6 +32,7 @@ import { noteCommand } from './commands/note'
 import { toolCommand } from './commands/tool'
 import { treeCommand } from './commands/tree'
 import { keysCommand } from './commands/keys'
+import { workCommand } from './commands/work'
 import { ctxCommand } from './commands/ctx'
 import { useCommand } from './commands/use'
 import { joinCommand } from './joinDevice'
@@ -80,6 +81,7 @@ export function buildProgram() {
   program.addCommand(agentCommand())
   program.addCommand(delegateCommand())
   program.addCommand(taskCommand())
+  program.addCommand(workCommand())
   program.addCommand(assistantCommand())
   program.addCommand(searchCommand())
   program.addCommand(lsCommand())
