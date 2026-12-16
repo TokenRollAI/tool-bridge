@@ -1,4 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
+import { isSensitiveWorkspaceText } from '@tool-bridge/sdk/client'
 import { dirname, join, sep } from 'node:path'
 import { createHmac } from 'node:crypto'
 import { parseDocument } from 'yaml'
@@ -15,9 +16,6 @@ const manifest = z.strictObject({
   resources: z.array(z.string().min(1).max(512)).max(24).default([]),
 })
 const maxBytes = 16 * 1024
-// This is also used offline: redact recognizable bearer material even when
-// there is no current login to compare against.
-const sensitive = /\p{Cf}|tbk_|(?:^|[^a-z0-9])(?:sk-|sk_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprs]-|(?:AKIA|ASIA)[a-z0-9]{16}|eyJ[\w-]+\.eyJ[\w-]+\.|bearer\s|(?:token|password|secret|access_token|api_key)=)|\/~store\/(?:refs|shares|uploads)\//iu
 
 // Only declarations are portable. Never follow links, load plugins, expand
 // environment variables, select accounts or use project code to parse them.
@@ -42,14 +40,14 @@ function readManifest(file: string, key?: string) {
     const resources = data.resources.map(canonicalUri)
     const decoded = [data.workspace, ...resources.map(decodeURIComponent)]
     if (new Set(resources).size !== resources.length || resources.some(uri => uri.length > 512)
-      || decoded.some(value => sensitive.test(value) || (key && value.toLowerCase().includes(key.toLowerCase())))) throw new Error()
+      || decoded.some(value => isSensitiveWorkspaceText(value, key))) throw new Error()
     return { ...data, resources }
   } finally {
     closeSync(fd)
   }
 }
 
-function findManifest(key?: string) {
+export function findManifest(key?: string) {
   try {
     let root = realpathSync(process.cwd())
     while (true) {

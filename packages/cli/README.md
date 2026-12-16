@@ -207,7 +207,7 @@ tb assistant name --tools-file tools.json --deepseek models/deepseek
 
 ### 用清单接入现有项目
 
-在 Dashboard 的「工作空间」里选择资源，或用 `tb workspace init . --config-only` 在当前目录创建空白声明。已有文件不会被覆盖。示例清单只写公开地址，勿写入凭据、上游 URL、命令或私有会话信息。
+在 Dashboard 的「工作空间」里选择资源。可以只浏览 Context 目录并选中单篇文档，也可以预览之前下载的 JSON 清单，确认后重新核对来源并合入。离开页面后草稿在当前会话内保留 5 分钟，刷新即清空。也可用 `tb workspace init . --config-only` 在当前目录创建空白声明。已有文件不会被覆盖。示例清单只写公开地址，勿写入凭据、上游 URL、命令或私有会话信息。
 
 ```yaml
 version: 1
@@ -224,6 +224,14 @@ resources:
 3. 用 `tb workspace show --json` 核对实际选择。MCP 用 `resources` 刷新。修改或删除声明不会修改旧绑定。若有多余的地址，先在绑定根显式 `tb workspace unbind <URI>`，再预览。需要撤销远端权限时，另在原设备或网关撤销授权。
 
 工作空间名用于区分本机活动。不同目录的资源绑定各自独立。用 `tb workspace init manager` 创建完整[管理者模板](examples/manager/README.md)，包含 Skill、可选子代理、Claude 插件和定时巡检。默认生成独立的活动标签。只有希望共享活动时才使用同一个 `--name`。本机任务观测按操作系统用户和配置目录隔离，切换网关登录不会清空它。
+
+### 管理者简报
+
+在有 `.tbconfig` 的目录或子目录运行 `tb workspace brief`。默认离线，显示本机同标签的活动计数、等待输入与运行中超过 30 分钟未更新的窗口。没有活动记录时不能判断进度。
+
+获准查看当前登录的全部委托时，加 `--tasks` 分开列出网关待办。与工作台共用收发箱去重和排序规则。默认每箱最多 100 条，使用 `--pages 2` 继续扩大范围，最多 10 页。两箱没有读完时先看 `tasks.more` 和 `tasks.counts.unresolved`，不能据此声称所有委托已经处理。任一箱失败都会中止简报，去掉 `--tasks` 可单看本机。
+
+文本每类最多显示 8 条，`--json` 返回已加载的全部待处理摘要。不会输出委托正文和报告，单项详情用 `tb task get <id>` 核对。`--counts-only` 进一步省略名称、地址、终端和会话标识。参见[巡检、共享计数和跨窗口委托](examples/manager/README.md)。
 
 ### 首次设置
 

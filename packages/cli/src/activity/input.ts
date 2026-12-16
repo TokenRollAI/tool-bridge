@@ -1,6 +1,6 @@
 import { addAbortSignal, type Readable } from 'node:stream'
 import { z } from 'zod/v4'
-import { CliError } from '../http'
+import { CliError } from '../cliError'
 
 export const activityState = z.enum(['running', 'waiting', 'idle', 'ended'])
 type State = z.infer<typeof activityState>

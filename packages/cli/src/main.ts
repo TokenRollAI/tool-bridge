@@ -1,8 +1,8 @@
 import { CommanderError, type CommandUnknownOpts } from 'commander'
-import { isTBError } from '@tool-bridge/core'
-import { buildProgram } from './program'
+import { createRoot, showGlobalOptionsInHelp } from './root'
+import { activityCommand } from './commands/activity'
 import { reportError } from './output'
-import { CliError } from './http'
+import { CliError } from './cliError'
 
 function overrideExits(cmd: CommandUnknownOpts): void {
   cmd.exitOverride()
@@ -47,9 +47,20 @@ export async function runMain(
   argv: string[],
   options: RunMainOptions = {},
 ): Promise<RunMainResult> {
-  const program = buildProgram()
+  let program = createRoot()
   overrideExits(program)
   try {
+    // Let Commander resolve global option values and `--` before choosing which
+    // commands to load. parseOptions mutates the root, so parseAsync starts fresh.
+    const { operands } = program.parseOptions(options.from === 'user' ? argv : argv.slice(2))
+    if (operands[0] === 'activity') {
+      program = createRoot().addCommand(activityCommand())
+      showGlobalOptionsInHelp(program)
+    } else {
+      const { buildProgram } = await import('./program')
+      program = buildProgram()
+    }
+    overrideExits(program)
     await program.parseAsync(argv, { from: options.from ?? 'node' })
     return { ok: true }
   } catch (error) {
@@ -67,6 +78,7 @@ export async function runMain(
       )
       return { ok: false, kind: 'commander', code: error.code }
     }
+    const { isTBError } = await import('@tool-bridge/core')
     const failure = isTBError(error) ? new CliError(error.message, error.code, error.retryable) : error
     reportError(parsedJsonMode(program), failure, 1, errorStream(program))
     return {

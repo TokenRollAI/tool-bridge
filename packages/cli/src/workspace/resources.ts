@@ -69,21 +69,36 @@ export async function resolveResources(target: Target, inputs: string[], options
   if (inputs.length > 24 || (path !== undefined && (inputs.length !== 1 || !path.trim()))) {
     throw new CliError('Bind up to 24 resources. Use --path only with one resource.', 'invalid_argument')
   }
-  const entries: WorkspaceEntry[] = []
-  for (const input of inputs) {
-    if (!input.trim() || (target.sk && input.includes(target.sk))) {
-      throw new CliError('Expected a public resource URI or project name.', 'invalid_argument')
-    }
+  if (inputs.some(input => !input.trim() || (target.sk && input.includes(target.sk)))) {
+    throw new CliError('Expected a public resource URI or project name.', 'invalid_argument')
+  }
+  async function resolveOne(input: string): Promise<WorkspaceEntry> {
     const hit = await locate(target, input, path)
     if (options.exactUri && address(hit) !== input) {
       throw new CliError('A project requires an explicit device://<device>/projects/<name> in .tbconfig.', 'conflict')
     }
     const { kind, deviceId, keyId, agentId } = hit
     const info = hit.project ? await workspaceInfo(target, hit.path!) : undefined
-    entries.push({
+    return {
       uri: address(hit), kind, path: hit.path, deviceId, keyId, agentId,
       binding: info?.binding, registration: info?.registration,
-    })
+    }
+  }
+  // Batch only reviewed manifests. Preserve interactive bind's fail-fast
+  // sequence, and never start a new batch after a failed discovery.
+  const width = options.exactUri ? 4 : 1
+  const entries: WorkspaceEntry[] = []
+  for (let start = 0; start < inputs.length; start += width) {
+    const batch = await Promise.allSettled(inputs.slice(start, start + width).map(resolveOne))
+    for (const result of batch) {
+      if (result.status === 'rejected') {
+        if (options.exactUri && result.reason instanceof CliError) {
+          result.reason.hint = 'Check resource ' + (entries.length + 1) + ' in .tbconfig. No bindings saved.'
+        }
+        throw result.reason
+      }
+      entries.push(result.value)
+    }
   }
   return entries
 }

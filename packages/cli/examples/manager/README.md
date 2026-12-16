@@ -46,7 +46,7 @@ MCP 仅使用保存的个人登录。不要在项目内写入密钥。Hook 可�
 
 **可选的 Herdr 定位**　只有希望保留当前本机终端号时才在记录命令末尾加 `--herdr`。它只读取环境中的 `HC_TERMINAL_ID`，报告中的 `terminal` 可供管理者在本机核对原窗口。不能把终端号当作身份凭证。先对照任务、进程和窗口是否仍匹配，再决定是否追问，不自动发送消息。
 
-**查看**　将下方路径换为已核验的可执行文件绝对路径。脚本用本地 plan 取得名称，再执行对应的 `tb activity report team --stale-after 30m --json`。只输出计数和建议，不落盘、不调用模型。无记录会明确提示。退出码 1 表示失败，2 表示有运行窗口需要核实。
+**查看**　将下方路径换为已核验的可执行文件绝对路径。脚本只运行一次 `tb workspace brief --counts-only --json`，同时检查当前目录就是声明根目录。只输出计数和建议，不落盘、不调用模型。无记录会明确提示。退出码 1 表示失败，2 表示有运行窗口需要核实。
 
 ```sh
 /opt/node/bin/node scripts/brief.mjs --tb /opt/node/bin/tb
@@ -59,6 +59,35 @@ MCP 仅使用保存的个人登录。不要在项目内写入密钥。Hook 可�
 只在已授权时操作。两个窗口使用各自的低权限身份。可用不同系统用户，或为各窗口设置不同的私有 `XDG_CONFIG_HOME`。检查 `TB_BASE_URL`、`TB_SK` 不会覆盖预期身份，再分别用 `tb login --base-url https://你的网关` 交互登录，运行 `tb whoami` 核对。凭据、证明和任务原文都留在仓库外。
 
 **绑定资源**　空列表无需 apply。需要时将获准的资源 URI 填入 `.tbconfig` 的 `resources`，重新运行 `tb workspace plan --json`。逐项确认目录、网关、现有绑定和目标资源后，用本次结果的非空值执行 `tb workspace apply --approve <approval>`，再用 `tb workspace show --json` 核对。绑定不授予新权限。
+
+### 在一个窗口看两类进展
+
+在工作空间内按需执行。第一条离线。第二条会读取当前登录的收发委托，包含其他项目，需要先核对身份和范围。
+
+```sh
+tb workspace brief
+tb workspace brief --tasks --pages 2
+```
+
+第一段是当前标签下的本机等待和超时，第二段是这个登录能看到的网关委托。每段最多展示 8 条需要关注的记录。用 `--json` 取回已加载的全部待处理项。每箱每页最多 100 条，默认 1 页。看到部分结果时可以增加页数，最多 10 页。两箱未读完整时，有的工作还不能确定是否需要本人处理。读取失败会停止，不会把缺失的一箱算作空。
+
+可以请管理者「先看哪些事需要我确认，再按交付物复盘这周。只用我授权的材料，列出一件值得减少的重复劳动」。[管理者技能](.agents/skills/tb-manager/SKILL.md) 要求按实际交付归并子会话，保留结论、依据和分歧。
+
+### 可选 · 给另一台机器一份计数
+
+默认不上传。以下示例会在指定 Context 创建或覆盖一个条目。只在核对目标网关、命名空间读者、写权限和覆盖范围后使用。每台设备用单独的路径。先检查第一条命令的输出。
+
+```sh
+summary=$(tb workspace brief --counts-only --json) && printf '%s\n' "$summary"
+```
+
+确认要共享后，在同一个终端执行。将示例的命名空间和条目路径换成自己的。
+
+```sh
+test -n "$summary" && tb ctx put reviews/notes laptop.json --content "$summary" --content-type application/json
+```
+
+接收方可在自己的已授权工作空间绑定 `context://notes/laptop.json`，用 `tb workspace get context://notes/laptop.json` 检查时间和计数。只是一份快照，过期或没有更新时进度未知。不要把来自多台机器的账号委托计数相加。
 
 ### 跨窗口委托
 

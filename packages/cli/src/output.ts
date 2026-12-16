@@ -1,4 +1,4 @@
-import { CliError } from './http'
+import { CliError } from './cliError'
 
 /**
  * 输出与错误落地:`--json` → 可解析 JSON 到 stdout;人类模式 → 简洁行/表格。

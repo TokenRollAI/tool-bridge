@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
-import { CliError } from './http'
+import { CliError } from './cliError'
 
 /**
  * CLI 本地凭据配置(`tb login`/`use` 维护;纯本地,无服务端接口)。
