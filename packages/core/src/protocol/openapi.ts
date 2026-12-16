@@ -80,6 +80,8 @@ const schemas = {
   NodeInput: nodeInputSchema,
   OAuthAuthorizeRequest: oauthAuthorizeRequestSchema,
   OAuthAuthorizeResponse: oauthAuthorizeResponseSchema,
+  DeviceInviteInput: pairingInputs.invite,
+  DeviceInviteResult: pairingResults.invite,
   PairingDecisionInput: pairingInputs.approve,
   PairingDenialInput: pairingInputs.deny,
   PairingInspectInput: pairingInputs.inspect,
@@ -394,6 +396,14 @@ export const fixedControlPlaneOpenApi = {
           ...errorResponses,
         },
         'x-tool-bridge-greedy-path': true,
+      },
+    },
+    '/~device/pair/invite': {
+      post: {
+        operationId: 'pairInvite',
+        security: bearerSecurity,
+        requestBody: { required: true, content: jsonContent('DeviceInviteInput') },
+        responses: { 200: jsonResponse('Pre-approved single-use device invitation', 'DeviceInviteResult'), ...errorResponses },
       },
     },
     '/~device/pair/start': {

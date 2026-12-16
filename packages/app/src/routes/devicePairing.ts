@@ -69,13 +69,20 @@ export function registerPublicPairing(app: TbHono, deps: TbAppDeps): void {
 
 /** These actions grant a new registration key. They have the same gate as system/sk/write. */
 export function registerPairingReview(app: TbHono): void {
-  for (const action of ['inspect', 'approve', 'deny'] as const) {
+  for (const action of ['invite', 'inspect', 'approve', 'deny'] as const) {
     app.post(prefix + action, traffic, c => runHandler(async () => {
       const ctx = c.get('ctx')
       if (!check(ctx, 'system/sk', 'admin').allow) {
         throw new TBError('permission_denied', 'Pairing review requires system/sk admin')
       }
       const store = c.get('store')
+      if (action === 'invite') {
+        const { deviceId, runAs, allow, ttlSeconds } = await input(c, pairingInputs.invite)
+        const { deviceCode, userCode, expiresAt } = await startPairing(store, {
+          deviceId, ttlSeconds, ...(allow && { access: { runAs, shell: { allow } } }),
+        }, ctx.keyId)
+        return c.json(pairingResults.invite.parse({ inviteCode: deviceCode, userCode, expiresAt }))
+      }
       const review = action === 'inspect'
         ? await inspectPairing(store, (await input(c, pairingInputs.inspect)).userCode)
         : await decidePairing(store, await input(c, pairingInputs[action]), action, ctx.keyId)

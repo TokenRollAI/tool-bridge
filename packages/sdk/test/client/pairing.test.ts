@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createToolBridgeClient, pairingOrigin, type PairingReview } from '../../src/client/index'
+import { createDeviceInvite, createToolBridgeClient, pairingOrigin, type PairingReview } from '../../src/client/index'
 
 const baseUrl = 'https://bridge.example'
 const deviceId = 'mac'
@@ -126,5 +126,49 @@ describe('device pairing client', () => {
       kind: 'network', message: expect.not.stringContaining(deviceCode),
     })
     expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('device invitations', () => {
+  const invite = { userCode, inviteCode: deviceCode, expiresAt: '2099-01-01T00:00:00.000Z' }
+  const input = { deviceId: 'build-01', runAs: 'root' as const, allow: ['*'], ttlSeconds: 3600 }
+
+  it('authorizes a single scoped request and keeps the token out of the download URL', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(invite))
+    const client = createToolBridgeClient({ baseUrl, sk: 'test-admin-key', fetcher })
+    const issued = await createDeviceInvite(client, baseUrl, input)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    const [url, init] = fetcher.mock.calls[0]!
+    expect(url).toBe(baseUrl + '/~device/pair/invite')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-admin-key')
+    expect(JSON.parse(String(init?.body))).toEqual(input)
+    expect(issued).toMatchObject({ userCode, expiresAt: invite.expiresAt, deviceId: input.deviceId })
+    expect(issued.command).toContain('TB_JOIN_TOKEN=\'' + deviceCode + '\'')
+    expect(issued.command).toContain('--run-as root --allow \'*\' --ttl 3600 --yes')
+    expect(issued.command.split('&&')[0]).not.toContain(deviceCode)
+    expect(issued.command).not.toContain('test-admin-key')
+    expect(issued.command).not.toContain(userCode)
+  })
+
+  it('rejects untrusted shell input, origin mismatch, and anonymous requests before reserving a name', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+    const client = createToolBridgeClient({ baseUrl, sk: 'admin-key', fetcher })
+    for (const data of [{ deviceId: 'x;id' }, { allow: ['echo\'x'] }, { allow: ['*', 'git'] }, { ttlSeconds: 59 }]) {
+      await expect(createDeviceInvite(client, baseUrl, { ...input, ...data })).rejects.toMatchObject({ code: 'invalid_argument' })
+    }
+    await expect(createDeviceInvite(client, 'https://other.example', input)).rejects.toThrow()
+    await expect(createDeviceInvite(createToolBridgeClient({ baseUrl, fetcher }), baseUrl, input)).rejects.toThrow()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('never constructs a command from a malformed or expired reply, or echoes a sensitive error', async () => {
+    for (const body of [{ ...invite, inviteCode: '\';echo bad' }, { ...invite, expiresAt: '2000-01-01T00:00:00.000Z' }]) {
+      const client = createToolBridgeClient({ baseUrl, sk: 'key', fetcher: async () => Response.json(body) })
+      await expect(createDeviceInvite(client, baseUrl, input)).rejects.toThrow()
+    }
+    const client = createToolBridgeClient({
+      baseUrl, sk: 'key', fetcher: async () => Response.json({ code: 'conflict', error: deviceCode }, { status: 409 }),
+    })
+    await expect(createDeviceInvite(client, baseUrl, input)).rejects.not.toThrow(deviceCode)
   })
 })

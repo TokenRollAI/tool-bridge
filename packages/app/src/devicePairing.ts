@@ -93,22 +93,34 @@ function randomUserCode(): string {
   return symbols.slice(0, 4).join('') + '-' + symbols.slice(4).join('')
 }
 
-export async function startPairing(store: StateStore, input: PairingStartInput): Promise<PairingStartResult> {
+// Only the authenticated invite handler supplies an approver. Anonymous starts
+// cannot deserialize one. A reservation and its approval share one ledger CAS.
+export async function startPairing(
+  store: StateStore, input: PairingStartInput, approvedBy?: string,
+): Promise<PairingStartResult> {
   const current = await readLedger(store)
   const now = Date.now()
   const tickets = current.tickets.filter(t => Date.parse(t.expiresAt) > now)
   if (tickets.filter(t => Date.parse(t.expiresAt) - lifetime > now - 60_000).length >= startsPerMinute
     || tickets.length >= 64) throw limited()
+  if (approvedBy) {
+    if (tickets.some(t => t.deviceId === input.deviceId && t.status === 'approved')) throw conflict()
+    await assertAvailable(store, input.deviceId)
+  }
   const deviceCode = base64urlEncode(crypto.getRandomValues(new Uint8Array(32)))
   const userCode = randomUserCode()
   const userHash = await sha256Hex(userCode)
   const expiresAt = new Date(now + lifetime).toISOString()
   if (tickets.some(t => t.userHash === userHash)) throw limited()
   tickets.push({
-    ...input, status: 'pending', requestId: crypto.randomUUID(),
+    ...input, status: approvedBy ? 'approved' : 'pending', requestId: crypto.randomUUID(),
+    ...(approvedBy && { approvedBy }),
     expiresAt, userHash, deviceHash: await sha256Hex(deviceCode),
   })
   const next = { revision: current.revision + 1, tickets }
+  // Every new ticket must also survive a subsequent ledger read. A malformed
+  // record would otherwise block unrelated devices, even after it expires.
+  if (!ledgerSchema.safeParse(next).success) throw new TBError('invalid_argument', 'Invalid device pairing')
   if (!await store.compareAndSwap!(KEY_PAIRINGS, current.revision || null, next)) throw limited()
   return { userCode, deviceCode, expiresAt, intervalSeconds }
 }

@@ -53,6 +53,9 @@ export function samePairingAccess(a?: PairingAccess, b?: PairingAccess): boolean
 const access = pairingAccessSchema.optional()
 
 export const pairingInputs = {
+  invite: z.strictObject({
+    deviceId, runAs: z.enum(['root', 'user']), allow: commands.optional(), ttlSeconds,
+  }).refine(({ runAs, allow }) => !allow || pairingAccessSchema.safeParse({ runAs, shell: { allow } }).success),
   start: z.strictObject({ deviceId, ttlSeconds, access }),
   poll: z.strictObject({ deviceCode }),
   inspect: z.strictObject({ userCode }),
@@ -66,6 +69,9 @@ const review = z.object({
 })
 
 export const pairingResults = {
+  invite: z.strictObject({
+    userCode: z.string().regex(new RegExp(`^${block}-${block}$`)), inviteCode: deviceCode, expiresAt,
+  }),
   start: z.object({
     userCode: z.string().regex(new RegExp(`^${block}-${block}$`)),
     deviceCode, expiresAt, intervalSeconds,
@@ -84,6 +90,18 @@ export const pairingResults = {
 } as const
 
 // Public SDK consumers should not need to import Zod to type a pairing flow.
+export interface DeviceInviteInput {
+  allow?: string[]
+  deviceId: string
+  runAs: 'root' | 'user'
+  ttlSeconds?: number
+}
+export interface DeviceInviteResult {
+  expiresAt: string
+  /** A short-lived bearer. Transmit privately and only to the joining device. */
+  inviteCode: string
+  userCode: string
+}
 export interface PairingStartInput {
   access?: PairingAccess
   deviceId: string
