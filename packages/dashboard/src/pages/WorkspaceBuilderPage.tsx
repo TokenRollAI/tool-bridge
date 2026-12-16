@@ -1,14 +1,18 @@
 import { Check, ChevronDown, Copy, Download, FileCode2, FolderPlus, X } from 'lucide-react'
-import { useState } from 'react'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import type { Draft } from '@/components/workspace-builder/manifest'
 import { limit, validWorkspace } from '@/components/workspace-builder/resources'
+import { ManifestImport } from '@/components/workspace-builder/ManifestImport'
 import { ResourcePicker } from '@/components/workspace-builder/ResourcePicker'
-import { useConn, useSession } from '@/lib/session-context'
 import { CopyButton } from '@/components/CopyButton'
 import { PageHeader } from '@/components/PageHeader'
+import { useConn } from '@/lib/session-context'
 import { Button } from '@/components/ui/button'
 import { Surface } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useKeyBase } from '@/lib/queries'
 
 function Command({ command }: { command: string }) {
   return (
@@ -73,19 +77,35 @@ function ExportActions({ source }: { source: string }) {
   )
 }
 
-function Builder() {
+function Builder({ draftKey }: { draftKey: readonly unknown[] }) {
   const { sk } = useConn()
   const [starter, setStarter] = useState(false)
-  const [name, setName] = useState('team')
-  const [resources, setResources] = useState<string[]>([])
+  const cache = useQueryClient()
+  // Keep this memory-only query observed while editing. The five minutes
+  // start on navigation away, and SessionProvider clears it on login changes.
+  const { data: draft } = useQuery<Draft>({ queryKey: draftKey, queryFn: skipToken, gcTime: 5 * 60_000 })
+  const [name, setName] = useState(draft?.workspace ?? 'team')
+  const [resources, setResources] = useState<string[]>(draft?.resources ?? [])
+  const [reset, setReset] = useState(0)
   const [preview, setPreview] = useState(false)
   const valid = validWorkspace(name, sk)
   const source = valid ? JSON.stringify({ version: 1, workspace: name, resources }, null, 2) + '\n' : ''
 
+  useEffect(() => {
+    cache.setQueryData<Draft>(draftKey, { workspace: valid && resources.length ? name : 'team', resources })
+  }, [cache, draftKey, valid, name, resources])
+
+  function clear() {
+    setName('team')
+    setResources([])
+    setPreview(false)
+    setReset(current => current + 1)
+  }
+
   function toggle(uri: string) {
-    setResources(current => current.includes(uri)
+    setResources(current => resources.includes(uri)
       ? current.filter(value => value !== uri)
-      : current.length < limit ? [...current, uri] : current)
+      : !current.includes(uri) && current.length < limit ? [...current, uri] : current)
   }
 
   return (
@@ -109,7 +129,7 @@ function Builder() {
         </section>
       )}
       <Surface className="grid min-w-0 overflow-hidden rounded-xl border border-border shadow-none lg:grid-cols-[minmax(0,1.2fr)_minmax(22rem,1fr)]">
-        <ResourcePicker selected={resources} toggle={toggle} />
+        <ResourcePicker reset={reset} selected={resources} toggle={toggle} />
         <section aria-label="工作空间清单" className="min-w-0 space-y-3 border-t border-border p-4 lg:border-t-0 lg:border-l">
           <div className="flex items-center gap-2">
             <FileCode2 className="size-4 text-signal" />
@@ -140,6 +160,16 @@ function Builder() {
             />
           </div>
           {!valid && <p className="text-xs text-destructive" role="alert">请输入公开名称，限 1–63 位小写字母、数字、点、下划线或短横线，以字母或数字开头。</p>}
+          <ManifestImport
+            key={reset}
+            merge={(next) => {
+              setResources(next.resources)
+              setName(next.workspace)
+              setPreview(false)
+            }}
+            name={name}
+            selected={resources}
+          />
           {preview && valid
             ? <pre className="max-h-64 overflow-y-auto font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{source}</pre>
             : resources.length === 0
@@ -155,8 +185,14 @@ function Builder() {
                   </ul>
                 )}
           {resources.length === limit && <p className="text-xs text-signal" role="status">已达 24 项上限，请先移除一项。</p>}
+          {resources.length > 0 && (
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>离开页面后暂存 5 分钟，刷新即清除。</span>
+              <Button className="h-9 shrink-0 rounded-md text-xs" onClick={clear} size="sm" variant="ghost">清空草稿</Button>
+            </div>
+          )}
           <ExportActions key={source} source={resources.length ? source : ''} />
-          <p className="text-xs leading-5 text-muted-foreground">清单不含密钥。看得见的资源不一定能绑定，应用时会逐项检查终端登录账号的权限。设备项目仅供只读访问。</p>
+          <p className="text-xs leading-5 text-muted-foreground">只分享可公开的名称和地址，请检查其中是否含有密钥。应用时会复核终端账号的权限。设备项目只读。</p>
           <div className="space-y-1 border-t border-border pt-3 text-xs leading-5 text-muted-foreground">
             <h3 className="text-sm font-medium text-foreground">在本机应用</h3>
             <p>把 .tbconfig 放到项目根目录，在该目录或子目录打开终端，先预览要绑定的资源。</p>
@@ -177,6 +213,6 @@ function Builder() {
 }
 
 export function WorkspaceBuilderPage() {
-  const { active, revision } = useSession()
-  return <Builder key={JSON.stringify([active?.id, active?.baseUrl, revision])} />
+  const draftKey = [...useKeyBase(), 'workspace-draft']
+  return <Builder draftKey={draftKey} key={JSON.stringify(draftKey)} />
 }
