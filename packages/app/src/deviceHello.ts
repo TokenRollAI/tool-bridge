@@ -19,8 +19,9 @@ import {
   type TreePath,
   validatePath,
 } from '@tool-bridge/core'
+import { pairingAccessSchema } from '@tool-bridge/core/protocol'
 import { type SearchDirtyMarker, SearchSynchronizer } from './search/synchronizer'
-import { pairedOwner } from './devicePairing'
+import { pairedOwner, pairingAccessHash } from './devicePairing'
 
 export { SearchSynchronizer } from './search/synchronizer'
 
@@ -187,8 +188,18 @@ async function assertPairedIdentity(store: StateStore, ctx: IdentifiedCaller, he
   if (owner !== ctx.keyId || ctx.pairedDeviceId !== hello.deviceId || mount !== 'device/' + hello.deviceId) {
     throw new TBError('permission_denied', 'Paired device ID and mount cannot be changed')
   }
-  const { shell, fs, nodes } = hello.expose
-  if (shell || fs || nodes?.some(node => node.kind !== 'tool' || node.config !== undefined
+  const { shell, fs, nodes, runAs } = hello.expose
+  if (ctx.pairedAccessHash !== undefined) {
+    // Reconnect without sharing is always safe. A new or changed grant needs
+    // explicit approval, including any move from an ordinary account to root.
+    if (!shell && !fs && !nodes?.length && !runAs) return
+    const access = pairingAccessSchema.safeParse({ shell, fs, runAs })
+    if (nodes?.length || !access.success || await pairingAccessHash(access.data) !== ctx.pairedAccessHash) {
+      throw new TBError('permission_denied', 'Device access differs from the approved pairing')
+    }
+    return
+  }
+  if (runAs || shell || fs || nodes?.some(node => node.kind !== 'tool' || node.config !== undefined
     || !/^projects\/[a-z0-9][a-z0-9._-]{0,62}$/.test(node.path)
     || !node.cmds?.length || node.cmds.some(cmd => !projectCommands.has(cmd.name)
       || (cmd.delivery !== undefined && cmd.delivery !== 'realtime')))) {

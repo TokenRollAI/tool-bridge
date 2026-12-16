@@ -75,6 +75,8 @@ export interface SecretKey {
   /** key id(可公开,审计用)。 */
   id: string
   owner: OwnerRef
+  /** Digest of the exact access approved by an administrator, never a client field. */
+  pairedAccessHash?: string
   /** Immutable device identity on a paired credential. Never accepted as user input. */
   pairedDeviceId?: string
   /** 反向注册路径约束;缺省见规则 b。 */
@@ -193,6 +195,8 @@ export interface DeviceExpose {
   fs?: { readOnly?: boolean, roots: string[] }
   /** SDK 自定义节点(路径相对 mountPath)。 */
   nodes?: DeviceNodeInput[]
+  /** Device-reported process identity for an explicitly approved shell or filesystem. */
+  runAs?: 'root' | 'user'
   /** 挂 `<mountPath>/shell` 工具节点;allow 白名单语义:缺省 [] = 全拒。 */
   shell?: { allow?: string[], description?: string }
 }

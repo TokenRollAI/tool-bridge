@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
   fixedControlPlaneOpenApi, PAIRING_CODE_ALPHABET, type PairingDecisionInput, pairingInputs,
   type PairingInspectInput, type PairingPollInput, type PairingPollResult, pairingResults,
-  type PairingReview, type PairingStartInput, type PairingStartResult,
+  type PairingReview, type PairingStartInput, type PairingStartResult, samePairingAccess,
 } from '../../src/protocol/public'
 
 const requestId = 'ad34284a-93eb-4778-99c3-f4cee13e0208'
@@ -11,6 +11,26 @@ const deviceCode = 'x'.repeat(43)
 const deviceId = 'mac-02'
 
 describe('device pairing wire', () => {
+  it('accepts only explicit, bounded and displayable device grants', () => {
+    const access = { runAs: 'root' as const, shell: { allow: ['*'] }, fs: { roots: ['/srv/代码'], readOnly: true } }
+    expect(pairingInputs.start.parse({ deviceId, access })).toEqual({ deviceId, access })
+    expect(pairingInputs.approve.parse({ userCode, requestId, access })).toMatchObject({ access })
+    expect(pairingInputs.deny.safeParse({ userCode, requestId, access }).success).toBe(false)
+    expect(samePairingAccess(access, { fs: access.fs, shell: access.shell, runAs: 'root' })).toBe(true)
+    expect(samePairingAccess(access, { ...access, runAs: 'user' })).toBe(false)
+    expect(samePairingAccess(access, undefined)).toBe(false)
+    for (const invalid of [
+      {}, { runAs: 'root' }, { shell: access.shell }, { ...access, runAs: 'admin' },
+      { ...access, fs: { roots: ['/srv'] } }, { ...access, nodes: [] },
+      ...[[], ['*', 'ls'], ['id', 'id'], ['git status'], ['a\nb'], ['a\u202E'], ['x'.repeat(129)]]
+        .map(allow => ({ ...access, shell: { allow } })),
+      ...[[], ['/'], ['.'], ['/srv/../etc'], ['/a/./b'], ['/srv/a', '/home/a'], ['/a\u001B'], ['/x\u202E'], ['/srv//dir']]
+        .map(roots => ({ ...access, fs: { roots, readOnly: false } })),
+    ]) {
+      expect(pairingInputs.start.safeParse({ deviceId, access: invalid }).success).toBe(false)
+    }
+  })
+
   it('keeps portable SDK types in sync with both sides of the wire', () => {
     expectTypeOf(pairingInputs.start.parse).returns.toEqualTypeOf<PairingStartInput>()
     expectTypeOf(pairingInputs.poll.parse).returns.toEqualTypeOf<PairingPollInput>()

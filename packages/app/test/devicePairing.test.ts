@@ -1,6 +1,6 @@
 import { checkScopes, identify, KEY_PAIRINGS, SKRegistryStore } from '@tool-bridge/core'
+import { type PairingAccess, pairingResults } from '@tool-bridge/core/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { pairingResults } from '@tool-bridge/core/protocol'
 import { createTestApp, type TestApp } from './harness'
 import { processDeviceHello } from '../src/deviceHello'
 import { TEST_ADMIN_SK } from './fixtures'
@@ -29,8 +29,8 @@ function post(action: string, data: object, sk?: string, url = origin) {
   })
 }
 
-async function request(ttlSeconds?: number, admin = TEST_ADMIN_SK) {
-  const res = await post('start', { deviceId, ttlSeconds })
+async function request(ttlSeconds?: number, admin = TEST_ADMIN_SK, access?: PairingAccess) {
+  const res = await post('start', { deviceId, ttlSeconds, access })
   expect(res.status).toBe(200)
   expect(res.headers.get('cache-control')).toBe('no-store')
   const start = pairingResults.start.parse(await res.json())
@@ -153,6 +153,66 @@ describe('device pairing', () => {
     expect((await post('approve', second.decision, TEST_ADMIN_SK)).status).toBe(409)
     await keys.delete(key.id)
     expect((await post('approve', second.decision, TEST_ADMIN_SK)).status).toBe(200)
+  })
+
+  it('pins explicit approval to the exact requested execution identity, commands, paths and mode', async () => {
+    const access: PairingAccess = {
+      runAs: 'user', shell: { allow: ['id'] }, fs: { roots: ['/srv/代码'], readOnly: true },
+    }
+    const { decision, review, poll } = await request(600, TEST_ADMIN_SK, access)
+    expect(review.access).toEqual(access)
+    const changes = [
+      { ...access, runAs: 'root' as const },
+      { ...access, shell: { allow: ['*'] } },
+      { ...access, fs: { roots: ['/srv/代码'], readOnly: false } },
+      { ...access, fs: { roots: ['/srv'], readOnly: true } },
+    ]
+    for (const changed of [undefined, ...changes]) {
+      expect((await post('approve', { ...decision, access: changed }, TEST_ADMIN_SK)).status).toBe(409)
+    }
+    expect(await poll()).toMatchObject({ status: 'pending' })
+    expect((await post('approve', { ...decision, access }, TEST_ADMIN_SK)).status).toBe(200)
+    advance(3)
+    const issued = await poll()
+    if (issued.status !== 'issued') throw new Error('Expected issued credential')
+    expect(issued.access).toEqual(access)
+    expect((await post('approve', decision, TEST_ADMIN_SK)).status).toBe(409)
+    const key = await keys.get(issued.keyId)
+    expect(key).not.toHaveProperty('pairedAccessHash')
+    expect(key).not.toHaveProperty('pairedDeviceId')
+    expect(JSON.stringify(key)).not.toContain('/srv/')
+    expect(key.scopes).toEqual([path, path + '/shell', path + '/fs'].map(pattern => ({ pattern, actions: ['register'] })))
+    await expect(keys.update(key.id, { scopes: [] })).rejects.toMatchObject({ code: 'permission_denied' })
+    const opts = { store: tb.state, deviceIdHint: deviceId, authorization: issued.secret }
+    for (const expose of [
+      ...changes, { shell: access.shell, fs: access.fs },
+      { ...access, nodes: [{ path: 'projects/p', kind: 'tool' as const, description: 'extra', cmds: [{ name: 'read' }] }] },
+      { ...access, shell: { ...access.shell, description: 'not approved' } },
+    ]) {
+      await expect(processDeviceHello({ ...opts, hello: { deviceId, expose } })).rejects.toMatchObject({ code: 'permission_denied' })
+    }
+    const hello = { deviceId, expose: { ...access, environment: { platform: 'linux' as const } } }
+    await expect(processDeviceHello({ ...opts, hello })).resolves.toMatchObject({ paired: true })
+    await expect(processDeviceHello({ ...opts, hello: { deviceId, expose: {} } })).resolves.toMatchObject({ paired: true })
+    await expect(processDeviceHello({ ...opts, hello })).resolves.toMatchObject({ paired: true })
+    await keys.update(key.id, { disabled: true })
+    await expect(processDeviceHello({ ...opts, hello })).rejects.toMatchObject({ code: 'permission_denied', httpStatus: 401 })
+  })
+
+  it('binds a wildcard root shell to a single mount without granting filesystem or task access', async () => {
+    const access: PairingAccess = { runAs: 'root', shell: { allow: ['*'] } }
+    const { decision, poll } = await request(60, TEST_ADMIN_SK, access)
+    expect((await post('approve', { ...decision, access }, TEST_ADMIN_SK)).status).toBe(200)
+    advance(3)
+    const issued = await poll()
+    if (issued.status !== 'issued') throw new Error('Not issued')
+    expect((await keys.get(issued.keyId)).scopes.map(s => s.pattern)).toEqual([path, path + '/shell'])
+    const opts = { store: tb.state, authorization: issued.secret, deviceIdHint: deviceId }
+    await expect(processDeviceHello({ ...opts, hello: { deviceId, expose: access } })).resolves.toMatchObject({ paired: true })
+    await expect(processDeviceHello({ ...opts, hello: { deviceId, expose: { ...access, fs: { roots: ['/tmp'], readOnly: true } } } }))
+      .rejects.toMatchObject({ code: 'permission_denied' })
+    advance(60)
+    await expect(processDeviceHello({ ...opts, hello: { deviceId, expose: access } })).rejects.toMatchObject({ code: 'permission_denied', httpStatus: 401 })
   })
 
   it('never silently renews a temporary identity', async () => {
