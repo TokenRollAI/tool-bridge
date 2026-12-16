@@ -258,11 +258,12 @@ describe('paired connections', () => {
     const uid = vi.spyOn(process, 'geteuid').mockReturnValue(0)
     const access = { runAs: 'root', shell: { allow: ['*'] } }
     const fetcher = replies(start(), { ...issued, access })
-    expect(await invoke(...connect, '--pair', '--allow', '*')).toEqual({ ok: true })
+    expect(await runMain([...connect, '--pair', '--allow', '*'], { from: 'user' })).toEqual({ ok: true })
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ deviceId, access })
     for (const [, opts] of fetcher.mock.calls) expect(new Headers(opts?.headers).has('authorization')).toBe(false)
     expect(output(process.stderr)).toContain('root (UID 0)')
     expect(output(process.stderr)).toContain('ANY shell command')
+    expect(output(process.stderr)).toContain('approved options (--allow)')
     expect(output(process.stderr)).not.toContain('tb daemon install')
     expect(devicePairing(origin, deviceId)).toEqual({ ...saved, access })
     expect(runDeviceConnection).toHaveBeenCalledWith(expect.objectContaining({ sk: secret, expose: access }))
@@ -283,7 +284,8 @@ describe('paired connections', () => {
     symlinkSync(root, alias, 'dir')
     const access = { runAs: 'user', fs: { roots: [realpathSync(root)], readOnly: true } }
     const fetcher = replies(start(), { ...issued, access })
-    expect(await invoke(...connect, '--pair', '--fs', alias, '--fs-readonly')).toEqual({ ok: true })
+    expect(await runMain([...connect, '--pair', '--fs', alias, '--fs-readonly'], { from: 'user' })).toEqual({ ok: true })
+    expect(output(process.stderr)).toContain('approved options (--fs, --fs-readonly)')
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ deviceId, access })
     expect(runDeviceConnection).toHaveBeenCalledWith(expect.objectContaining({ sk: secret, expose: access }))
     expect(prepareConnect({ deviceId, fs: root, fsReadonly: true }).expose).toEqual(access)

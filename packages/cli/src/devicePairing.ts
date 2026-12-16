@@ -114,7 +114,8 @@ export async function pairDevice(input: PairingRequest, json: boolean): Promise<
     if (json) printJson({ event: 'paired', baseUrl, deviceId, keyId, expiresAt: issued.expiresAt })
     else process.stderr.write(`Device pairing saved for ${deviceId} (key ${keyId}). Connecting…\n`)
     if (!json && access) {
-      process.stderr.write('To reconnect, repeat the approved --allow and --fs options without --pair or --ttl. Omitting them opens an empty connection.\n')
+      const flags = [access.shell && '--allow', access.fs && '--fs', access.fs?.readOnly && '--fs-readonly'].filter(Boolean)
+      process.stderr.write(`To reconnect, repeat the approved options (${flags.join(', ')}) without --pair or --ttl. Omitting all access options opens an empty connection.\n`)
     } else if (!json && !ttlSeconds && process.platform === 'linux' && process.geteuid?.() !== 0) {
       process.stderr.write(`For a persistent connection without shares, stop this process and run tb daemon install --device-id ${deviceId} --base-url '${baseUrl}'\n`)
     }
