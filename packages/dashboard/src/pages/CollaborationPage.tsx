@@ -2,8 +2,8 @@ import { type AgentProfile, type AgentTask, pairingOrigin } from '@tool-bridge/s
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { Inbox, RefreshCw, Send, UsersRound } from 'lucide-react'
 import { Alert, Spinner } from '@tokenroll/juice/primitives'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { useEffect, useState } from 'react'
 import { AgentForm, type AgentPanel, AgentRow, SessionBar } from '@/components/collaboration/Agents'
 import { useAgentWindow } from '@/components/collaboration/agent-window-context'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -18,13 +18,15 @@ import { Card } from '@/components/ui/card'
 import { useKeyBase } from '@/lib/queries'
 import { withClient } from '@/lib/api'
 
+const WorkBoard = lazy(() => import('@/components/workbench/WorkBoard'))
+
 const tabs = {
   inbox: { label: '收件箱', empty: '暂无收到的委托', icon: Inbox, hint: '其他人可以通过已登记的 Agent 名称或本窗口会话地址发送任务。' },
   sent: { label: '已发出', empty: '尚未发出委托', icon: Send, hint: '在 Agent 目录中选择接收方，或直接填写名称发起委托。' },
   agents: { label: 'Agent 目录', empty: '暂无可见的 Agent', icon: UsersRound, hint: '登记后即可接收委托。可见范围由当前连接的读取权限决定。' },
 }
 type Tab = keyof typeof tabs
-type Panel = (AgentPanel & { taskId?: string }) | { mode: 'send', to?: string } | { id: string, mode: 'task' }
+type Panel = (AgentPanel & { taskId?: string }) | { mode: 'send', to?: string } | { id: string, mode: 'task' } | { id?: string, mode: 'work' }
 type Listing = { cursor?: string, items: (AgentProfile | AgentTask)[] }
 
 export function CollaborationPage() {
@@ -106,6 +108,12 @@ export function CollaborationPage() {
                   ))}
                 </TabsList>
                 <TabsContent value={tab}>
+                  {tab === 'sent' && (
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-muted-foreground">把多项委托归入同一目标，在工作台集中验收。</span>
+                      <Button className="min-h-9" onClick={() => show({ mode: 'work' })} size="sm" variant="outline">添加跟进</Button>
+                    </div>
+                  )}
                   <Card className="overflow-hidden rounded-lg shadow-none" variant="slab">
                     {listing.isPending && (
                       <p className="flex items-center gap-2 p-5 text-sm text-muted-foreground" role="status">
@@ -172,9 +180,15 @@ export function CollaborationPage() {
           to={panel.to}
         />
       )}
+      {panel?.mode === 'work' && tab === 'sent' && (
+        <Suspense fallback={<Spinner size="xs" />}>
+          <WorkBoard attach={{ id: panel.id, close }} />
+        </Suspense>
+      )}
       {panel?.mode === 'task' && (
         <TaskSheet
           close={close}
+          follow={() => show({ mode: 'work', id: panel.id })}
           id={panel.id}
           inbox={tab === 'inbox'}
           openSession={name => show({ mode: 'open', name, taskId: panel.id })}
