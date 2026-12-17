@@ -195,6 +195,26 @@ describe('DeviceMailboxService', () => {
     expect((await state.list({ limit: 100 })).items).toHaveLength(0)
   })
 
+  it('replays the same receipt when a concurrent completion commits during authorization', async () => {
+    const { mailbox, enqueue } = fixture()
+    await enqueue()
+    const device = { deviceId: 'phone-1', deviceKeyId: 'device-key-1' }
+    const { operationId, leaseId } = (await mailbox.claim(device)).operation!
+    const lease = { ...device, operationId, leaseId }
+    const receipt = { outcome: 'result_unknown' } as const
+    let winner
+    const replay = await mailbox.complete({
+      ...lease,
+      authorize: async () => {
+        // Make the other request win after our read, with no timing assumptions.
+        winner ??= await mailbox.complete(lease, receipt)
+      },
+    }, receipt)
+    expect(winner).toMatchObject({ state: 'result_unknown' })
+    expect(replay).toEqual(winner)
+    await expect(mailbox.complete(lease, { outcome: 'succeeded', result: {} })).rejects.toMatchObject({ code: 'conflict' })
+  })
+
   it('rejects completion with an inactive lease', async () => {
     const { mailbox, enqueue } = fixture()
     const op = await enqueue()
