@@ -133,6 +133,8 @@ node scripts/brief.mjs --demo
 - **按目标跟进** 在工作台选中已发出的委托，同一件事交给多个 worker 也只算一个目标。可设跟进时间、核对报告、标记验收或待修改。[使用说明](packages/cli/README.md#按目标跟进已发出的委托) · [界面](docs/screenshots/dashboard-goals.png)
 - **管理者简报** 在项目目录运行 `tb workspace brief` 查看本机等待和超时。加 `--work` 看当前登录的待判断目标，加 `--tasks` 查收发委托。两个选项均跨项目，按需启用。见[能力范围](docs/workspace/coverage.md)和[实测记录](docs/workspace/PROGRESS.md)。
 
+要把已有开发记录按目标串起来，在可信项目里运行 `tb work discover --github owner/repo`。按授权加 `--codex` 或 `--agy` 匹配本机会话索引，加 `--out ~/tb-work.json` 后在「按目标跟进 → 查看本机线索」打开快照。仅确认的 PR 才进入本机 `tb work journal`，可逐条撤销。[使用步骤与隐私范围](packages/cli/README.md#从-github-和本机会话找线索) · [预览](docs/screenshots/dashboard-local-discovery.png)
+
 [工作台](docs/screenshots/dashboard-workbench.png) · [手机宽度](docs/screenshots/dashboard-workbench-mobile.png) · [工作空间](docs/screenshots/dashboard-workspace.png)
 
 ## 浏览器 Dashboard

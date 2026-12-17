@@ -54,6 +54,18 @@ MCP 仅使用保存的个人登录。不要在项目内写入密钥。Hook 可�
 
 **定时**　[cron/manager.crontab](cron/manager.crontab) 示例在工作日早上 9 点巡检。将审过的 `scripts/brief.mjs` 单独复制到仓库外本人独占的目录（示例为 `/home/lin/.local/lib/tb-manager/`，权限 0700）。使用真实文件，不用软链接。替换全部路径，确保与 hook 使用相同的用户和配置目录。先手动运行时间字段后的命令，确认系统能接收 stdout 和 stderr，检查 cron 邮件去向。再用普通用户的 `crontab -e` 追加这一行，删除该行即可停用。不要让 cron 跟随项目脚本更新。
 
+## 可选 · 在原项目里复盘
+
+在信任的 Git 项目里检查 `gh auth status --hostname github.com` 与 `git remote get-url origin`。只有在已获准使用该仓库和对应来源时，才运行以下步骤。模板不会自动连接账号或扫描会话。
+
+```sh
+tb work discover --github owner/repo --days 14
+```
+
+把 `owner/repo` 换成实际仓库。默认只查 GitHub PR 元数据。可按需加 `--codex` 或 `--agy` 匹配本机索引，另加 `--pr-titles` 可显示 GitHub 标题。用 `--out ~/tb-work.json` 在当前仓库外创建私有文件，可在工作台「按目标跟进 → 查看本机线索」核对。勿分享或提交快照。缺少某个索引时先确认范围，再省略对应选项。
+
+逐项核实后，使用建议的保存命令，手工加 `--goal '设备重连'` 把相关 PR 归到同一目标。用 `tb work journal` 离线查看，用 `tb work forget 记录ID` 撤销。项目里有 `.tbconfig` 时还可用 `tb workspace brief --journal`。离线记录保存在当前用户的本机配置里，切换登录仍然可见。
+
 ## 可选 · 接入网关
 
 只在已授权时操作。两个窗口使用各自的低权限身份。可用不同系统用户，或为各窗口设置不同的私有 `XDG_CONFIG_HOME`。检查 `TB_BASE_URL`、`TB_SK` 不会覆盖预期身份，再分别用 `tb login --base-url https://你的网关` 交互登录，运行 `tb whoami` 核对。凭据、证明和任务原文都留在仓库外。
