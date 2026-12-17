@@ -233,6 +233,20 @@ resources:
 
 文本每类最多显示 8 条，`--json` 返回已加载的全部待处理摘要。不会输出委托正文和报告，单项详情用 `tb task get <id>` 核对。`--counts-only` 进一步省略名称、地址、终端和会话标识。参见[巡检、共享计数和跨窗口委托](examples/manager/README.md)。
 
+### 会话一开始就认识工作空间
+
+已有 `.tbconfig` 的项目可以先只声明，不采集对话。运行下列预览，确认目标目录、命令和宿主后去掉 `--dry-run` 进行交互确认。重新打开宿主并完成其信任检查。
+
+```sh
+tb harness ls
+tb harness install codex --scope project --announce-only --mcp --dry-run
+tb harness doctor codex --scope project
+```
+
+在这个目录或子目录启动新会话，Agent 会获得工作空间名称、资源概况和按需查询方法。启动声明不等于批准、绑定或调用。可用 `tb harness install --all --announce-only` 为检测到的宿主添加全局启动提示。需要记录活动时明确选 `--activity`。`tb harness install --all` 默认同时启用启动提示和本机历史，不开 MCP 或消息摘录。批量接入不会改变已经托管的角色选项。
+
+临时试用、单独授权、原配置恢复与第三方接入方法见[宿主接入指南](../../docs/workspace/harness.md)。
+
 ### 用 Hook 跟进日常编码
 
 先查看[管理者接入步骤](examples/manager/README.md#让-master-跟进多个项目的编码进度)。用管理目录 `.tbconfig` 中的 `workspace` 值替换 `coding`。第一条只生成可审阅的配置，其他项目可用另一个 `--project` 别名。完成安装并产生事件后，在本机分别核对近期进展、等待、静默和单条历史。
