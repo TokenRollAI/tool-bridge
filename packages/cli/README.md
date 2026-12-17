@@ -254,6 +254,38 @@ tb task get "$REVIEW_TASK"
 
 `tb workspace brief --work` 在当前目录的本机简报下，每个待判断目标只取一条优先核实的委托。可与 `--tasks` 同用。两者分别按目标和任务计数，不能相加。`--counts-only` 不输出名称、ID、版本或清理确认码。不可见记录只给计数，不能据此断言整个目标已完成。
 
+### 从 GitHub 和本机会话找线索
+
+要复盘在不同窗口推进的同一件事，先在可信 Git 工作树中选定仓库和来源。需要本机的 Git 和已登录 github.com 的 `gh`。先检查当前账号与唯一的 `origin`，将示例中的 `owner/repo` 换成实际仓库名。此流程独立于 TB 登录、工作空间绑定和网关。
+
+```sh
+gh auth status --hostname github.com
+git remote get-url origin
+tb work discover --github owner/repo --days 14
+```
+
+默认只从 GitHub 读取 PR 元数据。按授权加 `--codex`、`--agy` 或两者，再按需加 `--pr-titles` 显示经过初步筛查的 GitHub 标题。只读取本机索引中的必要字段，不打开对话正文。会话标题仅在本机用于提取完整 PR 地址。未经核实的标题、目标和链接都只能作为材料。
+
+```sh
+# 预览并生成供工作台查看的新文件。只选本机实际可用且获准的来源。
+tb work discover --github owner/repo --days 14 --codex --agy --pr-titles --out ~/tb-work.json
+```
+
+在「工作台 → 按目标跟进 → 查看本机线索」中打开文件。「待核对」列出新匹配和原记录发生变化的 PR。核对 PR、匹配依据和数量后，复制该行给出的命令，在原工作树执行。可手动追加 `--goal '设备重连'` 将多个 PR 放入同一目标。省略时保留上次的名称，首次默认用 `PR-编号`。在终端也可以省略 `--out` 查看同样的建议和保存命令。自动化用 `--json` 读取每项的 `approval`，核对后将它原样传给 `tb work remember 编号 --github owner/repo --days 14 --codex --agy --approve 确认码`，沿用本次选择的来源和天数。
+
+```sh
+tb work journal                         # 按本机目标列出 PR、确认时间和记录 ID
+tb work journal --counts-only           # 隐去名称、编号和 ID
+tb workspace brief --journal            # 在有 .tbconfig 的项目里主动带入简报
+tb work forget 记录ID                    # 仅移除这一条本机记录
+```
+
+- **范围**　默认近 14 天，可选 1–90 天。只查最近更新的 100 个 PR，每个索引最多 1000 条。超限时提示结果不完整，需缩短窗口再确认。选中的索引不可用会报错。索引要求 Unix 属主检查、兼容的表结构和可用的 `node:sqlite` 或独立版 `tb`。
+- **依据**　Codex 的 `~/.codex/state_5.sqlite` 要求会话目录精确等于工作树根。agy 的 `~/.gemini/antigravity-cli/conversation_summaries.db` 要求唯一工作目录 URI 精确匹配。优先核对标题中的完整 PR URL。Codex 还可以匹配同源、范围内唯一的非主干分支，包含开 PR 前的工作。分支冲突、外仓引用和分支关闭后的活动不能凭分支归组。匹配不等于完成或验收。
+- **变更**　保存时按当前 GitHub 账号重查 PR 和所选索引。工作树、账号、来源、证据或本机记录改变时，旧确认码会失效。工作台命令还核对所选行的可见内容。冲突时重新预览。确认码用来核对变化，不授予权限。
+- **隐私**　`--out` 只在当前工作树外新建本人可读写的文件，最大 128 KiB。文件含仓库、编号、计数、确认码及可能的目标和 PR 标题，筛查无法识别全部敏感信息，请妥善保管。不会导出会话原文、会话标题、会话 ID、分支字段或本机目录。工作台只在内存中预览，关闭即清空。打开 PR 链接会访问 GitHub。
+- **保存**　本机记录只含 PR 编号、目标、确认时间、记录 ID 和摘要。最多 256 条，按本机用户、配置目录、物理工作树和来源仓库隔离。切换 TB 或 GitHub 登录不会移除这些离线记录。撤销不会删除导出的文件。离线记录不能证明仍有远端权限或 PR 仍处于原状态。
+
 ### 首次设置
 
 在运行 Agent 的机器上安装可用的 `tb`，用 `tb login` 保存有权读取目标资源的身份。先检查客户端是否已有名为 `tb_workspace` 的同名服务。按需为所用宿主执行一次对应命令。

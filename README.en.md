@@ -132,6 +132,8 @@ Open the folder in your usual agent. For existing projects, use **工作空间**
 
 Run `tb workspace brief` in a project to check local sessions that are waiting or have gone quiet. Add `--work` to surface one priority per tracked goal, or `--tasks` to include sent and received tasks across this login. In **按目标跟进**, select sent tasks, give them a shared goal, set a follow-up time, and verify each report. Your decisions stay private to the sending key. [Goal view](docs/screenshots/dashboard-goals.png). Search loaded tasks in **工作台** and continue into earlier pages when needed. [Coverage and limits in Chinese](docs/workspace/coverage.md).
 
+To review past work in a trusted checkout, run `tb work discover --github owner/repo`. Add `--codex` or `--agy` only for local indexes you want to inspect. Use `--out ~/tb-work.json` to open a private snapshot in **按目标跟进 → 查看本机线索**. Confirm one PR at a time. Use `tb work journal` for offline references and `tb work forget <id>` to remove one. The journal stays with the local checkout and is shared across logins using the same OS user and configuration directory. [Preview](docs/screenshots/dashboard-local-discovery.png)
+
 [Workbench](docs/screenshots/dashboard-workbench.png) · [Mobile layout](docs/screenshots/dashboard-workbench-mobile.png) · [Workspace](docs/screenshots/dashboard-workspace.png)
 
 ## Browser Dashboard
