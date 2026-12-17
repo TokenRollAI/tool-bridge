@@ -23,7 +23,15 @@ import {
 } from '../types'
 import { canonicalizePath, isPrefixOf, normalizePath, parentPaths, segments, validatePath } from './path'
 import { KEY_NODE, type StateStore } from '../store'
+import { crypto } from '../webGlobals'
 import { TBError } from '../errors'
+
+// Timestamps cannot distinguish replacement within the same millisecond.
+function generation(kind: TreeNode['kind'], deviceId?: string) {
+  return kind === 'http' || kind === 'tool' || kind === 'context' || deviceId !== undefined
+    ? { registrationId: crypto.randomUUID() }
+    : {}
+}
 
 /** limit 钳制:缺省 50、上限 200 静默钳制、非正数回落默认。 */
 function clampLimit(limit?: number): number {
@@ -246,6 +254,7 @@ export class NodeRegistryStore {
 
     const existing = await this.read(path)
     const full: TreeNode = {
+      ...generation(node.kind, opts.deviceId),
       path,
       kind: node.kind,
       description: node.description,
@@ -291,6 +300,10 @@ export class NodeRegistryStore {
         updatedAt: now,
       }
       assertKindConfig(next)
+      if (patch.config !== undefined || patch.virtualize !== undefined || next.kind !== current.kind) {
+        delete next.registrationId
+        Object.assign(next, generation(next.kind, next.deviceId))
+      }
       return next
     })
     if (!updated) throw new TBError('not_found', `节点不存在:'${norm}'`)

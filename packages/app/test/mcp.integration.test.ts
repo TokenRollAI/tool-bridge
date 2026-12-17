@@ -242,7 +242,7 @@ describe('MCP consumer endpoint', () => {
     try {
       const listed = await client.listTools()
       expect(listed.tools.map(tool => tool.name).sort()).toEqual([
-        'tb_call', 'tb_delegate', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_search', 'tb_tasks',
+        'tb_call', 'tb_delegate', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_material_link', 'tb_search', 'tb_tasks', 'tb_workspace',
       ])
       expect(listed.tools.find(tool => tool.name === 'tb_call')?.annotations).toMatchObject({
         readOnlyHint: false, destructiveHint: true,
@@ -772,7 +772,7 @@ describe('MCP consumer endpoint', () => {
     try {
       const listed = await client.listTools()
       expect(listed.tools.map(tool => tool.name).sort()).toEqual([
-        'tb_call', 'tb_delegate', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_tasks',
+        'tb_call', 'tb_delegate', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_material_link', 'tb_tasks', 'tb_workspace',
       ])
       expect(objectsFactory).not.toHaveBeenCalled()
     } finally {
@@ -1265,7 +1265,7 @@ describe('MCP consumer endpoint', () => {
     try {
       const listed = await client.listTools()
       expect(listed.tools.map(tool => tool.name).sort()).toEqual([
-        'tb_call', 'tb_delegate', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_search', 'tb_tasks',
+        'tb_call', 'tb_delegate', 'tb_device_operations', 'tb_discover', 'tb_help', 'tb_list_nodes', 'tb_material_link', 'tb_search', 'tb_tasks', 'tb_workspace',
       ])
       expect(JSON.stringify(listed)).not.toContain(path)
       expect(upstream).not.toHaveBeenCalled()

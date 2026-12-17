@@ -34,7 +34,9 @@ import {
   toolSearchSourceSchema,
   treeJsonSchema,
 } from './wire'
+import { workspaceDocumentSchema, workspaceMaterialSchema, workspaceMaterialTarget, workspaceToolInputs, workspaceToolResults } from './workspaceTransfer'
 import { agentInputs, agentResults, projectReviewSchema, taskInputs, taskResults } from './collaborationWire'
+import { workspaceLinkChangeSchema, workspaceLinksInput, workspaceLinksSchema } from './workspaceLinks'
 import { nameSuggestionInputSchema, nameSuggestionSchema } from './nameSuggestionWire'
 import { workspaceInputs, workspaceResults, workspaceTarget } from './workspace'
 import { discoverInputSchema, discoverResultSchema } from './discoverWire'
@@ -102,6 +104,7 @@ const schemas = {
   TaskClaimInput: taskInputs.claim,
   TaskCreateInput: taskInputs.create,
   TaskFinishInput: taskInputs.complete,
+  TaskDeclineInput: taskInputs.decline,
   TaskIdentity: taskInputs.get,
   TaskListInput: taskInputs.list,
   TaskListResult: taskResults.list,
@@ -113,6 +116,16 @@ const schemas = {
   TaskWatchInput: taskInputs.watch,
   TaskWatchResult: taskResults.watch,
   Tree: treeJsonSchema,
+  WorkspaceLinksInput: workspaceLinksInput,
+  WorkspaceLinkChange: workspaceLinkChangeSchema,
+  WorkspaceLinks: workspaceLinksSchema,
+  WorkspaceSelection: workspaceToolInputs.resolve,
+  WorkspaceToolInfo: workspaceToolResults.resolve,
+  WorkspaceToolCall: workspaceToolInputs.call,
+  WorkspaceToolOutput: workspaceToolResults.call,
+  WorkspaceMaterialTarget: workspaceMaterialTarget,
+  WorkspaceMaterial: workspaceMaterialSchema,
+  WorkspaceDocument: workspaceDocumentSchema,
   WorkspaceGrepInput: workspaceInputs.grep,
   WorkspaceGrepResult: workspaceResults.grep,
   WorkspaceInfoInput: workspaceInputs.info,
@@ -296,12 +309,18 @@ export const fixedControlPlaneOpenApi = {
     '/~tasks/cancel': collaborationPost('cancelTask', 'TaskIdentity', 'AgentTask', 'Cancelled pending task'),
     '/~tasks/claim': collaborationPost('claimTask', 'TaskClaimInput', 'AgentTask', 'Task claimed by this session'),
     '/~tasks/review': collaborationPost('reviewTask', 'TaskReviewInput', 'TaskReviewResult', 'Check or read the claimed task’s project at its verified revision'),
+    '/~workspace/links/list': collaborationPost('listWorkspaceLinks', 'WorkspaceLinksInput', 'WorkspaceLinks', 'Private material links across this login'),
+    '/~workspace/links/change': collaborationPost('changeWorkspaceLink', 'WorkspaceLinkChange', 'WorkspaceLinks', 'Record an explicit change after validating the current revision'),
+    '/~workspace/tools/resolve': collaborationPost('resolveWorkspaceTool', 'WorkspaceSelection', 'WorkspaceToolInfo', 'Inspect an exact read-only tool at its current source'),
+    '/~workspace/tools/call': collaborationPost('callWorkspaceTool', 'WorkspaceToolCall', 'WorkspaceToolOutput', 'Run the selected read-only command after rechecking its source'),
+    '/~workspace/materials/resolve': collaborationPost('resolveWorkspaceMaterial', 'WorkspaceMaterialTarget', 'WorkspaceMaterial', 'Resolve an exact Context entry to a source and version'),
+    '/~workspace/materials/open': collaborationPost('openWorkspaceMaterial', 'WorkspaceMaterial', 'WorkspaceDocument', 'Read the inline text if the source and current version still match'),
     '/~workspace/device/{deviceId}/projects/{name}/info': workspacePost('Info', 'Inspect the approved project binding for this recipient'),
     '/~workspace/device/{deviceId}/projects/{name}/list': workspacePost('List', 'List a live directory. Continue with its listingVersion and nextOffset.'),
     '/~workspace/device/{deviceId}/projects/{name}/read': workspacePost('Read', 'Read a file or one-based line range. An absent offset indicates the whole file.'),
     '/~workspace/device/{deviceId}/projects/{name}/grep': workspacePost('Grep', 'Search the live project. Continue using nextOffset with the same query.'),
     '/~tasks/complete': collaborationPost('completeTask', 'TaskFinishInput', 'AgentTask', 'Completed task with report'),
-    '/~tasks/decline': collaborationPost('declineTask', 'TaskFinishInput', 'AgentTask', 'Declined task with reason'),
+    '/~tasks/decline': collaborationPost('declineTask', 'TaskDeclineInput', 'AgentTask', 'Declined task with reason'),
     '/~assistant/name': {
       post: {
         operationId: 'suggestName',

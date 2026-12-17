@@ -461,7 +461,8 @@ export interface WireRegistryNode {
 
 // TreeNode 新增字段时必须显式决定是否进入固定 wire；不能靠手写 Pick 静默遗漏。
 const _registryNodeKeysExhaustive:
-[Exclude<keyof TreeNode, keyof WireRegistryNode>] extends [never] ? true : never = true
+// The registration generation is internal. Consumers receive only a resource-bound sourceId.
+[Exclude<keyof TreeNode, keyof WireRegistryNode | 'registrationId'>] extends [never] ? true : never = true
 void _registryNodeKeysExhaustive
 
 const feedbackViewShape = {

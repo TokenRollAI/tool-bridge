@@ -62,6 +62,23 @@ describe('自动物化中间 directory', () => {
 })
 
 describe('write 幂等 upsert', () => {
+  it.each(['http', 'tool', 'context', 'directory'] as const)('rotates %s registrations independently of time and presence', async (kind) => {
+    const input = { path: 'a', kind, description: '', registrationId: 'untrusted' }
+    const opts = kind === 'directory' ? { deviceId: 'test' } : {}
+    const first = await reg.write(input, 'user:1', T1, opts)
+    expect(first.registrationId).toBeTruthy()
+    expect(first.registrationId).not.toBe(input.registrationId)
+    await reg.touchSeen('a', T2)
+    await reg.setOnline('a', false, T2)
+    expect((await reg.update('a', { description: 'edited' }, T2)).registrationId).toBe(first.registrationId)
+    const second = await reg.write(input, 'user:1', T1, opts)
+    expect(second.registrationId).not.toBe(first.registrationId)
+    const third = await reg.update('a', { virtualize: { hide: ['x'] } }, T1)
+    expect(third.registrationId).not.toBe(second.registrationId)
+    await reg.delete('a')
+    expect((await reg.write(input, 'user:1', T1, opts)).registrationId).not.toBe(third.registrationId)
+  })
+
   it('同输入两次:createdAt 不变、updatedAt 刷新', async () => {
     const first = await reg.write(mcp('a/b/c'), 'user:1', T1)
     const second = await reg.write(mcp('a/b/c'), 'user:1', T2)

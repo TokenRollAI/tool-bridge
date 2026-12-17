@@ -142,6 +142,8 @@ export interface TreeNode {
   path: TreePath
   /** keyId;device 节点由 Gateway 代写;自动物化 directory 为 'system:auto'。 */
   registeredBy: string
+  /** Gateway-generated mount generation. Legacy rows may lack it. */
+  registrationId?: string
   updatedAt: Timestamp
   /** 工具虚拟化(mcp/http 适用)。 */
   virtualize?: Virtualize
@@ -285,7 +287,7 @@ export type NodeConfig
 
 export type NodeInput = Omit<
   TreeNode,
-  'registeredBy' | 'online' | 'lastSeenAt' | 'deviceId' | 'deviceEnvironment' | 'deviceReportedAt' | 'createdAt' | 'updatedAt'
+  'registeredBy' | 'registrationId' | 'online' | 'lastSeenAt' | 'deviceId' | 'deviceEnvironment' | 'deviceReportedAt' | 'createdAt' | 'updatedAt'
 >
 
 /** 自动物化中间 directory 的 registeredBy 标记。 */
