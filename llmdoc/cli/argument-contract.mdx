@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 Commander 全局参数、activity 启动、tb join、tb device invite、非交互确认、tb workspace、tb work track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
+description: tb CLI 参数与返回契约，含 Commander 全局参数、activity 启动、tb join、tb device invite、非交互确认、tb workspace brief --journal、tb work discover --github、--pr-titles、tb work remember、tb work journal、tb work forget、track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
 kind: guide
 relations:
   requires:
@@ -41,6 +41,8 @@ code:
     - packages/cli/src/commands/discover.ts
     - packages/cli/src/commands/collaboration.ts
     - packages/cli/src/commands/work.ts
+    - packages/cli/src/commands/journal.ts
+    - packages/cli/test/journal.test.ts
     - packages/cli/src/commands/watch.ts
     - packages/cli/src/commands/workspace.ts
     - packages/cli/src/commands/activity.ts
@@ -194,6 +196,15 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 3. CLI 用当前登录密钥做 HMAC-SHA256，绑定网关地址、清单版本、不可见数量和排序后的全部可见任务 ID。写前重读并复核版本和指纹。仅顺序变化不影响确认。若可见任务发生替换，即使数量相同也会拒绝写入，须重新列出并确认。
 4. 通过后只向 `/~tasks/organize` 提交 `action: clearUnavailable`、`revision` 和完整可见 ID 集合 `keep`。网关独立核对版本和集合，防止预读后权限再次变化。
 
+### 发现与保存本机线索
+
+这四个子命令都要在可信的 GitHub 工作树内使用。无需 TB 登录，不读写网关。前两个命令会通过 gh 只读访问 GitHub，分别核对[采样范围与授权](workspace.mdx#工作线索发现)。`tb discover` 用于网关资源发现，与此处的 PR 预览无关。
+
+1. `tb work discover --github owner/repo [--days N] [--codex] [--agy] [--pr-titles] [--out file]` 默认回看 14 天，只查 PR 和本机已存引用。天数限 1–90，天数和 PR 号都用无前导零的十进制正整数。两个本机索引须分别显式选择，可同时启用。默认省略 PR 标题，`--pr-titles` 只在预览中加入筛查合格的标题。
+2. 文本列出 PR、证据和可用的逐条保存命令，单独用 `--json` 返回快照。`--out` 先计算 UTF-8 JSON 连同末尾换行的字节数，超过 128 KiB 报 `invalid_argument`，不创建文件。可去掉 `--pr-titles` 或缩短 `--days`。父目录必须已存在，解析符号链接后的物理路径必须在当前工作树外。用 `wx`、模式 `0600` 独占新建，路径不合规、重名或创建失败报 `unavailable`，不覆盖已有文件。与 `--json` 合用时只输出 `written`、`partial`、`count`。若 `partial` 为真，缩短窗口再查，禁止用部分结果保存。
+3. 核对单条后，在原工作树执行 `tb work remember <number> --github owner/repo [--days N] [--codex] [--agy] --approve <approval> [--goal <name>]`。沿用原天数和来源，不带 `--pr-titles` 或 `--out`。终端给出的原始 64 位小写十六进制指纹仍可用。Dashboard 命令使用带 `view-` 或 `title-` 前缀的[单条预览指纹](workspace.mdx#关联证据与确认指纹)，须原样传入，只有 `title-` 会重读 PR 标题。省略目标时沿用旧值，首次用 `PR-<编号>`。手动指定时去首尾空白、转 NFC，再用 `isValidWorkGoal` 校验，最多 80 个 Unicode 码点，不得含链接或凭据。成功返回新 `id`、`goal`、`number`、`confirmedAt`。
+4. `tb work journal [--counts-only]` 离线查看本工作树。默认按目标列 PR 号、确认时间和记录 ID，JSON 另含仓库名。仅计数时只留 `scope: checkout` 与 `counts.goals`、`counts.references`。`tb work forget <id>` 使用当前记录 UUID，成功返回 `forgotten: true`。它仅在本机移除该引用，同时作废此工作树删除前的所有预览。两个命令均不访问 gh 或会话索引。
+
 ### 只读评审
 
 `tb delegate --project` 先按项目规则将短名或 URI 解析为明确的设备地址，再发起[核验项目评审](../protocol/agent-collaboration.mdx#核验项目评审)。
@@ -238,7 +249,7 @@ Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显�
 
 `tb workspace init` 离线创建模板，`plan --json` 预览[工作空间清单](workspace.mdx#从共享清单到本机绑定)。核对目录、登录和资源后，`apply --approve` 只接受本次预览的非空 `approval`，不能用通用确认参数代替。
 `tb activity record <标签>` 从 stdin 接收单个 Hook 或 `{session,state}` JSON（64 KiB、3 秒上限），成功时静默，失败不回显输入。`tb activity report <标签> --json` 只读[本机快照](workspace.mdx#管理者模板与本机巡检)，不查询任务。
-`tb workspace brief` 默认按清单标签离线生成[简报](workspace.mdx#工作空间简报与快照分享)。`--work` 读取当前登录的跟进目标，`--tasks` 读取收发箱，可分别或一起使用。`--counts-only` 可独立使用，`--pages` 必须配合 `--tasks`，越界或缺少依赖时在联网前拒绝。两箱中任一读取失败或游标循环时返回 `unavailable`。正常分页未读完时仍返回已加载项的统计，检查 `tasks.more` 和 `tasks.counts.unresolved` 判断覆盖范围。
+`tb workspace brief` 默认按清单标签离线生成[简报](workspace.mdx#工作空间简报与快照分享)。`--journal` 追加本工作树已确认的 PR 引用，仍可离线。`--work` 读取当前登录的跟进目标，`--tasks` 读取收发箱，三个选项可独立或组合使用。`--counts-only` 可独立使用，`--pages` 必须配合 `--tasks`，越界或缺少依赖时在联网前拒绝。两箱中任一读取失败或游标循环时返回 `unavailable`。正常分页未读完时仍返回已加载项的统计，检查 `tasks.more` 和 `tasks.counts.unresolved` 判断覆盖范围。
 
 `tb workspace bind` 把共享项目或资源 URI 关联到本机目录。现有 Codex 或 Pi 通过[工作区只读工具](workspace.mdx)使用它们。
 CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目相对路径，`unbind` 仅移除当前目录自己的关联。

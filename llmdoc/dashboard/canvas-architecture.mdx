@@ -1,5 +1,5 @@
 ---
-description: Dashboard 首页工作台收发箱分页、搜索委托、已核对与协作深链接、按目标跟进、只看待判断、核对报告和清除不可见跟进，工作空间浏览 Context 条目、导入 .tbconfig、草稿与清单导出。Juice 组件、添加 Linux 设备、设备码审批、工具调用、全局搜索、收藏与历史隔离、能力树和挂载授权。
+description: Dashboard 首页工作台收发箱分页、搜索委托、已核对与协作深链接、按目标跟进、只看待判断、核对报告和清除不可见跟进。查看本机线索 LocalDiscovery、PR 快照预览与复制保存命令。工作空间浏览 Context 条目、导入 .tbconfig、草稿与清单导出。Juice 组件、添加 Linux 设备、设备码审批、工具调用、全局搜索、收藏与历史隔离、能力树和挂载授权。
 kind: architecture
 relations:
   related:
@@ -36,6 +36,7 @@ code:
     - packages/dashboard/src/pages/WorkspacePage.tsx
     - packages/dashboard/src/components/workbench/TaskInbox.tsx
     - packages/dashboard/src/components/workbench/WorkBoard.tsx
+    - packages/dashboard/src/components/workbench/LocalDiscovery.tsx
     - packages/dashboard/src/components/workbench/WorkEditor.tsx
     - packages/dashboard/src/components/collaboration/Tasks.tsx
     - packages/dashboard/src/components/workbench/tasks.ts
@@ -109,6 +110,7 @@ code:
     - packages/dashboard/test/workbench.dom.test.tsx
     - packages/dashboard/test/workbenchInbox.dom.test.tsx
     - packages/dashboard/test/workGoals.dom.test.tsx
+    - packages/dashboard/test/localDiscovery.dom.test.tsx
     - packages/dashboard/test/workbenchInbox.test.ts
     - packages/dashboard/test/collaboration.dom.test.tsx
     - packages/dashboard/test/workspaceBuilder.dom.test.tsx
@@ -117,6 +119,8 @@ code:
     - packages/sdk/src/client/client.ts
     - packages/core/src/protocol/workspaceText.ts
     - packages/sdk/src/client/work.ts
+    - packages/sdk/src/client/workDiscovery.ts
+    - packages/sdk/test/client/workDiscovery.test.ts
     - packages/sdk/src/client/management.ts
     - packages/sdk/src/store/client.ts
     - packages/sdk/src/store/upload.ts
@@ -125,7 +129,7 @@ code:
 
 # Dashboard 工作台与画布架构
 
-Dashboard 是纯 HTTP 客户端,不 import core。固定控制面 wire 类型与 runtime parser 从 `@tool-bridge/sdk/client` 消费；`packages/dashboard/src/lib/types.ts` 只保留 Dashboard 的组合/展示类型和尚未属于固定面的动态形状。接口变更仍要同轮更新 core schema、SDK parser、CLI/Dashboard 适配与 fixture。
+Dashboard 通过 HTTP 访问网关，不 import core。固定控制面 wire 类型与 runtime parser 从 `@tool-bridge/sdk/client` 消费，本机文件预览也复用该入口的解析器。`packages/dashboard/src/lib/types.ts` 只保留 Dashboard 的组合/展示类型和尚未属于固定面的动态形状。网关接口变更仍要同轮更新 core schema、SDK parser、CLI/Dashboard 适配与 fixture。
 
 ## 分层
 
@@ -163,7 +167,7 @@ Dashboard 是纯 HTTP 客户端,不 import core。固定控制面 wire 类型与
 
 ## 工作台与工作空间
 
-登录默认连接同源网关，验证通过才保存新档案。工作台 `/`（`WorkspacePage`）先显示当前身份的[网关委托](../protocol/agent-collaboration.mdx)，保留常用入口、本机收藏和最近调用。浏览器看不到终端的本机活动。
+登录默认连接同源网关，验证通过才保存新档案。工作台 `/`（`WorkspacePage`）先显示当前身份的[网关委托](../protocol/agent-collaboration.mdx)，保留常用入口、本机收藏和最近调用。浏览器不自动读取终端活动或会话索引。
 
 - 默认「近期委托」只并行读取收发箱，首屏每箱最多 25 项。先按 [SDK 规则](../protocol/agent-collaboration.mdx#收发箱分组)合并摘要，再在本地搜索委托内容、接收地址和任务 ID。按空白分词，忽略大小写，所有词都要命中。输入不触发取页。点击「继续查找更早的委托」时，对仍有后页且未报错的收发箱并行各取一页，每箱最多 100 项，各自保留游标和重试入口。
 - 计数随筛选变化，仅覆盖已加载项。任一箱尚有后页、正在初次加载或后台刷新、读取失败或游标重复时，结果均不完整。两边都确认空才显示管理者起点。每箱按本次分页链检测游标循环，遇到重复就停止该箱续页，保留已有摘要，允许单独从首屏重新加载。
@@ -175,10 +179,26 @@ Dashboard 是纯 HTTP 客户端,不 import core。固定控制面 wire 类型与
 切换到「按目标跟进」才读取当前登录跨工作空间的[跟进快照](../protocol/agent-collaboration.mdx#发起方私有跟进)。协作页「已发出」列表和详情也可进入。目标与判断保存在网关，同一身份跨设备可见，与近期委托的窗口内「已核对」标记独立。
 
 - `WorkBoard` 用 `groupWork` 统计可见目标，「只看待判断」保留命中目标内的全部委托，刷新保留筛选，总数不变。不可见项单列警告。`WorkEditor` 从发件箱分页选取最多 24 项，显式填写或选择目标。目标去首尾空白并规范化为 NFC 后，用 SDK 的 `isValidWorkGoal` 和当前密钥校验，最多 80 个 Unicode 码点。仅全为待领取或进行中时可设置本地时间，提交时转 UTC。修改时间后又选入终态任务时保留输入，须调整选择或取消时间设置再保存。改组默认保留安排，移除跟进须确认。
-- 目标视图按网关 `observedAt` 与下一个尚未到期的 `followAt` 的差值安排重读，页面恢复可见时也重读。打开抽屉会取消在途刷新，编辑或保存期间暂停自动刷新，关闭时若已到点就补读。不能用浏览器本地时间推断逾期。
+- 目标视图按网关 `observedAt` 与下一个尚未到期的 `followAt` 的差值安排重读，页面恢复可见时也重读。打开编辑抽屉会取消在途刷新，编辑或保存期间暂停自动刷新，关闭时若已到点就补读。不能用浏览器本地时间推断逾期。
 - 核对报告时按 ID 读取原委托，已跟进项须与快照中的接收地址、状态和更新时间一致。已完成交付的报告可验收或标为待修改，其他终态可标为已核实。提交判断带当前跟进版本与所见任务状态、更新时间。报告和草稿不进查询缓存。
 - 「清除不可见跟进」二次确认显示不可见数量，说明恢复权限后也无法找回个人判断和跟进时间。确认时使用打开对话框时的版本和所有可见任务 ID，即使勾选「只看待判断」也不能只传筛选结果。原委托和报告保留。
 - 保存成功采用回执快照。冲突或结果未知时清除旧快照，重新读取后再判断。撤权清除跟进、收发箱缓存与核对标记，切换身份忽略旧请求结果。旧网关不支持跟进时提示升级，仍可查看近期委托。
+
+### 查看本机线索
+
+工作台「按目标跟进」首次读取结束后即可打开 `LocalDiscovery`。旧网关不支持跟进或读取失败时仍可预览文件，协作页的附加编辑面板没有此入口。有跟进快照时只对照其中可见的目标，精确同名仅作提示，不关联、不验收、不读取其他委托。
+
+打开预览时 `WorkBoard` 取消在途跟进读取，暂停定时和页面可见性触发的请求。预览本身不联网。从已有快照打开时，关闭后立即清掉旧跟进快照并重新读取，复核当前权限，即使没有到期项也会重读。从错误状态打开时，关闭后保留错误，由用户点「重新读取」重试。
+
+1. 可复制 `tb work discover --github owner/repo --days 14 --out ~/tb-work.json`，提示替换仓库名、在当前工作树外新建私有文件、重名换文件。按授权分别加 `--codex`、`--agy` 或 `--pr-titles`。浏览器只读用户选定的文件，不运行命令。
+2. CLI 导出和浏览器导入共用 SDK 的 `workPreviewLimit`（128 KiB）。超限时 CLI 不写文件，可去掉 `--pr-titles` 或缩短 `--days`。浏览器独立检查文件声明大小和读出的字节数，严格解码 UTF-8、解析 JSON，再通过 [SDK 快照校验](../cli/workspace.mdx#sdk-本机快照契约)。换文件先清空旧预览和已展开命令，失败不回显文件名或内容。只在抽屉内存保存，不上传、不写浏览器存储或查询缓存。关闭或切换登录时立即卸载，忽略迟到结果。
+3. 桌面和手机都先按日期限定范围。默认看整份快照，勾选「只看快照当日更新」后，按浏览器本地日期比较 PR 的 `updatedAt` 与快照的 `observedAt`。快照非今天生成或时间晚于打开时刻只提示重新核对。`partial` 时提示统计不全，建议缩短窗口，禁止展示保存命令。
+   - 选了会话索引才显示未归属计数和证据筛选。筛选仅在快照含 PR 时出现，可选「全部」「待核对」「链接」「分支」「仅 PR」，未选 Codex 时禁用「分支」。
+   - 「待核对」的数量和列表都按当前日期范围计算。每个 PR 只计一次，列出保存后证据有变化的 `changed`（即使匹配已消失），以及有会话匹配的 `new`（`basis` 非空）。`saved` 和没有匹配的 `new` 不列入。此处只核对本机线索，不表示委托待验收，也不改变验收状态。
+4. 完整快照用 SDK 的 `workPreviewApproval` 逐行计算[确认指纹](../cli/workspace.mdx#关联证据与确认指纹)。有标题用 `title-`，无标题用 `view-`，后接 SHA-256 摘要。缺少 Web Crypto 的 `crypto.subtle` 时仍能预览，但不提供保存命令，也不退回文件中的原始指纹。提示使用 HTTPS、localhost 或在终端重新预览确认。
+5. PR 链接仅由校验过的仓库名和编号构造，用户点击才打开 github.com，不预取。标题与目标只显示为文本。用户展开「查看保存命令」或已保存项的「查看调整方法」后才可复制。仅将编号、仓库名、天数、来源开关与计算出的指纹放入 [`tb work remember`](../cli/argument-contract.mdx#发现与保存本机线索)，不拼接标题、目标或文件内容中的命令。提示在原工作树核对后执行，默认保留已有目标，首次为 `PR-N`，改名才手动追加 `--goal`。用 `tb work journal` 查 ID、`tb work forget <id>` 撤销。变更后重新生成并选取文件才能看到新结果。
+
+### 工作空间清单
 
 `/workspace`（`WorkspaceBuilderPage`）生成[工作空间清单](../cli/workspace.mdx#从共享清单到本机绑定)。关键词只找候选，加入前按 URI 重新精确发现，拒绝结果不完整、来源歧义或身份改变。设备项目须核对设备与标准路径，导出物理 URI，不能将单个文件扩大为整个项目。
 
