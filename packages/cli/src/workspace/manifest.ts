@@ -47,9 +47,9 @@ function readManifest(file: string, key?: string) {
   }
 }
 
-export function findManifest(key?: string) {
+export function findManifest(key?: string, cwd = process.cwd()) {
   try {
-    let root = realpathSync(process.cwd())
+    let root = realpathSync(cwd)
     while (true) {
       const data = readManifest(join(root, '.tbconfig'), key)
       if (data) {

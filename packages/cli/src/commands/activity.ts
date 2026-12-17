@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import { Command } from 'commander'
 import { historyAlias, historySource } from '../activity/historyTypes'
 import { activityReport, recordActivity } from '../activity/store'
@@ -18,19 +19,44 @@ function staleDuration(value: string) {
   throw new CliError('Use a positive --stale-after duration such as 30m, 45s, 2h or 1d.', 'invalid_argument')
 }
 
+async function respond(event: Awaited<ReturnType<typeof readActivity>>, announce: boolean) {
+  let response: object | undefined = event.agyReply
+  if (announce && event.details?.kind === 'SessionStart') {
+    const cwd = event.startDir
+    if (cwd === undefined || (cwd && isAbsolute(cwd) && !/[\p{C}]/u.test(cwd))) {
+      const { announcement } = await import('../activity/announce')
+      response = announcement(event.details.source, cwd) ?? response
+    }
+  }
+  if (response) printJson(response)
+}
+
 export function activityCommand(): Command {
   const group = new Command('activity')
     .description('Optional offline hook observations. Use the same workspace label for record and report.')
+  group.command('announce')
+    .requiredOption('--source <host>', 'codex, claude, agy, pi or generic')
+    .description('Read a SessionStart hook and declare the nearest .tbconfig without recording activity')
+    .action(async (opts) => {
+      const source = historySource.safeParse(opts.source)
+      if (!source.success || process.stdin.isTTY) throw new CliError('Pipe a supported SessionStart hook to stdin.', 'invalid_argument')
+      const event = await readActivity(process.stdin, { source: source.data, announce: true })
+      if (event.details?.kind !== 'SessionStart') throw new CliError('Expected SessionStart.', 'invalid_argument')
+      await respond(event, true)
+    })
   group.command('record')
     .argument('<workspace>', 'Workspace name from .tbconfig, independent of login and current directory')
     .option('--herdr', 'Include a valid local HC_TERMINAL_ID as a follow-up hint')
     .option('--history', 'Also retain a bounded local history for this workspace')
-    .option('--source <host>', 'With --history, namespace by codex, claude, agy or generic')
+    .option('--source <host>', 'With --history, namespace by codex, claude, agy, pi or generic')
     .option('--project <alias>', 'With --history, separate projects sharing one workspace label')
     .option('--context', 'With --history, allow private text excerpts and file names on disk')
-    .description('Read one hook from stdin (64 KiB maximum). Silent on success.')
+    .option('--announce', 'On SessionStart, also declare the nearest .tbconfig to this host')
+    .description('Read one hook from stdin (64 KiB maximum). Silent except for requested declarations and native agy replies.')
     .addHelpText('after', `
 Hook input: {"hook_event_name":"PreToolUse","session_id":"abc","tool_name":"Bash"}
+Antigravity (--history --source agy): {"hookEventName":"PreInvocation","conversationId":"abc"}
+PreInvocation marks running. An agy Stop with fullyIdle=false keeps the session running.
 Generic input: {"session":"abc","state":"running"} (running, waiting, idle or ended)
 UserPromptSubmit, PreToolUse and PostToolUse mark running. PermissionRequest marks waiting.
 Stop marks idle. SessionEnd marks ended. Configure only the events you want to record.
@@ -38,7 +64,7 @@ By default only hashes, state and local receipt time are saved. Keeps the latest
 Add --history for event types and tool names. Use activity sessions and history to review them.
 --context can store private excerpts in plain text. Only use it for trusted sources.`)
     .action(async (workspace, opts) => {
-      if (!opts.history && (opts.source !== undefined || opts.project !== undefined || opts.context)) {
+      if (!opts.history && (opts.source !== undefined || opts.project !== undefined || opts.context || opts.announce)) {
         throw new CliError('Use --history to select a source, project or context.', 'invalid_argument')
       }
       const source = historySource.safeParse(opts.source ?? 'generic')
@@ -49,9 +75,10 @@ Add --history for event types and tool names. Use activity sessions and history 
       if (process.stdin.isTTY) throw new CliError('Pipe one JSON event to stdin.', 'invalid_argument')
       const label = workspaceLabel(workspace)
       const event = await readActivity(process.stdin, opts.history
-        ? { source: source.data, project: project.data, context: opts.context }
+        ? { source: source.data, project: project.data, context: opts.context, announce: opts.announce }
         : undefined)
       await recordActivity(label, event, opts.herdr, event.details)
+      await respond(event, !!opts.announce)
     })
   group.command('report')
     .argument('<workspace>', 'Same local label used by record')

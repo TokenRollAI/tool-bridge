@@ -5,10 +5,12 @@ import { CliError } from '../cliError'
 
 export { activityState }
 type State = z.infer<typeof activityState>
-export type Capture = Pick<HistoryDetails, 'source' | 'project'> & { context?: boolean }
+export type Capture = Pick<HistoryDetails, 'source' | 'project'> & { announce?: boolean, context?: boolean }
 interface Observation {
+  agyReply?: { decision?: 'stop' }
   details?: HistoryDetails
   session: string
+  startDir?: string | null
   state: State
 }
 const identifier = z.string().min(1).max(512).regex(/^[^\p{Cc}\p{Cs}]+$/u).refine(s => !!s.trim())
@@ -22,6 +24,21 @@ const generic = z.object({
   session_id: identifier.optional(),
   state: activityState,
 }).refine(value => !!value.session !== !!value.session_id)
+
+const agyHook = z.object({
+  conversationId: identifier,
+  hookEventName: z.enum(['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop']),
+  toolCall: z.object({ name: z.string() }).optional(),
+  error: z.string().optional(),
+  fullyIdle: z.boolean().optional(),
+  invocationNum: z.int().nonnegative().optional(),
+  lastUserInput: z.string().optional(),
+  // Reject mixed envelopes instead of letting a second format supply identity or state.
+  hook_event_name: z.never().optional(),
+  session_id: z.never().optional(),
+  session: z.never().optional(),
+  state: z.never().optional(),
+})
 
 function hookState(event: z.infer<typeof hook>): State | undefined {
   switch (event.hook_event_name) {
@@ -59,7 +76,28 @@ function preview(value: unknown) {
   return historyDetails.shape.excerpt.safeParse(short).data
 }
 
-// No paths from a hook are ever opened. Only the last component of a
+function agyObservation(raw: unknown, capture: Capture): Observation {
+  const event = agyHook.parse(raw)
+  const name = event.hookEventName
+  const kind = name === 'PostToolUse' && event.error ? 'PostToolUseFailure' : name
+  const details: HistoryDetails = { source: 'agy', project: capture.project, kind }
+  if (name === 'PreToolUse' || name === 'PostToolUse') {
+    if (!event.toolCall) throw new Error()
+    details.tool = historyDetails.shape.tool.safeParse(event.toolCall.name).data
+  }
+  // Subsequent model invocations in this turn repeat the same user prompt.
+  if (capture.context && name === 'PreInvocation' && event.invocationNum === 0) {
+    details.excerpt = preview(event.lastUserInput)
+  }
+  const idle = name === 'SessionStart' || (name === 'Stop' && event.fullyIdle !== false)
+  return {
+    session: event.conversationId, state: idle ? 'idle' : 'running', details,
+    // Stop requires a decision. Never request another turn or change a tool result.
+    agyReply: name === 'Stop' ? { decision: 'stop' } : {},
+  }
+}
+
+// No tool argument paths are ever opened. Only the last component of a
 // structured file argument is eligible, never a shell string or tool output.
 function details(raw: unknown, kind: HistoryDetails['kind'], capture: Capture): HistoryDetails {
   const row = z.object({
@@ -94,11 +132,20 @@ export async function readActivity(input: Readable, capture?: Capture): Promise<
       chunks.push(Buffer.from(chunk))
     }
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))
-    if (Object.hasOwn(data, 'hook_event_name')) {
+    // Only the startup handler may inspect a workspace. Never include cwd
+    // in the projection written to activity storage.
+    const start = capture?.announce && (data?.hookEventName === 'SessionStart' || data?.hook_event_name === 'SessionStart')
+      && Object.hasOwn(data, 'cwd')
+      ? { startDir: typeof data.cwd === 'string' ? data.cwd : null }
+      : {}
+    if (Object.hasOwn(data, 'hookEventName')) {
+      if (capture?.source === 'agy') return { ...agyObservation(data, capture), ...start }
+    } else if (Object.hasOwn(data, 'hook_event_name')) {
+      if (capture?.source === 'agy') throw new Error()
       const event = hook.parse(data)
       const state = hookState(event)
       if (state) return {
-        session: event.session_id, state,
+        session: event.session_id, state, ...start,
         ...(capture && { details: details(data, historyKind.parse(event.hook_event_name), capture) }),
       }
     } else {
