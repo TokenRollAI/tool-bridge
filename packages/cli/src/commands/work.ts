@@ -6,6 +6,7 @@ import { parseIsoTimestamp, withGlobalOpts } from '../args'
 import { CliError, type Target, withClient } from '../http'
 import { deviceApiTarget } from '../pairingCredentials'
 import { printJson, printLine } from '../output'
+import { addJournalCommands } from './journal'
 
 function readWork(target: Target) {
   return withClient(target, client => client.tasks.work({}))
@@ -143,7 +144,7 @@ async function change(target: Target, edit: Edit, opts: { ifRevision?: string, j
 }
 
 export function workCommand() {
-  const group = new Command('work').description('Follow sent tasks by goal across this login without changing the tasks')
+  const group = new Command('work').description('Follow sent tasks across this login, or discover and remember PRs locally')
   const edit = (name: string) => withGlobalOpts(new Command(name))
     .option('--if-revision <n>', 'Require the revision seen in tb work ls, including 0')
   group.addCommand(withGlobalOpts(new Command('ls'))
@@ -190,5 +191,6 @@ export function workCommand() {
     .action(async opts => change(deviceApiTarget(opts), {
       action: 'clearUnavailable', approval: opts.confirm,
     }, opts)))
+  addJournalCommands(group)
   return group
 }

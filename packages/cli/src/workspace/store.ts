@@ -1,15 +1,15 @@
-import {
-  closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, type Stats, unlinkSync,
-} from 'node:fs'
 import { formatResourceUri, parseResourceUri, RESOURCE_KINDS, type ResourceHit } from '@tool-bridge/sdk/client'
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { lstatSync, realpathSync, unlinkSync } from 'node:fs'
 import writeFileAtomic from 'write-file-atomic'
 import lockfile from 'proper-lockfile'
 import { z } from 'zod/v4'
-import { configDir, overlapsToolBridgeConfig } from '../config'
+import { directory, maxBytes, privateRecord, privateStorage, protect, separate, stat, storage } from './files'
 import { projectOrigin } from '../project/address'
 import { CliError, type Target } from '../http'
+
+export { directory }
 
 export interface WorkspaceEntry {
   agentId?: string
@@ -29,7 +29,6 @@ export interface Workspace {
 }
 
 const kind = 'tool-bridge.workspace.v1'
-const maxBytes = 128 * 1024
 const text = z.string().min(1).max(512).regex(/^[^\p{Cc}\p{Cs}]+$/u)
 const entry = z.strictObject({
   uri: text, kind: z.enum(RESOURCE_KINDS), path: text.optional(), deviceId: text.optional(),
@@ -66,56 +65,8 @@ export function isWorkspaceFile(text: string) {
   }
 }
 
-function stat(path: string) {
-  return lstatSync(path, { throwIfNoEntry: false })
-}
-
-export function directory(root: string) {
-  const current = lstatSync(root, { bigint: true })
-  if (!current.isDirectory()) throw new CliError('Expected a workspace directory.', 'invalid_argument')
-  return [current.dev, current.ino, current.birthtimeNs].join(':')
-}
-
-function privateStorage(s: Stats, dir: boolean) {
-  if ((dir ? !s.isDirectory() : !s.isFile() || s.nlink !== 1 || s.size > maxBytes)
-    || (process.platform !== 'win32' && (s.uid !== process.getuid?.() || (s.mode & 0o077) !== 0))) {
-    throw new CliError('Use private workspace storage (0700 directories and 0600 files).', 'permission_denied')
-  }
-}
-
-function separate(root: string) {
-  if (overlapsToolBridgeConfig(root)) {
-    throw new CliError('Workspace must not overlap Tool Bridge configuration.', 'invalid_argument')
-  }
-}
-
-function storage(createFor?: string) {
-  const config = configDir()
-  if (!isAbsolute(config)) throw new CliError('Use an absolute XDG_CONFIG_HOME.', 'invalid_argument')
-  if (createFor) separate(createFor)
-  const dir = join(config, 'workspaces')
-  for (const path of [config, dir]) {
-    if (createFor) mkdirSync(path, { recursive: true, mode: 0o700 })
-    const item = stat(path)
-    if (item) privateStorage(item, true)
-  }
-  return dir
-}
-
 function recordPath(dir: string, root: string) {
   return join(dir, createHash('sha256').update(root).digest('hex') + '.json')
-}
-
-function protect<T>(run: () => T) {
-  try {
-    return run()
-  } catch (error) {
-    if (error instanceof CliError) throw error
-    if ((error as NodeJS.ErrnoException).code === 'ELOCKED') {
-      throw new CliError('Another process is updating this workspace. Retry when it finishes.', 'conflict')
-    }
-    throw new CliError('Cannot access the private workspace record. Check its path, permissions and contents.', 'unavailable')
-  }
 }
 
 // One canonical record per physical path. A different login cannot silently
@@ -125,22 +76,8 @@ function mac(target: Target, record: Omit<z.infer<typeof saved>, 'mac'>) {
   return createHmac('sha256', target.sk).update(JSON.stringify([projectOrigin(target.baseUrl), record])).digest()
 }
 
-function privateRecord(file: string) {
-  const current = stat(file)
-  if (!current) return
-  privateStorage(current, false)
-  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-  try {
-    const info = fstatSync(fd)
-    privateStorage(info, false)
-    return { info, data: saved.parse(JSON.parse(readFileSync(fd, 'utf8'))) }
-  } finally {
-    closeSync(fd)
-  }
-}
-
 function read(target: Target, root: string, file: string, clear = false): Workspace | undefined {
-  const current = privateRecord(file)
+  const current = privateRecord(file, saved)
   if (!current) return
   const { mac: proof, ...record } = current.data
   if (record.root !== root || !timingSafeEqual(mac(target, record), Buffer.from(proof, 'hex'))) {
@@ -242,7 +179,7 @@ export function forgetWorkspace(cwd = process.cwd()): void {
     if (!stat(file)) throw missing()
     const unlock = lockfile.lockSync(file, { realpath: false })
     try {
-      const current = privateRecord(file)
+      const current = privateRecord(file, saved)
       if (!current) throw missing()
       const { data, info } = current
       const after = lstatSync(file)
