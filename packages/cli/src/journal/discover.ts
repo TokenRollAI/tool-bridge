@@ -51,33 +51,40 @@ function identify(signal: LocalSignal, repo: string, urls: Map<string, Pull>, br
   return { pr: branch, basis: 'branch' as const }
 }
 
-export function collectSignals(repo: string, pulls: PullPage, pages: LocalPage[]) {
-  const urls = new Map(pulls.items.map(pr => [repo + '/pull/' + pr.number, pr]))
-  const branches = branchIndex(pulls)
-  const matches = new Map<number, Hit[]>()
-  const unmatched = { codex: 0, agy: 0 }
-  const seen = new Map<string, LocalSignal | null>()
+// Shared evidence extraction. Neither reading a journal nor computing a
+// confirmation fingerprint is part of observing a local index.
+export function signalEvidence(repo: string, pulls: PullPage | undefined, pages: LocalPage[]) {
+  const urls = new Map(pulls?.items.map(pr => [repo + '/pull/' + pr.number, pr]))
+  const branches = pulls && branchIndex(pulls)
+  const conflicts = new Set<string>()
+  const seen = new Map<string, LocalSignal>()
   for (const page of pages) {
     for (const signal of page.items) {
       const key = hash(signal.source, signal.id)
       const old = seen.get(key)
-      if (old === null) continue
       if (old && (old.branch !== signal.branch || old.origin !== signal.origin || old.title !== signal.title)) {
-        unmatched[signal.source]++
-        seen.set(key, null)
-      } else if (!old || old.updatedAt < signal.updatedAt) seen.set(key, signal)
+        conflicts.add(key)
+      }
+      if (!old || old.updatedAt < signal.updatedAt) seen.set(key, signal)
     }
   }
-  for (const [key, signal] of seen) {
-    if (!signal) continue
-    const link = identify(signal, repo, urls, branches)
-    if (!link) {
-      unmatched[signal.source]++
+  return Array.from(seen, ([key, signal]) => {
+    const link = branches && !conflicts.has(key) ? identify(signal, repo, urls, branches) : undefined
+    return { key, source: signal.source, updatedAt: signal.updatedAt, number: link?.pr.number, basis: link?.basis }
+  })
+}
+
+export function collectSignals(repo: string, pulls: PullPage, pages: LocalPage[]) {
+  const matches = new Map<number, Hit[]>()
+  const unmatched = { codex: 0, agy: 0 }
+  for (const { key, source, number, basis } of signalEvidence(repo, pulls, pages)) {
+    if (!number || !basis) {
+      unmatched[source]++
       continue
     }
-    const items = matches.get(link.pr.number) ?? []
-    items.push({ basis: link.basis, key, source: signal.source })
-    matches.set(link.pr.number, items)
+    const items = matches.get(number) ?? []
+    items.push({ basis, key, source })
+    matches.set(number, items)
   }
   return { matches, unmatched }
 }

@@ -16,7 +16,7 @@ function failure(error: unknown): never {
 
 // Context and Skill may return signed download references. Never fetch them
 // or turn them into a model-visible string, even inside a JSON payload.
-function safeJson(target: Target, value: unknown, material = false) {
+export function safeJson(target: Target, value: unknown, material = false) {
   const text = JSON.stringify(value, (key, item) => {
     if (material && key === '$ref') throw blocked()
     return item

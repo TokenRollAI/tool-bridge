@@ -1,45 +1,27 @@
 import { type AgentTask, groupAgentTasks, isSensitiveWorkspaceText, parseAgentTarget } from '@tool-bridge/sdk/client'
 import { realpathSync } from 'node:fs'
 import { showWorkCounts, workBrief } from '../commands/work'
-import { CliError, type Target, withClient } from '../http'
 import { journalBrief } from '../journal/discover'
 import { activityReport } from '../activity/store'
+import { CliError, type Target } from '../http'
+import { readTaskBox } from './factsTasks'
 import { findManifest } from './manifest'
 import { printLine } from '../output'
 
-type Box = 'inbox' | 'sent'
 type Row = Pick<AgentTask, 'id' | 'state' | 'updatedAt'> & { agent: string }
 const minutes = 30
 
-// Only fetch with explicit opt-in. A workspace name and a terminal hint
-// cannot establish who owns a task, so the two scopes stay separate.
-async function readBox(target: Target, box: Box, pages: number, signal: AbortSignal) {
-  return withClient(target, async (client) => {
-    const items: Row[] = []
-    const seen = new Set<string>()
-    let cursor: string | undefined
-    for (let page = 0; page < pages; page++) {
-      signal.throwIfAborted()
-      const next = await client.tasks.list({ box, cursor, limit: 100 }, { signal })
-      for (const { id, state, updatedAt, to } of next.items) {
-        const agent = parseAgentTarget(to).name
-        items.push({ id, state, updatedAt, agent: isSensitiveWorkspaceText(agent, target.sk) ? '[redacted]' : agent })
-      }
-      if (!next.cursor) return { items, more: false }
-      if (seen.has(next.cursor)) throw new CliError('Unexpected cursor.', 'invalid_argument')
-      seen.add(next.cursor)
-      cursor = next.cursor
-    }
-    return { items, more: true }
-  })
-}
-
 async function accountTasks(target: Target, pages: number, countsOnly: boolean) {
   const controller = new AbortController()
-  const [sent, inbox] = await Promise.all([
-    readBox(target, 'sent', pages, controller.signal),
-    readBox(target, 'inbox', pages, controller.signal),
-  ])
+  async function readBox(box: 'sent' | 'inbox') {
+    const items: Row[] = []
+    const { more } = await readTaskBox(target, box, pages, ({ id, state, updatedAt, to }) => {
+      const agent = parseAgentTarget(to).name
+      items.push({ id, state, updatedAt, agent: isSensitiveWorkspaceText(agent, target.sk) ? '[redacted]' : agent })
+    }, controller.signal)
+    return { items, more }
+  }
+  const [sent, inbox] = await Promise.all([readBox('sent'), readBox('inbox')])
     .catch(() => {
       controller.abort()
       // No partial report or upstream error bodies on network or authorization failures.

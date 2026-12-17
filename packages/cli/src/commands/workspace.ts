@@ -7,9 +7,12 @@ import { applyWorkspace, workspacePlan } from '../workspace/manifest'
 import { showBrief, workspaceBrief } from '../workspace/brief'
 import { deviceApiTarget } from '../pairingCredentials'
 import { currentProfile, readConfig } from '../config'
+import { materialLinksCommand } from './materialLinks'
 import { initWorkspace } from '../workspace/starter'
 import { projectOrigin } from '../project/address'
 import { printJson, printLine } from '../output'
+import { addTransferCommands } from './transfer'
+import { factsCommand } from './facts'
 import { CliError } from '../http'
 
 function plain(text: string) {
@@ -62,6 +65,9 @@ One-time host configuration (use the same saved tb login for binding and this ho
 Use your normal launcher, such as hc run --cwd <project> --bg pi.
 These bindings grant no new permissions and never start an agent.`)
 
+  addTransferCommands(group)
+  group.addCommand(factsCommand())
+  group.addCommand(materialLinksCommand())
   group.addCommand(withGlobalOpts(new Command('init'))
     .description('Create a new manager starter directory offline. Never changes host settings.')
     .argument('<directory>', 'New directory, or existing directory with --config-only')
@@ -215,13 +221,25 @@ These bindings grant no new permissions and never start an agent.`)
       else if (result.truncated) printLine('[Partial search. Narrow the path or glob.]')
     }))
   group.addCommand(withGlobalOpts(new Command('mcp'))
-    .description('Expose only this workspace through read-only stdio tools using the current saved login')
+    .description('Expose the current workspace through stdio. Extra read-only capabilities require explicit flags.')
+    .option('--facts', 'Expose factual observations for the starting workspace label')
+    .option('--work', 'With --facts, include every tracked goal across the current saved login')
+    .option('--tasks', 'With --facts, include task metadata across the current saved login')
+    .option('--journal', 'With --facts, include locally confirmed PR references for this checkout')
+    .option('--tools', 'Include read-only calls to explicitly approved commands')
+    .option('--materials', 'Include references and verified reads of exact bound Context entries')
     .action(async (opts) => {
       if (process.stdin.isTTY || opts.json || opts.sk || opts.baseUrl || opts.timeout) {
-        throw new CliError('Use tb workspace mcp without flags from a stdio host. Configure tb login first.', 'invalid_argument')
+        throw new CliError('Use tb workspace mcp from a stdio host without global flags. Configure tb login first.', 'invalid_argument')
       }
+      if (!opts.facts && (opts.work || opts.tasks || opts.journal)) {
+        throw new CliError('Use --facts to select observation sources.', 'invalid_argument')
+      }
+      const facts = opts.facts
+        ? await (await import('../workspace/factsMcp')).factsReader(savedLogin, { tasks: opts.tasks, work: opts.work, journal: opts.journal })
+        : undefined
       const { serveWorkspace } = await import('../workspace/mcp')
-      serveWorkspace(workspaceReader(savedLogin))
+      serveWorkspace(workspaceReader(savedLogin), { facts, tools: !!opts.tools, materials: !!opts.materials })
     }))
   return group
 }

@@ -1,4 +1,5 @@
 import { type AgentProfile, type AgentTask, parseAgentTarget, type TaskCreateInput, type TaskReviewResult } from '@tool-bridge/sdk/client'
+import { taskMaterialsSchema } from '@tool-bridge/core/protocol'
 import { stripVTControlCharacters } from 'node:util'
 import { Command, Option } from 'commander'
 import { readFile } from 'node:fs/promises'
@@ -16,6 +17,7 @@ import { readStdinRaw } from '../stdin'
 import { watchCommand } from './watch'
 
 const sessionHelp = 'Private file for this window in a 0700 directory (or TB_AGENT_SESSION_FILE)'
+const materialsHelp = 'Share one reference from tb workspace material <uri> --json or an array of 1–8 with both participants (JSON file or - for stdin)'
 const pageLimit = 100
 
 function plain(s: string) {
@@ -49,8 +51,10 @@ function showTask(task: AgentTask, json: boolean) {
     if (task.state === 'claimed') printLine(`Read-only review: tb task open ${task.id} (Pi, or add --codex) or tb task ls-files ${task.id}`)
   }
   if (task.reference && task.version) printLine(`Reference: ${cell(task.reference)} @ ${cell(task.version)}`)
+  for (const ref of task.inputs ?? []) printLine(`Input: ${cell(ref.uri)} @ ${cell(ref.version)}`)
   printLine(`Instruction: ${plain(task.instruction)}`)
   if (task.report) printLine(`Report: ${plain(task.report)}`)
+  for (const ref of task.artifacts ?? []) printLine(`Artifact: ${cell(ref.uri)} @ ${cell(ref.version)}`)
   if (task.state === 'needs_review') printLine('Check what the original session already did before proceeding.')
 }
 
@@ -132,6 +136,26 @@ async function taskText(kind: 'instruction' | 'report', inline: string | undefin
   return text
 }
 
+async function taskMaterials(kind: 'inputs' | 'artifacts', file: string | undefined, textFile: string | undefined, target: Target) {
+  if (file === undefined) return
+  if (file === '-' && textFile === '-') throw new CliError('Only one file can use stdin.', 'invalid_argument')
+  let value: unknown
+  try {
+    const raw = file === '-' ? await readStdinRaw() : new TextDecoder('utf-8', { fatal: true }).decode(await readFile(file))
+    value = JSON.parse(raw)
+  } catch {
+    throw new CliError(`Cannot read --${kind} as UTF-8 JSON.`, 'invalid_argument')
+  }
+  const parsed = taskMaterialsSchema.safeParse(Array.isArray(value) ? value : [value])
+  if (!parsed.success) {
+    throw new CliError(`Expected --${kind} to contain one Context reference or an array of 1–8 distinct references.`, 'invalid_argument')
+  }
+  if (target.sk && JSON.stringify(parsed.data).includes(target.sk)) {
+    throw new CliError('Do not send credentials in a task.', 'invalid_argument')
+  }
+  return parsed.data
+}
+
 async function delegate(target: Target, input: TaskCreateInput) {
   try {
     return await withClient(target, client => client.tasks.create(input))
@@ -154,28 +178,31 @@ export function delegateCommand() {
     .option('--instruction-file <file>', 'Read UTF-8 instructions from a file or - for stdin instead of [instruction]')
     .option('--request-id <uuid>', 'Reuse this ID and identical inputs after a lost receipt (default: new UUID)')
     .option('--project <name-or-URI>', 'Verify the current visible text of a shared project at creation, claim, read and completion')
+    .option('--inputs <file>', materialsHelp)
     .option('--reference <uri>', 'Resource URI to describe the work, requires --revision')
     .option('--revision <value>', 'Version of the referenced material, requires --reference')
     .addHelpText('after', `
 Examples:
   tb delegate agent://reviewer "Review this change" --project bridge
+  tb delegate agent://reviewer "Review these requirements" --project bridge --inputs requirements.json
   tb delegate agent://reviewer "Review this change" --reference context://bridge --revision a1b2c3
   tb delegate agent://reviewer --instruction-file review.md --json
   tb task ls --box sent`)
     .action(async (to, message, opts) => {
       const target = deviceApiTarget(opts)
       parseAgentTarget(to)
-      if (opts.project !== undefined && (opts.reference !== undefined || opts.revision !== undefined)) {
-        throw new CliError('Use --project alone or supply --reference with --revision.', 'invalid_argument')
+      if ((opts.project !== undefined || opts.inputs !== undefined) && (opts.reference !== undefined || opts.revision !== undefined)) {
+        throw new CliError('Omit --reference and --revision when using --project or --inputs.', 'invalid_argument')
       }
       if ((opts.reference === undefined) !== (opts.revision === undefined)) {
         throw new CliError('Supply --reference and --revision together.', 'invalid_argument')
       }
       const requestId = opts.requestId?.toLowerCase() ?? randomUUID()
       if (!z.uuid().safeParse(requestId).success) throw new CliError('--request-id must be a UUID.', 'invalid_argument')
+      const inputs = await taskMaterials('inputs', opts.inputs, opts.instructionFile, target)
       const instruction = await taskText('instruction', message, opts.instructionFile, target)
       const project = opts.project === undefined ? undefined : (await resolveProject(target, opts.project)).replace(/^device\//, 'device://')
-      const task = await delegate(target, { to, requestId, instruction, project, reference: opts.reference, version: opts.revision })
+      const task = await delegate(target, { to, requestId, instruction, project, inputs, reference: opts.reference, version: opts.revision })
       showTask(task, opts.json)
     })
 }
@@ -317,21 +344,27 @@ export function taskCommand() {
       showTask(task, opts.json)
     }))
   for (const action of ['complete', 'decline'] as const) {
-    group.addCommand(withGlobalOpts(new Command(action))
+    const command = withGlobalOpts(new Command(action))
       .description(action === 'complete' ? 'Submit a report from the claiming window' : 'Decline from the claiming window with a reason')
       .argument('<id>', 'Claimed task ID')
       .argument('[report]', 'Report or reason (up to 8000 characters)')
       .option('--report-file <file>', 'Read UTF-8 text from a file or - for stdin instead of [report]')
       .option('--session-file <file>', sessionHelp)
-      .action(async (id, message, opts) => {
-        const target = deviceApiTarget(opts)
-        const report = await taskText('report', message, opts.reportFile, target)
-        const task = await withSession(target, opts.sessionFile, (session) => {
-          if (report.includes(session.token)) throw new CliError('Do not send credentials in a task.', 'invalid_argument')
-          return withClient(target, client => client.tasks[action]({ id, report, session }))
-        })
-        showTask(task, opts.json)
-      }))
+    const completion = action === 'complete' ? command.option('--artifacts <file>', materialsHelp) : undefined
+    group.addCommand(command.action(async (id, message, opts) => {
+      const target = deviceApiTarget(opts)
+      const artifacts = await taskMaterials('artifacts', completion?.opts().artifacts, opts.reportFile, target)
+      const report = await taskText('report', message, opts.reportFile, target)
+      const task = await withSession(target, opts.sessionFile, (session) => {
+        if (report.includes(session.token) || (artifacts && JSON.stringify(artifacts).includes(session.token))) {
+          throw new CliError('Do not send credentials in a task.', 'invalid_argument')
+        }
+        return withClient(target, client => action === 'complete'
+          ? client.tasks.complete({ id, report, session, artifacts })
+          : client.tasks.decline({ id, report, session }))
+      })
+      showTask(task, opts.json)
+    }))
   }
   return group
 }
