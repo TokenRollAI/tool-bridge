@@ -19,6 +19,7 @@ export interface WorkspaceEntry {
   kind: ResourceHit['kind']
   path?: string
   registration?: string
+  sourceId?: string
   uri: string
 }
 
@@ -32,12 +33,14 @@ const kind = 'tool-bridge.workspace.v1'
 const text = z.string().min(1).max(512).regex(/^[^\p{Cc}\p{Cs}]+$/u)
 const entry = z.strictObject({
   uri: text, kind: z.enum(RESOURCE_KINDS), path: text.optional(), deviceId: text.optional(),
+  sourceId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   keyId: z.uuid().optional(), agentId: z.uuid().optional(), binding: z.uuid().optional(), registration: z.uuid().optional(),
 }).refine((value) => {
   try {
     if (value.registration && !value.binding) return false
     const ref = parseResourceUri(value.uri)
     if (!ref || formatResourceUri(ref.kind, ref.name, ref.selector) !== value.uri) return false
+    if (value.sourceId && (value.kind !== 'tool' || !ref.selector || ref.selector.includes('/'))) return false
     if (value.kind === 'agent') return ref.kind === 'agent' && !!value.keyId && !value.binding && !value.path && !value.deviceId
     if (!value.path || value.keyId || value.agentId) return false
     if (value.binding) {
@@ -127,7 +130,7 @@ function update(
         return
       }
       if (entries.length > 24) throw new CliError('A workspace supports up to 24 resources.', 'invalid_argument')
-      if (current && entries.length === current.entries.length) return current
+      if (current && JSON.stringify(entries) === JSON.stringify(current.entries)) return current
       const id = randomUUID()
       const record = { kind, root, directory: identity, id, entries } as const
       const data = JSON.stringify({ ...record, mac: mac(target, record).toString('hex') })
@@ -150,12 +153,23 @@ export function saveWorkspace(target: Target, entries: WorkspaceEntry[], cwd = p
     const merged = new Map(existing.map(e => [e.uri, e]))
     for (const next of parsed.data) {
       const previous = merged.get(next.uri)
-      if (previous && JSON.stringify(previous) !== JSON.stringify(next)) {
+      // Reapplying a declaration cannot grant, change, or remove a prior call approval.
+      if (previous?.sourceId && !next.sourceId) next.sourceId = previous.sourceId
+      if (previous && JSON.stringify(entry.parse(previous)) !== JSON.stringify(entry.parse(next))) {
         throw new CliError('This URI already identifies a different resource. Unbind it before switching.', 'conflict')
       }
       merged.set(next.uri, next)
     }
     return [...merged.values()]
+  })!
+}
+
+export function approveWorkspaceTool(target: Target, workspace: Workspace, uri: string, sourceId: string) {
+  return update(target, workspace.root, false, (entries) => {
+    if (loadWorkspace(target)?.id !== workspace.id || !entries.some(item => item.uri === uri && item.kind === 'tool')) {
+      throw new CliError('Workspace changed before approval.', 'conflict')
+    }
+    return entries.map(item => item.uri === uri ? entry.parse({ ...item, sourceId }) : item)
   })!
 }
 

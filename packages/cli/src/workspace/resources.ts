@@ -1,11 +1,11 @@
-import { formatResourceUri, parseResourceUri, type ResourceHit } from '@tool-bridge/sdk/client'
+import { formatResourceUri, parseResourceUri, type ResourceHit, type WorkspaceMaterial } from '@tool-bridge/sdk/client'
 import { realpathSync, statSync } from 'node:fs'
 import { loadWorkspace, saveWorkspace, type Workspace, type WorkspaceEntry } from './store'
+import { describeTool, readMaterial, safeJson } from './material'
+import { CliError, type Target, withClient } from '../http'
 import { boundProject, workspaceInfo } from './project'
-import { describeTool, readMaterial } from './material'
 import { uniqueResource } from '../commands/discover'
 import { projectPath } from '../project/client'
-import { CliError, type Target } from '../http'
 
 const changed = () => new CliError('Workspace or resource changed. Check tb workspace show before continuing.', 'conflict')
 
@@ -113,8 +113,8 @@ export async function bindResources(target: Target, inputs: string[], path?: str
 export function workspaceSummary(workspace?: Workspace) {
   return {
     state: workspace ? 'bound' as const : 'unbound' as const,
-    items: workspace?.entries.map(({ kind, uri, path, binding }) => ({
-      kind, uri, ...(path && { path }), ...(binding && { project: true }),
+    items: workspace?.entries.map(({ kind, uri, path, binding, sourceId }) => ({
+      kind, uri, ...(sourceId && { sourceId }), ...(path && { path }), ...(binding && { project: true }),
     })) ?? [],
   }
 }
@@ -185,17 +185,50 @@ export function workspaceReader(account: () => Target, cwd = process.cwd()) {
     if (target.sk && JSON.stringify(value)?.includes(target.sk)) throw new CliError('Refusing to return a credential.', 'unavailable')
     return value
   }
+  function selected<T>(
+    input: string, kind: 'tool' | 'context', run: (address: { path: string, uri: string }, sourceId?: string) => Promise<T>,
+  ) {
+    return scoped(async (entries, id) => {
+      const uri = canonicalUri(input)
+      const entry = entries.find(e => e.uri === uri)
+      if (!entry?.path || entry.kind !== kind || entry.binding || !parseResourceUri(uri)?.selector) {
+        throw new CliError('Bind this exact resource and selector first.', 'not_found')
+      }
+      await resolveBound(target, entry)
+      // A concurrent resources refresh can advance pinned. This request belongs to the original binding.
+      if (current()?.id !== id) throw changed()
+      const result = await run({ uri, path: entry.path }, entry.sourceId)
+      safeJson(target, result)
+      return result
+    })
+  }
   return {
+    inspect: (uri: string) => selected(uri, 'tool', address =>
+      withClient(target, client => client.workspace.resolveTool(address))),
+    call: (uri: string, args: Record<string, unknown>, expected?: string) => selected(uri, 'tool', (address, sourceId) => {
+      if (!sourceId || (expected !== undefined && expected !== sourceId)) {
+        throw new CliError('No matching read-only approval. Review tb workspace pin before calling.', 'conflict')
+      }
+      safeJson(target, args)
+      return withClient(target, client => client.workspace.callTool({ ...address, sourceId, arguments: args }))
+    }),
+    material: (uri: string) => selected(uri, 'context', address =>
+      withClient(target, client => client.workspace.material(address))),
+    open: (ref: WorkspaceMaterial) => selected(ref.uri, 'context', (address) => {
+      if (ref.path !== address.path) throw changed()
+      return withClient(target, client => client.workspace.open(ref))
+    }),
     resources() {
       const workspace = current(true)
       pinned = workspace?.id
       return workspaceSummary(workspace)
     },
-    get: (input: string) => scoped(async (entries) => {
+    get: (input: string) => scoped(async (entries, id) => {
       const uri = canonicalUri(input)
       const entry = entries.find(e => e.uri === uri)
       if (!entry) throw new CliError('Resource is not bound in this workspace.', 'not_found')
       const hit = await resolveBound(target, entry)
+      if (current()?.id !== id) throw changed()
       if (entry.kind === 'tool') return describeTool(target, entry)
       if (hit.selector && (entry.kind === 'context' || entry.kind === 'skill')) return readMaterial(target, entry)
       if (entry.binding) {

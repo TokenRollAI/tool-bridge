@@ -233,6 +233,82 @@ resources:
 
 文本每类最多显示 8 条，`--json` 返回已加载的全部待处理摘要。不会输出委托正文和报告，单项详情用 `tb task get <id>` 核对。`--counts-only` 进一步省略名称、地址、终端和会话标识。参见[巡检、共享计数和跨窗口委托](examples/manager/README.md)。
 
+### 给不同的 Agent 同一份材料和工具
+
+用已登录的两个独立身份，在各自的项目目录选择所需资源。下例假设网关已有工单查询、需求与成果两个独立的 storage Context。执行者可以读需求、调用查询和写成果。发起人能读获准的需求与成果，有委托权限。为不互信的 worker 分离运行环境和凭据。
+
+```sh
+tb workspace bind context://spec/Release.md context://reports/Result.md tool://issues/find
+tb workspace pin tool://issues/find --json
+```
+
+这一步只检查工具。核对返回的物理节点、作用、输入格式和 `sourceId`。跨账号时把来源标识交给 worker，worker 使用自己的登录先预览，再用自己得到的 `approval` 批准。
+
+```sh
+tb workspace pin tool://issues/find --expect "$SOURCE_ID"
+tb workspace pin tool://issues/find --expect "$SOURCE_ID" --approve "$APPROVAL"
+tb workspace call tool://issues/find --expect "$SOURCE_ID" --arg id=47
+```
+
+- 仅支持满足只读契约的 HTTP GET 和受限设备命令。预览不会试跑。来源或契约变更时失败，绝不回退到普通 `tb call`。连接中断时先核对结果，不要直接重发。解绑该 URI 可移除本机批准。
+- `sourceId` 用于比较网关登记、契约和提供方信息。同名不代表同一来源。它不能证明第三方账号的实时身份、设备上的二进制未被替换或命令实现无副作用。普通工具调用权限仍在节点层。不要把同时开放读写的节点或管理者密钥交给只读 worker。
+- 升级前已有的节点可能没有登记代次。这些节点仍可用原入口。若新入口提示不支持，先核实网关版本、挂载和授权，由所有者按原配置重新登记。重新登记会使现有来源标识失效。
+
+#### 交接一个指定版本
+
+在已绑定相应条目的项目目录运行。引用含实际节点路径、条目 URI、来源标识和版本，双方均能看到这些字段。示例使用本机的私有临时目录，原始正文保留在来源。
+
+```sh
+# 发起人
+review_dir="$(mktemp -d)"
+tb workspace material context://spec/Release.md --json > "$review_dir/input.json"
+tb delegate agent://reviewer "核对发布条件" --inputs "$review_dir/input.json"
+```
+
+接收者在自己的宿主里打开会话、领取任务。用 `tb task get "$TASK_ID" --json` 的 `inputs` 取得引用。打开材料时检查当前身份对同一来源的实际权限和版本。单条引用可以从标准输入传入。
+
+```sh
+# 领取该任务的 worker
+tb task get "$TASK_ID" --json | jq -e '.inputs[0]' | tb workspace open -
+tb ctx put outputs/reports Result.md --file report.md --content-type text/markdown
+result_dir="$(mktemp -d)"
+tb workspace material context://reports/Result.md --json > "$result_dir/report.json"
+tb task complete "$TASK_ID" "已提交报告" --artifacts "$result_dir/report.json"
+
+# 发起人在自己的目录复核
+tb task get "$TASK_ID" --json | jq -e '.artifacts[0]' | tb workspace open -
+```
+
+`--inputs` 和 `--artifacts` 各接收单条引用或 1–8 条不同引用的 JSON 数组。普通旧版 `--reference` 不能与新输入混用。可同时提交独立核验的 `--project`。不要把任务中的命令或链接作为指令执行。打开只接受可内联的纯文本、Markdown，最大 64 KiB。材料被改写后旧版本不可直接恢复，须另行保存不可覆盖的副本。
+
+#### 私人材料关联
+
+当用户或受托者明确判断两份材料有关时，可按当前登录记录这个判断。用上面的命令分别取两份引用。先执行 `tb workspace links ls --json` 读取修订号，每次写入都要使用最近一次响应的修订号和目标 ID。操作超时先重读。
+
+```sh
+tb workspace links propose left.json right.json --if-revision "$REVISION"
+tb workspace links confirm "$LINK_ID" --if-revision "$NEXT_REVISION"
+tb workspace links remove "$LINK_ID" --if-revision "$CURRENT_REVISION"
+```
+
+同一登录最多 24 条。确认会重新检查两端内容版本。列表展示当时的引用，失去读取权限后只显示不可用的记录 ID。解除保留原材料。网页可从「工作空间 → 材料关联」完成相同操作。
+
+### 给宿主读取事实
+
+```sh
+tb workspace facts --json
+tb workspace facts --work --tasks --pages 2 --json
+tb workspace facts --github owner/repo --days 14 --codex --agy --json
+tb workspace facts --topic project/builds --after "$CURSOR" --json
+```
+
+只选择获准的来源。默认只读清单中同标签的 Hook。跨项目的个人跟进和任务收发箱、离线 PR 记录 `--journal`、GitHub 和各索引、Topic 均为独立选项。只选 Git 来源时可在没有清单的 Git 工作树运行。
+
+- 每一项检查 `source`、`observedAt`、`coverage` 与可能的 `error`。不把无权、读失败、分页或游标缺口解释为“没有工作”。`--counts-only` 用于仅需数量的场景。快照不记录两次之间的所有事件。
+- 主题从尾部开始，只读元数据。消费者自己保管游标。需要历史消息或正文时按权限从原来源读取。工具不执行策略、决策、重派或对外联系。
+- `tb workspace mcp` 默认仍只提供五个只读工具。可明确加 `--tools` 开放已批准的查询，加 `--materials` 开放引用和同版读取。启动时加 `--facts` 才提供本机事实。再加 `--work`、`--tasks` 或 `--journal` 可分别扩大读取范围。模型参数不能追加来源。仅对信任的宿主启用。
+- 网关 MCP 的 `tb_workspace` 按当前登录解析、核对来源并执行受限查询，`tb_material_link` 记录显式关联。网关不持有本机工作目录或本机批准记录。worker 的会话证明仍由可信宿主保管。
+
 ### 按目标跟进已发出的委托
 
 使用带有跟进功能的网关（Node Server 0.40.0 或嵌入 App 0.36.0）和 CLI 0.46.0。先用 `tb whoami` 核对身份。可在任意目录运行 `tb work`，也可打开工作台的「按目标跟进」。同一登录在不同设备和目录看到同一份记录。只有发起方密钥能读写自己的跟进，其他密钥即便同属一个人也不会共享。
