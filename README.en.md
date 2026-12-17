@@ -131,6 +131,8 @@ Open the folder in your usual agent. For existing projects, use **工作空间**
 
 For a custom workflow, read `facts` directly and let your agent decide what to do. By default it reads local activity for the workspace label, which can be empty in a new folder. To work across accounts, verify the same tool registration, attach versioned materials to the task and [review the report](docs/screenshots/dashboard-material-report.png) in the browser. See [architecture](docs/workspace/architecture/README.md) and [implemented scope](docs/workspace/architecture/tasks.md) in Chinese.
 
+Run `tb harness install codex --scope project --announce-only --dry-run` in a trusted checkout to preview a startup hint for `.tbconfig`. Review the changes, remove `--dry-run` to confirm, then restart the host. This mode does not record activity or bind resources. See the [host setup guide](docs/workspace/harness.md) for Codex, Claude Code, Pi and Antigravity CLI.
+
 To follow coding sessions, [try the local hook replay](docs/workspace/hook-history.md) and give each project an alias. A manager can review the day’s events and check sessions waiting for approval or quiet for several days. Recording history and sharing excerpts are separate choices.
 
 **工作台** brings received and sent tasks together for the current identity. Open an item to see the report or check what happened after a lost session. Local hook observations stay on the host. Only enable scripts, hooks, or schedules you have reviewed.

@@ -61,6 +61,12 @@ tb workspace facts --counts-only --json
 
 **可选的 Herdr 定位**　只有希望保留当前本机终端号时才在记录命令末尾加 `--herdr`。它只读取环境中的 `HC_TERMINAL_ID`，报告中的 `terminal` 可供管理者在本机核对原窗口。不能把终端号当作身份凭证。先对照任务、进程和窗口是否仍匹配，再决定是否追问，不自动发送消息。
 
+### 启动时声明工作空间
+
+希望 Agent 在第一轮就知道这里有 `.tbconfig` 时，在可信项目目录用 `tb harness install codex --scope project --announce-only --dry-run` 核对配置。将 `codex` 换成 `claude`、`pi` 或 `agy` 可检查其他宿主。去掉 `--dry-run`，确认后按宿主提示重新启动。只声明不会产生 TB 活动记录，也不会自动获取正文或授权。已有手动 Hook 或插件时先检查重复项。
+
+准备在代码项目采集并由本目录巡检时，可在每个获准的项目根选 `tb harness install codex --scope project --activity --workspace team --project api`，按项目替换 `api`。它会同时启用启动声明。管理目录需要 MCP 时用 `tb harness install codex --scope project --history`。两处都用 `tb harness doctor --scope project` 核对。若采用此方式安装，跳过下文的手工配置步骤。
+
 ### 让 Master 跟进多个项目的编码进度
 
 假设在原来的两个代码目录工作，管理者只在本目录巡检。同一台机器、同一系统用户和配置目录下，两边都用管理目录的标签 `team`，各自用公开别名 `api` 和 `web`。代码目录无需新建清单。只给同一授权范围的项目共用标签，项目筛选不能隔离权限。
