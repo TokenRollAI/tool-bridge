@@ -12,6 +12,7 @@ import { useConn } from '@/lib/session-context'
 import { Surface } from '@/components/ui/card'
 import { useKeyBase } from '@/lib/queries'
 import { WorkEditor, type WorkPanel } from './WorkEditor'
+import { LocalDiscovery } from './LocalDiscovery'
 
 const statuses: Record<WorkGoal['status'], string> = {
   attention: '需要判断', active: '进行中', accepted: '已验收', closed: '已结束',
@@ -112,6 +113,9 @@ export default function WorkBoard({ attach, onRevoke }: Props) {
   const [snapshot, setSnapshot] = useState<WorkSnapshot>()
   const [panel, open] = useState<WorkPanel | undefined>(() => attach && (attach.id ? { mode: 'view', id: attach.id } : { mode: 'add' }))
   const [clearing, setClearing] = useState<WorkSnapshot>()
+  const [previewLogin, setPreviewLogin] = useState<string>()
+  const login = JSON.stringify(base)
+  const previewing = previewLogin === login
   const [onlyAttention, filter] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -149,7 +153,7 @@ export default function WorkBoard({ attach, onRevoke }: Props) {
     setNotice('')
   }
 
-  const paused = !!attach || !!panel || !!clearing || saving
+  const paused = !!attach || !!panel || !!clearing || previewing || saving
   const loadError = useEffectEvent((cause: unknown) => fail(cause, 'load'))
   useEffect(() => {
     if (error || (snapshot && paused)) return
@@ -237,14 +241,26 @@ export default function WorkBoard({ attach, onRevoke }: Props) {
       {!attach && (
         <div className="min-w-0 space-y-3">
           {problem}
+          {error && <LocalDiscovery onOpenChange={next => setPreviewLogin(next ? login : undefined)} open={previewing} />}
           {snapshot && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                 <span role="status">{notice || `更新于 ${localTime(snapshot.observedAt)}`}</span>
-                <Button className="min-h-9" onClick={reload} size="sm" variant="ghost">
-                  <RefreshCw />
-                  刷新跟进
-                </Button>
+                <div className="flex flex-wrap items-center gap-1">
+                  <LocalDiscovery
+                    onOpenChange={(next) => {
+                      setPreviewLogin(next ? login : undefined)
+                      // Recheck permissions even if visibility changed while all reads were paused.
+                      if (!next) reload()
+                    }}
+                    open={previewing}
+                    snapshot={snapshot}
+                  />
+                  <Button className="min-h-9" onClick={reload} size="sm" variant="ghost">
+                    <RefreshCw />
+                    刷新跟进
+                  </Button>
+                </div>
               </div>
               <Goals clearUnavailable={() => setClearing(snapshot)} filter={filter} onlyAttention={onlyAttention} open={open} snapshot={snapshot} />
             </>
