@@ -131,6 +131,8 @@ Open the folder in your usual agent. For existing projects, use **工作空间**
 
 For a custom workflow, read `facts` directly and let your agent decide what to do. By default it reads local activity for the workspace label, which can be empty in a new folder. To work across accounts, verify the same tool registration, attach versioned materials to the task and [review the report](docs/screenshots/dashboard-material-report.png) in the browser. See [architecture](docs/workspace/architecture/README.md) and [implemented scope](docs/workspace/architecture/tasks.md) in Chinese.
 
+To follow coding sessions, [try the local hook replay](docs/workspace/hook-history.md) and give each project an alias. A manager can review the day’s events and check sessions waiting for approval or quiet for several days. Recording history and sharing excerpts are separate choices.
+
 **工作台** brings received and sent tasks together for the current identity. Open an item to see the report or check what happened after a lost session. Local hook observations stay on the host. Only enable scripts, hooks, or schedules you have reviewed.
 
 Run `tb workspace brief` in a project to check local sessions that are waiting or have gone quiet. Add `--work` to surface one priority per tracked goal, or `--tasks` to include sent and received tasks across this login. In **按目标跟进**, select sent tasks, give them a shared goal, set a follow-up time, and verify each report. Your decisions stay private to the sending key. [Goal view](docs/screenshots/dashboard-goals.png). Search loaded tasks in **工作台** and continue into earlier pages when needed. [Coverage and limits in Chinese](docs/workspace/coverage.md).

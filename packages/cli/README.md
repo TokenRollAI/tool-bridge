@@ -233,6 +233,20 @@ resources:
 
 文本每类最多显示 8 条，`--json` 返回已加载的全部待处理摘要。不会输出委托正文和报告，单项详情用 `tb task get <id>` 核对。`--counts-only` 进一步省略名称、地址、终端和会话标识。参见[巡检、共享计数和跨窗口委托](examples/manager/README.md)。
 
+### 用 Hook 跟进日常编码
+
+先查看[管理者接入步骤](examples/manager/README.md#让-master-跟进多个项目的编码进度)。用管理目录 `.tbconfig` 中的 `workspace` 值替换 `coding`。第一条只生成可审阅的配置，其他项目可用另一个 `--project` 别名。完成安装并产生事件后，在本机分别核对近期进展、等待、静默和单条历史。
+
+```sh
+tb activity hooks coding --source codex --project api
+tb activity sessions coding --since 24h
+tb activity sessions coding --state waiting
+tb activity sessions coding --state idle --older-than 3d
+tb activity history coding --session "$SESSION" --json
+```
+
+默认的 `activity record` 继续只更新最新快照。生成的命令明确加 `--history`，每个标签最多 4,096 条、2 MiB，可见最近 30 天。历史不默认记录消息正文。额外的 `--context` 会在本机明文保留短摘录，只对受信任来源开启。`tb workspace mcp --history coding` 为该标签提供只读列表和事件。`--history-context` 才允许指定一条会话读取已保存摘录。详见[时间、权限、分页和清理约定](../../docs/workspace/hook-history.md)。
+
 ### 给不同的 Agent 同一份材料和工具
 
 用已登录的两个独立身份，在各自的项目目录选择所需资源。下例假设网关已有工单查询、需求与成果两个独立的 storage Context。执行者可以读需求、调用查询和写成果。发起人能读获准的需求与成果，有委托权限。为不互信的 worker 分离运行环境和凭据。
