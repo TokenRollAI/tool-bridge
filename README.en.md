@@ -124,9 +124,12 @@ CLI 0.46.0 can create a self-contained [starter folder](packages/cli/examples/ma
 tb workspace init manager
 cd manager
 node scripts/brief.mjs --demo
+tb workspace facts --json
 ```
 
 Open the folder in your usual agent. For existing projects, use **工作空间** in Dashboard 0.41.0 to select visible resource URIs, save the downloaded file as `.tbconfig`, then run `tb workspace plan`. Review the directory, gateway, and addresses before using the printed apply command. Each worker uses its own login. Bindings do not grant access.
+
+For a custom workflow, read `facts` directly and let your agent decide what to do. By default it reads local activity for the workspace label, which can be empty in a new folder. To work across accounts, verify the same tool registration, attach versioned materials to the task and [review the report](docs/screenshots/dashboard-material-report.png) in the browser. See [architecture](docs/workspace/architecture/README.md) and [implemented scope](docs/workspace/architecture/tasks.md) in Chinese.
 
 **工作台** brings received and sent tasks together for the current identity. Open an item to see the report or check what happened after a lost session. Local hook observations stay on the host. Only enable scripts, hooks, or schedules you have reviewed.
 

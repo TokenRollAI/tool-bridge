@@ -124,9 +124,12 @@ curl -X POST \
 tb workspace init manager
 cd manager
 node scripts/brief.mjs --demo
+tb workspace facts --json
 ```
 
 在这个目录打开常用 Agent，请它读 `AGENTS.md`，按管理者技能检查哪些工作需要你判断。实际接入时，给每个 worker 单独的低权限身份，参见[目录绑定](packages/cli/README.md#给当前-agent-关联工作区)与[存储选择](docs/workspace/storage.md)。
+
+想自己编排时，可直接读 `facts`，默认只看本机同标签活动，新目录可能为空。由你的 Agent 决定下一步。跨账号交接时，双方核对同一个工具来源，委托附上材料版本，交付后可在网页[打开报告](docs/screenshots/dashboard-material-report.png)。见[模块与通信](docs/workspace/architecture/README.md)和[实现范围](docs/workspace/architecture/tasks.md#本轮实现与边界)。
 
 - **工作台** 汇总当前身份收到和发出的委托，优先显示待核查、需跟进和待领取的工作。点开看报告，返回继续处理。这里只展示网关委托，本地 Hook 记录留在采集机器上。
 - **工作空间** 在 Dashboard 0.41.0 选择可见资料、工具、设备项目和协作者，把清单保存为项目根目录的 `.tbconfig`。每台机器分别预览和绑定。共享文件本身不会授予访问权。
