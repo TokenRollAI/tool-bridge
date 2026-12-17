@@ -1,7 +1,11 @@
 import { Command } from 'commander'
+import { historyAlias, historySource } from '../activity/historyTypes'
 import { activityReport, recordActivity } from '../activity/store'
 import { readActivity, workspaceLabel } from '../activity/input'
+import { clearHistory } from '../activity/historyStore'
 import { printJson, printLine, table } from '../output'
+import { addActivityQueries } from './activityQueries'
+import { addActivityHooks } from './activityHooks'
 import { CliError } from '../cliError'
 
 function staleDuration(value: string) {
@@ -20,16 +24,34 @@ export function activityCommand(): Command {
   group.command('record')
     .argument('<workspace>', 'Workspace name from .tbconfig, independent of login and current directory')
     .option('--herdr', 'Include a valid local HC_TERMINAL_ID as a follow-up hint')
+    .option('--history', 'Also retain a bounded local history for this workspace')
+    .option('--source <host>', 'With --history, namespace by codex, claude, agy or generic')
+    .option('--project <alias>', 'With --history, separate projects sharing one workspace label')
+    .option('--context', 'With --history, allow private text excerpts and file names on disk')
     .description('Read one hook from stdin (64 KiB maximum). Silent on success.')
     .addHelpText('after', `
 Hook input: {"hook_event_name":"PreToolUse","session_id":"abc","tool_name":"Bash"}
 Generic input: {"session":"abc","state":"running"} (running, waiting, idle or ended)
 UserPromptSubmit, PreToolUse and PostToolUse mark running. PermissionRequest marks waiting.
 Stop marks idle. SessionEnd marks ended. Configure only the events you want to record.
-By default only hashes, state and local receipt time are saved. Keeps the latest 512 sessions across all workspaces.`)
+By default only hashes, state and local receipt time are saved. Keeps the latest 512 sessions across all workspaces.
+Add --history for event types and tool names. Use activity sessions and history to review them.
+--context can store private excerpts in plain text. Only use it for trusted sources.`)
     .action(async (workspace, opts) => {
+      if (!opts.history && (opts.source !== undefined || opts.project !== undefined || opts.context)) {
+        throw new CliError('Use --history to select a source, project or context.', 'invalid_argument')
+      }
+      const source = historySource.safeParse(opts.source ?? 'generic')
+      const project = historyAlias.optional().safeParse(opts.project)
+      if (!source.success || !project.success) {
+        throw new CliError('Choose a known source and a short public project alias.', 'invalid_argument')
+      }
       if (process.stdin.isTTY) throw new CliError('Pipe one JSON event to stdin.', 'invalid_argument')
-      await recordActivity(workspaceLabel(workspace), await readActivity(process.stdin), opts.herdr)
+      const label = workspaceLabel(workspace)
+      const event = await readActivity(process.stdin, opts.history
+        ? { source: source.data, project: project.data, context: opts.context }
+        : undefined)
+      await recordActivity(label, event, opts.herdr, event.details)
     })
   group.command('report')
     .argument('<workspace>', 'Same local label used by record')
@@ -42,6 +64,21 @@ By default only hashes, state and local receipt time are saved. Keeps the latest
       if (!report.items.length) return printLine('No local activity recorded.')
       printLine(table(['SESSION', 'TERMINAL', 'STATE', 'UPDATED', 'STALE'], report.items.map(item =>
         [item.session.slice(0, 12), item.terminal ?? '—', item.state, item.updatedAt, item.stale ? 'yes' : 'no'])))
+    })
+  addActivityQueries(group)
+  addActivityHooks(group)
+  group.command('clear')
+    .argument('<workspace>', 'Local label to clear across all its projects and hosts')
+    .description('Delete this label’s history including excerpts. Retains the latest status snapshot and configured hooks.')
+    .option('--yes', 'Confirm deletion of this label’s entire local history')
+    .option('--json', 'Output parseable JSON')
+    .action(async (workspace, opts) => {
+      if (!opts.yes) {
+        throw new CliError('Review activity sessions first. Use --yes to delete the full history for this label.', 'invalid_argument')
+      }
+      const removed = await clearHistory(workspaceLabel(workspace))
+      if (opts.json) return printJson({ removed })
+      printLine(`Removed ${removed} history entries. Latest statuses and hook settings were retained.`)
     })
   return group
 }
