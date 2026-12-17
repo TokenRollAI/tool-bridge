@@ -22,11 +22,13 @@ import { runHandler, tbErrorResponse, withSecurityHeaders } from './responses'
 import { registerDeviceMailboxRoutes } from './routes/deviceMailbox'
 import { handleAuthorize, handleRegister } from './routes/register'
 import { registerNameSuggestion } from './routes/nameSuggestion'
+import { registerWorkspaceMaterials } from './workspaceMaterial'
 import { handleDescribe, handleSkill } from './routes/describe'
 import { registerStoreCapabilityRoutes } from './routes/store'
 import { registerCollaboration } from './routes/collaboration'
 import { registerEventWebhooks } from './routes/eventWebhook'
 import { registerPublicRoutes } from './routes/publicRoutes'
+import { registerWorkspaceLinks } from './workspaceLinks'
 import { registerWorkspace } from './routes/workspace'
 import { registerDiscovery } from './routes/discover'
 import { registerSearchRoute } from './routes/search'
@@ -112,6 +114,8 @@ export function createTbApp(deps: TbAppDeps): Hono<{ Variables: Vars }> {
   registerNameSuggestion(app, deps)
   registerDiscovery(app)
   registerWorkspace(app, deps)
+  registerWorkspaceMaterials(app, deps)
+  registerWorkspaceLinks(app, deps)
   registerCollaboration(app, deps)
   registerSearchRoute(app, env)
   registerDeviceMailboxRoutes(app, env)

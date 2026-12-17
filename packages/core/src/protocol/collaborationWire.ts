@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { matchesWorkspaceMaterial, type WorkspaceMaterial, workspaceMaterialSchema } from './workspaceTransfer'
 import { isValidWorkGoal } from './workspaceText'
 import { parseResourceUri } from './discoverWire'
 import { EVENT_MAX_WAIT_MS } from './eventWire'
@@ -38,6 +39,8 @@ export interface AgentListInput {
 }
 
 export interface TaskCreateInput {
+  /** Versioned Context entries. May accompany a verified project. */
+  inputs?: WorkspaceMaterial[]
   instruction: string
   /** Exact device project URI. The gateway obtains the revision from the device. */
   project?: string
@@ -102,6 +105,8 @@ export type TaskReviewResult
     | { action: 'grep', matches: { line: number, path: string, text: string }[], nextOffset?: number, revision: string, truncated: boolean }
 
 export interface AgentTask extends Omit<TaskCreateInput, 'project'> {
+  /** References supplied by the claiming session with its completion report. */
+  artifacts?: WorkspaceMaterial[]
   claimantId?: string
   createdAt: string
   expiresAt: string
@@ -187,19 +192,32 @@ const reference = z.string().min(1).max(512).refine((value) => {
     return false
   }
 }, 'Invalid resource URI')
+export const taskMaterialsSchema = z.array(workspaceMaterialSchema).min(1).max(8)
+  .refine(refs => new Set(refs.map(ref => ref.uri)).size === refs.length
+    && new Set(refs.map(ref => ref.sourceId)).size === refs.length, 'Duplicate material identity')
+  .meta({ uniqueItems: true })
+
+/** A retry must match the original receipt, including the presentation order. */
+export function sameTaskMaterials(a?: WorkspaceMaterial[], b?: WorkspaceMaterial[]): boolean {
+  if (!a || !b) return a === b
+  return a.length === b.length && a.every((ref, index) => matchesWorkspaceMaterial(ref, b[index]!))
+}
+
 const createFields = {
   to, requestId: id, instruction: nonblank(4000),
+  inputs: taskMaterialsSchema.optional().describe('Both participants see the references. Reading content requires separate access. Omit reference and version.'),
   reference: reference.optional().describe('Resource URI. Only send when a version is supplied.'),
   version: nonblank(128).optional().describe('Referenced revision. Only send with reference.'),
 }
 const hasValidReference = (value: TaskCreateInput | AgentTask) =>
   (value.reference === undefined) === (value.version === undefined)
-  && (value.project === undefined || value.reference === undefined)
-const referenceError = 'Use a project, a reference with a version, or neither'
+  && (value.reference === undefined || (value.project === undefined && value.inputs === undefined))
+const referenceError = 'Supply reference and version together and omit both when using project or inputs'
 // Zod refinements aren't exported to OpenAPI. Keep the same constraints there.
 const referenceRules = {
   dependentRequired: { reference: ['version'], version: ['reference'] },
   not: { required: ['project', 'reference'] },
+  allOf: [{ not: { required: ['inputs', 'reference'] } }],
 }
 const identity = z.strictObject({ id })
 const claim = identity.extend({ session: proof })
@@ -336,23 +354,28 @@ export const taskInputs = {
         .refine(value => !/^[!#]|[\r\n]/.test(value), 'Expected a single positive glob').optional(),
     }),
   ]),
-  complete: finish,
+  complete: finish.extend({ artifacts: taskMaterialsSchema.optional() }),
   decline: finish,
 } as const
 
 export const agentTaskSchema = z.strictObject({
   ...createFields, id, senderId: id, recipientId: id, createdAt: expiresAt, updatedAt: expiresAt, expiresAt,
   project: projectReviewSchema.optional(),
+  artifacts: taskMaterialsSchema.optional(),
   state: taskState,
   claimantId: id.optional(), report: report.optional(),
 }).refine(hasValidReference, referenceError).refine((task) => {
   const finished = task.state === 'completed' || task.state === 'declined'
   const claimed = finished || task.state === 'claimed' || task.state === 'needs_review'
+  if (task.artifacts !== undefined && task.state !== 'completed') return false
   if (finished !== (task.report !== undefined) || claimed !== (task.claimantId !== undefined)) return false
   // Zod can run refinements even after a non-fatal field error.
   const sessionId = task.to.split('/')[3]
   return !sessionId || !claimed || task.claimantId === sessionId
-}, 'Inconsistent task state').meta(referenceRules)
+}, 'Inconsistent task state').meta({
+  ...referenceRules,
+  if: { required: ['artifacts'] }, then: { properties: { state: { const: 'completed' } } },
+})
 
 export const taskResults = {
   work: workSnapshot,

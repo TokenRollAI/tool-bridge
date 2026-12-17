@@ -35,8 +35,10 @@ import {
   helpJsonSchema,
   livenessResponseSchema,
   matchesTaskReview,
+  matchesWorkspaceMaterial,
   matchesWorkspacePage,
   matchesWorkspaceRead,
+  matchesWorkspaceSelection,
   type NameSuggestion,
   type NameSuggestionInput,
   nameSuggestionInputSchema,
@@ -55,6 +57,7 @@ import {
   type PairingStartInput,
   type PairingStartResult,
   parseAgentTarget,
+  parseResourceUri,
   type ProjectReview,
   projectReviewSchema,
   readinessResponseSchema,
@@ -63,6 +66,7 @@ import {
   type TaskCreateInput,
   taskInputs,
   type TaskListInput,
+  taskMaterialsSchema,
   taskResults,
   type TaskReviewInput,
   type TaskReviewResult,
@@ -93,16 +97,18 @@ import {
   type WireTBErrorCode,
   type WireToolSearchPage,
   type WireToolSearchRequest,
-  type WireTreeJson,
-  type WorkChange,
-  type WorkSnapshot,
-  type WorkspaceCommand,
-  type WorkspaceInput,
-  workspaceInputs,
-  type WorkspaceResult,
-  workspaceResults,
+  type WireTreeJson, type WorkChange, type WorkSnapshot,
+  type WorkspaceCommand, type WorkspaceDocument, workspaceDocumentSchema, type WorkspaceInput,
+  workspaceInputs, type WorkspaceLinkChange, workspaceLinkChangeSchema, type WorkspaceLinks,
+  workspaceLinksInput, workspaceLinksSchema, type WorkspaceMaterial,
+  workspaceMaterialSchema, workspaceMaterialTarget, type WorkspaceResult, workspaceResults, type WorkspaceSelection,
   type WorkspaceTarget,
   workspaceTarget,
+  type WorkspaceToolCall,
+  type WorkspaceToolInfo,
+  workspaceToolInputs,
+  type WorkspaceToolOutput,
+  workspaceToolResults,
 } from '@tool-bridge/core/protocol'
 import { statusFallback, validTimeout } from '../shared/transport'
 
@@ -317,7 +323,7 @@ export interface ToolBridgeClient {
   tasks: {
     cancel(input: { id: string }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     claim(input: { id: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
-    complete(input: { id: string, report: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
+    complete(input: { artifacts?: WorkspaceMaterial[], id: string, report: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     create(input: TaskCreateInput, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     decline(input: { id: string, report: string, session: SessionProof }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
     get(input: { id: string }, opts?: { signal?: AbortSignal }): Promise<AgentTask>
@@ -338,6 +344,13 @@ export interface ToolBridgeClient {
     [K in WorkspaceCommand]: (
       target: WorkspaceTarget, body: WorkspaceInput<K>, opts?: { signal?: AbortSignal },
     ) => Promise<WorkspaceResult<K>>
+  } & {
+    callTool(input: WorkspaceToolCall, opts?: { signal?: AbortSignal }): Promise<WorkspaceToolOutput>
+    changeLink(input: WorkspaceLinkChange, opts?: { signal?: AbortSignal }): Promise<WorkspaceLinks>
+    links(input: Record<string, never>, opts?: { signal?: AbortSignal }): Promise<WorkspaceLinks>
+    material(input: WorkspaceSelection, opts?: { signal?: AbortSignal }): Promise<WorkspaceMaterial>
+    open(input: WorkspaceMaterial, opts?: { signal?: AbortSignal }): Promise<WorkspaceDocument>
+    resolveTool(input: WorkspaceSelection, opts?: { signal?: AbortSignal }): Promise<WorkspaceToolInfo>
   }
 }
 
@@ -532,6 +545,11 @@ function redacted(value: string, secrets: readonly string[]): string {
   return result
 }
 
+function sameMaterials(a?: WorkspaceMaterial[], b?: WorkspaceMaterial[]) {
+  if (!a || !b) return a === b
+  return a.length === b.length && a.every((ref, index) => matchesWorkspaceMaterial(ref, b[index]!))
+}
+
 function matchesWorkChange(change: WorkChange, result: WorkSnapshot) {
   if (result.revision !== change.revision + 1) return false
   const byId = new Map(result.items.map(item => [item.id, item]))
@@ -594,6 +612,16 @@ export function parseAgentSession(value: unknown): AgentSession {
 /** Validate a device project review without accepting a manual version declaration. */
 export function parseProjectReview(value: unknown): ProjectReview {
   return parseRequest(value, projectReviewSchema)
+}
+
+/** Validate the reference shape locally. Opening the material still checks its source and version. */
+export function parseWorkspaceMaterial(value: unknown): WorkspaceMaterial {
+  return parseRequest(value, workspaceMaterialSchema)
+}
+
+/** Apply the same size and uniqueness limits as the task endpoints. */
+export function parseTaskMaterials(value: unknown): WorkspaceMaterial[] {
+  return parseRequest(value, taskMaterialsSchema)
 }
 
 /** Keep local session metadata out of requests carrying proof of possession. */
@@ -960,9 +988,19 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     return privateResult(response, schema, 'Workspace access')
   }
 
+  const transfer = async <T>(
+    path: 'links/list' | 'links/change' | 'materials/open' | 'materials/resolve' | 'tools/resolve' | 'tools/call',
+    body: unknown, schema: ClientResponseSchema<T>, signal?: AbortSignal,
+  ) => {
+    const response = await requestRaw({
+      path: '/~workspace/' + path, method: 'POST', accept: 'application/json', body, signal,
+    }, false, { requireKey: true, secureOrigin: true })
+    return privateResult(response, schema, 'Workspace transfer')
+  }
+
   const taskAction = async (
     action: 'cancel' | 'claim' | 'complete' | 'decline' | 'get',
-    input: { id: string, report?: string, session?: SessionProof },
+    input: { artifacts?: WorkspaceMaterial[], id: string, report?: string, session?: SessionProof },
     signal?: AbortSignal,
   ): Promise<AgentTask> => {
     const projected = input?.session ? { ...input, session: sessionProofOf(input.session) } : input
@@ -971,6 +1009,7 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
     if (result.id !== body.id) throw protocolError('Unexpected task ID')
     if (body.session && (result.claimantId !== body.session.sessionId
       || parseAgentTarget(result.to).name !== body.session.name)) throw protocolError('Unexpected task claimant')
+    if (action === 'complete' && !sameMaterials(body.artifacts, result.artifacts)) throw protocolError('Unexpected task artifacts')
     if (body.report !== undefined && body.report !== result.report) throw protocolError('Unexpected task report')
     return result
   }
@@ -1027,6 +1066,54 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
       },
     },
     workspace: {
+      async resolveTool(input, opts) {
+        const body = parseRequest(input, workspaceToolInputs.resolve)
+        const result = await transfer('tools/resolve', body, workspaceToolResults.resolve, opts?.signal)
+        if (!matchesWorkspaceSelection(body, result) || result.command !== parseResourceUri(body.uri)?.selector) {
+          throw protocolError('Unexpected workspace tool')
+        }
+        return result
+      },
+      async callTool(input, opts) {
+        const body = parseRequest(input, workspaceToolInputs.call)
+        const result = await transfer('tools/call', body, workspaceToolResults.call, opts?.signal)
+        if (!matchesWorkspaceSelection(body, result) || result.sourceId !== body.sourceId) throw protocolError('Unexpected tool source')
+        return result
+      },
+      links(input, opts) {
+        return transfer('links/list', parseRequest(input, workspaceLinksInput), workspaceLinksSchema, opts?.signal)
+      },
+      async changeLink(input, opts) {
+        const body = parseRequest(input, workspaceLinkChangeSchema)
+        try {
+          const result = await transfer('links/change', body, workspaceLinksSchema, opts?.signal)
+          const match = body.action === 'propose'
+            ? result.items.some(item => item.status === 'proposed'
+              && matchesWorkspaceMaterial(body.left, item.left) && matchesWorkspaceMaterial(body.right, item.right))
+            : body.action === 'confirm'
+              ? result.items.some(item => item.id === body.id && item.status === 'confirmed')
+              : !result.items.some(item => item.id === body.id) && !result.unavailable.includes(body.id)
+          if (result.revision !== body.revision + 1 || !match) throw protocolError('Unexpected material link receipt')
+          return result
+        } catch (error) {
+          if (!(error instanceof ToolBridgeClientError) || error.kind === 'invalid'
+            || (error.kind === 'http' && error.status < 500 && error.status !== 408)) throw error
+          throw new ToolBridgeClientError(error.code, error.status, 'Unknown link outcome. Read links before another edit.',
+            false, error.kind, error.networkCode, 'unknown')
+        }
+      },
+      async material(input, opts) {
+        const body = parseRequest(input, workspaceMaterialTarget)
+        const result = await transfer('materials/resolve', body, workspaceMaterialSchema, opts?.signal)
+        if (!matchesWorkspaceSelection(body, result)) throw protocolError('Unexpected workspace material')
+        return result
+      },
+      async open(input, opts) {
+        const body = parseRequest(input, workspaceMaterialSchema)
+        const result = await transfer('materials/open', body, workspaceDocumentSchema, opts?.signal)
+        if (!matchesWorkspaceMaterial(body, result)) throw protocolError('Unexpected workspace material version')
+        return result
+      },
       async info(target, input, opts) {
         const body = parseRequest(input, workspaceInputs.info)
         const address = parseRequest(target, workspaceTarget)
@@ -1076,7 +1163,7 @@ export function createToolBridgeClient(options: ToolBridgeClientOptions): ToolBr
       async create(input, opts) {
         const body = parseRequest(input, taskInputs.create)
         const result = await collaborate('/~tasks/create', body, taskResults.create, opts?.signal)
-        if (result.to !== body.to || result.requestId !== body.requestId || result.instruction !== body.instruction
+        if (!sameMaterials(body.inputs, result.inputs) || result.to !== body.to || result.requestId !== body.requestId || result.instruction !== body.instruction
           || result.project?.uri !== body.project || result.reference !== body.reference || result.version !== body.version) {
           throw protocolError('Unexpected task receipt')
         }

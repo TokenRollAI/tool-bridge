@@ -345,6 +345,55 @@ describe('Get', () => {
     expect(await codeOf(provider.get('r.txt'))).toBe('not_found')
   })
 
+  it.each([
+    { etag: 'next' }, { key: 'other.txt' }, { size: 2000000 }, { contentType: 'application/json' },
+  ])('HEAD 与 GET 不一致时取消流，不读取或解析正文 %j', async (change) => {
+    const { store, provider } = makeProvider()
+    const head = await store.put('r.txt', 'abc', { contentType: 'text/plain' })
+    const cancel = vi.fn(async () => {})
+    const getReader = vi.fn(() => {
+      throw new Error('unexpected read')
+    })
+    vi.spyOn(store, 'get').mockResolvedValue({ meta: { ...head, ...change }, body: { cancel, getReader } })
+    await expect(provider.get('r.txt')).rejects.toMatchObject({ code: 'conflict' })
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(getReader).not.toHaveBeenCalled()
+  })
+
+  it('仅支持 reader.cancel 时释放锁，清理错误不能覆盖 conflict', async () => {
+    const { store, provider } = makeProvider()
+    const head = await store.put('r.txt', 'abc', { contentType: 'text/plain' })
+    const reader = {
+      read: vi.fn(async () => ({ done: true })), releaseLock: vi.fn(),
+      cancel: vi.fn(async () => { throw new Error('private driver error') }),
+    }
+    vi.spyOn(store, 'get').mockResolvedValue({ meta: { ...head, etag: 'next' }, body: { getReader: () => reader } })
+    await expect(provider.get('r.txt')).rejects.toMatchObject({ code: 'conflict' })
+    expect(reader.read).not.toHaveBeenCalled()
+    expect(reader.cancel).toHaveBeenCalledOnce()
+    expect(reader.releaseLock).toHaveBeenCalledOnce()
+  })
+
+  it('拒绝错址 HEAD，不生成引用或继续读取', async () => {
+    const { store, provider } = makeProvider({ relayRefUrl: () => 'unexpected' })
+    const wrong = await store.put('other.bin', 'abc')
+    vi.spyOn(store, 'head').mockResolvedValue(wrong)
+    const get = vi.spyOn(store, 'get')
+    await expect(provider.get('r.txt')).rejects.toMatchObject({ code: 'conflict' })
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('按字节核对正文长度，拒绝截断，保留稳定响应中的 UTF-8、版本和元数据', async () => {
+    const { store, provider } = makeProvider({ keyPrefix: 'ctx/prefix' })
+    const meta = await provider.write('r.txt', { content: '中文', contentType: 'text/plain', metadata: { author: 'a' } })
+    expect(await provider.get('r.txt')).toEqual({ ...meta, content: '中文', size: 6 })
+    const original = await store.get('ctx/prefix/r.txt')
+    await store.put('short', 'abc')
+    const short = await store.get('short')
+    vi.spyOn(store, 'get').mockResolvedValue({ meta: original!.meta, body: short!.body })
+    await expect(provider.get('r.txt')).rejects.toMatchObject({ code: 'conflict' })
+  })
+
   it('存量对象无 contentType:Meta 回落 application/octet-stream 并走 $ref', async () => {
     const { store, provider } = makeProvider({ relayRefUrl: key => `https://relay/${key}` })
     await store.put('raw.bin', 'data')
@@ -404,6 +453,16 @@ describe('Get', () => {
 })
 
 describe('Update', () => {
+  it('仅更新元数据时也不混用不同版本的正文', async () => {
+    const { store, provider } = makeProvider()
+    const head = await store.put('r.bin', 'old')
+    await store.put('r.bin', 'new')
+    vi.spyOn(store, 'head').mockResolvedValue(head)
+    const put = vi.spyOn(store, 'put')
+    await expect(provider.update('r.bin', { metadata: { tag: 'a' } })).rejects.toMatchObject({ code: 'conflict' })
+    expect(put).not.toHaveBeenCalled()
+  })
+
   it('不存在 → not_found', async () => {
     const { provider } = makeProvider()
     expect(await codeOf(provider.update('nope', { content: 'x' }))).toBe('not_found')

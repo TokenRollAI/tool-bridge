@@ -16,12 +16,13 @@ import type {
   ContextUploadInput,
   SearchOptions,
 } from './types'
-import { type ObjectBody, type ObjectMeta, type ObjectStore, readStreamBytes, readStreamText } from './objectStore'
+import { type ObjectBody, type ObjectBodyStream, type ObjectMeta, type ObjectStore, readStreamBytes } from './objectStore'
 import { LIST_LIMIT_DEFAULT, LIST_LIMIT_MAX, type ListOptions, type Page, type TreePath } from '../types'
 import { DEFAULT_STORE_DRIVER_KEY_ROOT } from '../objectStoreService/types'
 import { normalizeContentType } from './contentType'
 import { normalizePath } from '../tree/path'
 import { normalizeEntryPath } from './path'
+import { TextDecoder } from '../webGlobals'
 import { TBError } from '../errors'
 
 /** $ref 内联阈值缺省 1 MiB(只针对"大对象")。 */
@@ -207,6 +208,23 @@ function mimeOf(contentType: string | undefined): string {
   return (idx >= 0 ? ct.slice(0, idx) : ct).trim().toLowerCase()
 }
 
+async function discardBody(body: ObjectBodyStream) {
+  try {
+    if (body.cancel) {
+      await body.cancel()
+      return
+    }
+    const reader = body.getReader()
+    try {
+      await reader.cancel?.()
+    } finally {
+      reader.releaseLock()
+    }
+  } catch {
+    // 清理失败不应掩盖版本冲突或把底层流错误返回给调用方。
+  }
+}
+
 /** Write 入参 → 落盘 body 与 contentType(非 string content 序列化为 JSON)。 */
 function serializeInput(entry: ContextEntryInput): { body: string, contentType: string } {
   if (entry.content === undefined) {
@@ -272,6 +290,21 @@ export function createObjectContextProvider(
   }
 
   const notFound = (path: string): TBError => TBError.notFound(`context entry 不存在:'${path}'`)
+  const changed = () => new TBError('conflict', '读取期间对象已变化，请重新核对版本')
+
+  // HEAD 决定是否内联。GET 可能已读到新对象，校验通过前不能消费正文。
+  async function readMatchingBytes(path: string, key: string, head: ObjectMeta) {
+    const { etag, size, contentType } = head
+    const got = await store.get(key)
+    if (!got) throw notFound(path)
+    if (got.meta?.key !== key || got.meta.etag !== etag || got.meta.size !== size || got.meta.contentType !== contentType) {
+      await discardBody(got.body)
+      throw changed()
+    }
+    const bytes = await readStreamBytes(got.body)
+    if (bytes.byteLength !== size) throw changed()
+    return bytes
+  }
 
   return {
     async list(path: string, listOpts?: ListOptions): Promise<Page<ContextEntryMeta>> {
@@ -319,13 +352,12 @@ export function createObjectContextProvider(
       const key = keyFor(path, false)
       const head = await store.head(key)
       if (!head) throw notFound(path)
+      if (head.key !== key) throw changed()
       const meta = toMeta(head)
       if (!isInlineable(head)) {
         return { ...meta, content: { $ref: await refUrlFor(key) } }
       }
-      const got = await store.get(key)
-      if (!got) throw notFound(path)
-      const text = await readStreamText(got.body)
+      const text = new TextDecoder().decode(await readMatchingBytes(path, key, head))
       if (mimeOf(head.contentType) === 'application/json') {
         try {
           return { ...meta, content: JSON.parse(text) }
@@ -356,14 +388,13 @@ export function createObjectContextProvider(
       }
       const head = await store.head(key)
       if (!head) throw notFound(path)
+      if (head.key !== key) throw changed()
       if (patch.ifVersion !== undefined && patch.ifVersion !== head.etag) {
         throw new TBError('conflict', `ifVersion 不匹配:期望 ${patch.ifVersion},当前 ${head.etag}`)
       }
       let body: ObjectBody
       if (patch.content === undefined) {
-        const got = await store.get(key)
-        if (!got) throw notFound(path)
-        body = await readStreamBytes(got.body) // 二进制安全地原样回写
+        body = await readMatchingBytes(path, key, head) // 二进制安全地原样回写
       } else {
         body = typeof patch.content === 'string' ? patch.content : JSON.stringify(patch.content)
       }

@@ -7,8 +7,7 @@ import {
 import { z } from 'zod/v4'
 import type { AppContext, TbAppDeps, TbHono } from '../deps'
 import { attemptDevice, deviceCallContextFrom, relativeDevicePath, tbErrorFromBody } from '../deviceNodes'
-import { resolveStoreRequestOrigin } from '../store'
-import { mailboxJsonObject } from './deviceMailbox'
+import { registerWorkspaceTools, workspaceBody } from './workspaceTool'
 import { registeredProject } from '../discovery'
 import { runHandler } from '../responses'
 
@@ -109,19 +108,12 @@ export async function liveProjectRead(
 // An existing binding must never be routed to a federation alias, plugin,
 // mailbox or replacement tool that happens to occupy the same tree path.
 export function registerWorkspace(app: TbHono, deps: TbAppDeps) {
+  registerWorkspaceTools(app, deps)
   app.post('/~workspace/device/:deviceId/projects/:name/:command', c => runHandler(async () => {
-    c.header('Cache-Control', 'no-store')
-    const origin = new URL(resolveStoreRequestOrigin(c.req.url, deps.canonicalOrigin))
-    if (origin.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) {
-      throw new TBError('permission_denied', 'Workspace reads require an HTTPS gateway')
-    }
     const params = workspaceParams.safeParse(c.req.param())
     if (!params.success) throw TBError.notFound()
     const { deviceId, name, command } = params.data
-    if (new URL(c.req.url).search || c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
-      throw new TBError('invalid_argument', 'Send a JSON object without query parameters')
-    }
-    const input = workspaceInputs[command].safeParse(await mailboxJsonObject(c, { maxBytes: 64 * 1024 }))
+    const input = workspaceInputs[command].safeParse(await workspaceBody(c, deps))
     if (!input.success) throw new TBError('invalid_argument', 'Invalid workspace request')
     const raw = await liveProjectRead(c, deps, 'device/' + deviceId + '/projects/' + name, command, input.data, 'workspace')
     const result = workspaceResults[command].safeParse(raw)

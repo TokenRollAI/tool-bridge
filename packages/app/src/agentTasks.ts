@@ -1,14 +1,16 @@
 import {
+  type AgentTask, agentTaskSchema, parseAgentTarget, sameTaskMaterials, type SessionProof,
+  type TaskCreateInput, type TaskListInput, type TaskReviewInput,
+} from '@tool-bridge/core/protocol'
+import {
   AGENT_PREFIX, agentPath, type AgentTaskRecord, type CallContext, check, type StateStore, TASK_PREFIX,
   taskBoxPrefix, taskRequestKey, TBError,
 } from '@tool-bridge/core'
-import {
-  type AgentTask, agentTaskSchema, parseAgentTarget, type SessionProof, type TaskCreateInput, type TaskListInput, type TaskReviewInput,
-} from '@tool-bridge/core/protocol'
 import { z } from 'zod/v4'
 import type { AppContext, TbAppDeps } from './deps'
 import { type AgentRecord, controlsAgent, liveSession, parseAgentRecord, readAgent, requireLease } from './agentProfiles'
 import { readReview, verifyProject } from './projectReview'
+import { verifyTaskMaterials } from './workspaceMaterial'
 import { wakeInbox } from './inboxSignals'
 
 const taskRecord = z.strictObject({
@@ -192,7 +194,8 @@ export async function createTask(deps: TbAppDeps, ctx: CallContext, input: TaskC
     if (id === null) return null
     const original = await getTask(store, ctx, z.uuid().parse(id))
     if (original.to !== input.to || original.instruction !== input.instruction
-      || original.reference !== input.reference || original.version !== input.version || original.project?.uri !== input.project) {
+      || original.reference !== input.reference || original.version !== input.version || original.project?.uri !== input.project
+      || !sameTaskMaterials(original.inputs, input.inputs)) {
       throw new TBError('conflict', 'Request ID was used with different inputs')
     }
     return original
@@ -206,6 +209,7 @@ export async function createTask(deps: TbAppDeps, ctx: CallContext, input: TaskC
   const lease = sessionId && liveSession(agent, sessionId)
   if (sessionId && !lease) throw TBError.notFound()
   const { project, ...details } = input
+  if (input.inputs) await verifyTaskMaterials(deps, ctx, input.inputs)
   const verified = project ? await verifyProject(deps, ctx, project) : undefined
   const task: AgentTask = {
     ...details, ...(verified && { project: verified.project }), id: crypto.randomUUID(), state: 'pending', recipientId: agent.id, senderId: ctx.keyId,
@@ -221,7 +225,8 @@ export async function createTask(deps: TbAppDeps, ctx: CallContext, input: TaskC
 type Transition
   = | { action: 'cancel' }
     | { action: 'claim', session: SessionProof }
-    | { action: 'complete' | 'decline', report: string, session: SessionProof }
+    | { action: 'complete', artifacts?: AgentTask['artifacts'], report: string, session: SessionProof }
+    | { action: 'decline', report: string, session: SessionProof }
 
 export async function transitionTask(deps: TbAppDeps, ctx: CallContext, id: string, change: Transition) {
   const store = deps.state
@@ -253,8 +258,13 @@ export async function transitionTask(deps: TbAppDeps, ctx: CallContext, id: stri
     } else {
       if (task.claimantId !== session.id) throw changed()
       next.state = change.action === 'complete' ? 'completed' : 'declined'
-      if (task.state === next.state && task.report === change.report) return task
+      const artifacts = change.action === 'complete' ? change.artifacts : undefined
+      if (task.state === next.state && task.report === change.report && sameTaskMaterials(task.artifacts, artifacts)) return task
       if (task.state !== 'claimed') throw changed()
+      if (artifacts) {
+        await verifyTaskMaterials(deps, ctx, artifacts)
+        next.artifacts = artifacts
+      }
       next.report = change.report
     }
   }

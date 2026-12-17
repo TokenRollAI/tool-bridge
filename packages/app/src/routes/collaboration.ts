@@ -45,8 +45,8 @@ export function registerCollaboration(app: TbHono, deps: TbAppDeps) {
   post('/~tasks/watch', taskInputs.watch, taskResults.watch, (_store, _ctx, input, c) => watchInbox(c, deps, input))
   post('/~tasks/cancel', taskInputs.cancel, taskResults.cancel, (_store, ctx, { id }) => transitionTask(deps, ctx, id, { action: 'cancel' }))
   post('/~tasks/claim', taskInputs.claim, taskResults.claim, (_store, ctx, { id, session }) => transitionTask(deps, ctx, id, { action: 'claim', session }))
-  for (const action of ['complete', 'decline'] as const) {
-    post('/~tasks/' + action, taskInputs[action], taskResults[action], (_store, ctx, { id, session, report }) =>
-      transitionTask(deps, ctx, id, { action, session, report }))
-  }
+  post('/~tasks/complete', taskInputs.complete, taskResults.complete, (_store, ctx, { id, ...input }) =>
+    transitionTask(deps, ctx, id, { action: 'complete', ...input }))
+  post('/~tasks/decline', taskInputs.decline, taskResults.decline, (_store, ctx, { id, ...input }) =>
+    transitionTask(deps, ctx, id, { action: 'decline', ...input }))
 }

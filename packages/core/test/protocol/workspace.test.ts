@@ -51,9 +51,9 @@ describe('live project protocol', () => {
     expect(matchesWorkspacePage({ ...approval, listingVersion: 'b'.repeat(64) }, directory)).toBe(false)
   })
 
-  it('advertises only four authenticated operations with strict body and response schemas', () => {
+  it('advertises only four authenticated project operations with strict body and response schemas', () => {
     const { paths, components } = fixedControlPlaneOpenApi
-    expect(Object.keys(paths).filter(path => path.startsWith('/~workspace/'))).toHaveLength(4)
+    expect(Object.keys(paths).filter(path => path.startsWith('/~workspace/device/'))).toHaveLength(4)
     for (const command of ['info', 'list', 'read', 'grep'] as const) {
       const { post } = paths[`/~workspace/device/{deviceId}/projects/{name}/${command}`]
       expect(post.security).toEqual([{ bearerAuth: [] }])

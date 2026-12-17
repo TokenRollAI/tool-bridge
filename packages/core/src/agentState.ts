@@ -62,6 +62,11 @@ export function taskPrincipalsActive(change: AgentTaskCommit, keys: SecretKey[],
   const path = agentPath(change.agentName)
   const sender = keys.find(key => key.id === task.senderId)
   const recipient = keys.find(key => key.id === recipientKeyId)
+  // Verification can outlive a Context grant. Check only the references
+  // being disclosed by this commit, using the store's current principals.
+  // Later transitions retain the original inputs without sharing them anew.
+  if (change.next.revision === 1 && task.inputs?.some(ref => !sender || !checkScopes(sender.scopes, ref.path, 'read'))) return false
+  if (task.state === 'completed' && task.artifacts?.some(ref => !recipient || !checkScopes(recipient.scopes, ref.path, 'read'))) return false
   if (task.project && task.state !== 'cancelled' && task.state !== 'declined') {
     const caller = task.state === 'pending' ? sender : recipient
     const project = task.project.uri.replace('device://', 'device/')

@@ -5,6 +5,8 @@ export {
   parseAgentSession,
   parseNameSuggestionInput,
   parseProjectReview,
+  parseTaskMaterials,
+  parseWorkspaceMaterial,
   sessionProofOf,
   ToolBridgeClientError,
 } from './client'
@@ -126,6 +128,11 @@ export type {
 export { isSensitiveWorkspaceText, isValidWorkGoal } from '@tool-bridge/core/protocol'
 export { fixedControlPlaneOpenApi, formatResourceUri, parseResourceUri, RESOURCE_KINDS } from '@tool-bridge/core/protocol'
 export type { DiscoverInput, DiscoverResult, ResourceHit, ResourceKind, ResourceUri } from '@tool-bridge/core/protocol'
+export { matchesWorkspaceMaterial } from '@tool-bridge/core/protocol'
+export type {
+  WorkspaceDocument, WorkspaceLink, WorkspaceLinkChange, WorkspaceLinks, WorkspaceMaterial, WorkspaceSelection,
+  WorkspaceToolCall, WorkspaceToolInfo, WorkspaceToolOutput,
+} from '@tool-bridge/core/protocol'
 export type { WorkspaceCommand, WorkspaceInput, WorkspaceResult, WorkspaceTarget } from '@tool-bridge/core/protocol'
 
 export { parseAgentTarget } from '@tool-bridge/core/protocol'
