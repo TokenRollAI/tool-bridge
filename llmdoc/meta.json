@@ -18,12 +18,12 @@
       "verifiedAt": "2026-12-17T08:13:56.362Z"
     },
     "cli/agent-skill-integration.mdx": {
-      "validatedRevision": "85e4b7cb566791a8a3c106b9a17c874f583091e0",
-      "verifiedAt": "2026-12-17T09:34:53.906Z"
+      "validatedRevision": "07a5ac2ddb5688d1ef993ab6cac4a1c452ddd8b0",
+      "verifiedAt": "2026-12-17T10:16:34.738Z"
     },
     "cli/argument-contract.mdx": {
-      "validatedRevision": "85e4b7cb566791a8a3c106b9a17c874f583091e0",
-      "verifiedAt": "2026-12-17T09:34:53.906Z"
+      "validatedRevision": "07a5ac2ddb5688d1ef993ab6cac4a1c452ddd8b0",
+      "verifiedAt": "2026-12-17T10:16:34.738Z"
     },
     "dashboard/canvas-architecture.mdx": {
       "validatedRevision": "c6cc98313bddf2c0aa221204208df62388c244e5",
@@ -62,8 +62,8 @@
       "verifiedAt": "2026-12-17T08:13:56.362Z"
     },
     "release/npm-publishing.mdx": {
-      "validatedRevision": "85e4b7cb566791a8a3c106b9a17c874f583091e0",
-      "verifiedAt": "2026-12-17T09:34:53.906Z"
+      "validatedRevision": "07a5ac2ddb5688d1ef993ab6cac4a1c452ddd8b0",
+      "verifiedAt": "2026-12-17T10:16:34.738Z"
     },
     "search/search-index.mdx": {
       "validatedRevision": "c6cc98313bddf2c0aa221204208df62388c244e5",
@@ -114,8 +114,8 @@
       "verifiedAt": "2026-12-17T08:13:56.362Z"
     },
     "cli/workspace.mdx": {
-      "validatedRevision": "85e4b7cb566791a8a3c106b9a17c874f583091e0",
-      "verifiedAt": "2026-12-17T09:34:53.906Z"
+      "validatedRevision": "07a5ac2ddb5688d1ef993ab6cac4a1c452ddd8b0",
+      "verifiedAt": "2026-12-17T10:16:34.738Z"
     }
   },
   "convergence": {
