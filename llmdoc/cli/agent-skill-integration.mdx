@@ -64,7 +64,7 @@ code:
 - `collaboration.md` 说明[委托](../protocol/agent-collaboration.mdx)、提醒与只读评审。先选领取窗口，证明不离开宿主。查看提醒不授权接单、模型调用或对外提交。浏览器领取后留在原窗口，使用 Codex 或 Pi 时先在终端领取。
 - [评审分页](argument-contract.mdx#只读评审)按客户端区分 JSON 的 `nextOffset` 与宿主显示的续读提示。无法分页时缩小范围或披露覆盖缺口。版本或授权冲突时停止并保留草稿，不能改读实时目录或改用手填版本。
 
-区分宿主给本机 stdio 服务起的名字 `tb_workspace` 和[网关同名工具](../app-runtime/mcp-interop.mdx#入站固定入口与-cli-对等)。前者默认只读五项，额外[授权来源与能力](workspace.mdx#按需扩展-stdio)由宿主启动时选择。管理者模板读取 facts，宿主自行判断，确认码、登录与会话证明留在可信宿主。
+区分宿主给本机 stdio 服务起的名字 `tb_workspace` 和[网关同名工具](../app-runtime/mcp-interop.mdx#入站固定入口与-cli-对等)。前者默认只读五项，额外[授权来源与能力](workspace.mdx#按需扩展-stdio)由宿主启动时选择。管理者模板用 facts 查看最新状态。获准追溯编码窗口时，另用[活动历史](workspace.mdx#hook-活动历史与单会话摘录)核对等待、静默和停止事件。宿主自行判断，确认码、登录与会话证明留在可信宿主。
 
 ## 设备接入指引
 
