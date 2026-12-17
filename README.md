@@ -131,6 +131,8 @@ tb workspace facts --json
 
 想自己编排时，可直接读 `facts`，默认只看本机同标签活动，新目录可能为空。由你的 Agent 决定下一步。跨账号交接时，双方核对同一个工具来源，委托附上材料版本，交付后可在网页[打开报告](docs/screenshots/dashboard-material-report.png)。见[模块与通信](docs/workspace/architecture/README.md)和[实现范围](docs/workspace/architecture/tasks.md#本轮实现与边界)。
 
+希望管理者跟进日常编码时，先用 [Hook 接入演练](docs/workspace/hook-history.md) 试跑。为每个项目选择一个别名，管理者就能按项目查看最近的工作、等待授权的窗口和多日没有更新的会话。历史与消息摘录分开授权。
+
 - **工作台** 汇总当前身份收到和发出的委托，优先显示待核查、需跟进和待领取的工作。点开看报告，返回继续处理。这里只展示网关委托，本地 Hook 记录留在采集机器上。
 - **工作空间** 在 Dashboard 0.41.0 选择可见资料、工具、设备项目和协作者，把清单保存为项目根目录的 `.tbconfig`。每台机器分别预览和绑定。共享文件本身不会授予访问权。
 - **按目标跟进** 在工作台选中已发出的委托，同一件事交给多个 worker 也只算一个目标。可设跟进时间、核对报告、标记验收或待修改。[使用说明](packages/cli/README.md#按目标跟进已发出的委托) · [界面](docs/screenshots/dashboard-goals.png)
