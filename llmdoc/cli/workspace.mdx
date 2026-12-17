@@ -1,5 +1,5 @@
 ---
-description: "工作空间 .tbconfig、SDK isSensitiveWorkspaceText 常见凭据筛查、tb workspace init/plan/apply 与 bind、管理者模板、按交付物复盘、Claude Hook 和 tb activity 本机巡检。tb workspace brief 本机简报、--tasks 收发箱、--work 目标简报、--counts-only 快照分享与 scripts/brief.mjs --only-alerts 巡检。Herdr、Codex 和 Pi 窗口的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
+description: "工作空间 .tbconfig、SDK isSensitiveWorkspaceText、tb workspace init/plan/apply 与 bind、管理者模板、Claude Hook 和 tb activity。工作线索发现 tb work discover、GitHub PR 与 Codex/agy 会话索引、分支匹配、SDK parseWorkDiscovery、本机 journal 与确认指纹。tb workspace brief --journal、--tasks 收发箱、--work 目标简报、--counts-only 分享与 scripts/brief.mjs --only-alerts 巡检。Herdr、Codex 和 Pi 的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
 kind: architecture
 relations:
   related:
@@ -20,14 +20,26 @@ code:
     - packages/sdk/src/client/client.ts
     - packages/sdk/src/client/index.ts
     - packages/sdk/src/client/work.ts
+    - packages/sdk/src/client/workDiscovery.ts
+    - packages/sdk/test/client/workDiscovery.test.ts
     - packages/sdk/test/client/taskGroups.test.ts
     - packages/sdk/test/client/workspace.test.ts
     - packages/cli/src/commands/workspace.ts
     - packages/cli/src/commands/work.ts
+    - packages/cli/src/commands/journal.ts
+    - packages/cli/src/journal/discover.ts
+    - packages/cli/src/journal/github.ts
+    - packages/cli/src/journal/local.ts
+    - packages/cli/src/journal/store.ts
+    - packages/cli/src/journal/types.ts
+    - packages/cli/test/journal.test.ts
+    - packages/cli/test/journalGithub.test.ts
+    - packages/cli/test/journalLocal.test.ts
     - packages/cli/src/commands/activity.ts
     - packages/cli/src/activity/input.ts
     - packages/cli/src/activity/store.ts
     - packages/cli/src/workspace/brief.ts
+    - packages/cli/src/workspace/files.ts
     - packages/cli/src/workspace/manifest.ts
     - packages/cli/src/workspace/starter.ts
     - packages/cli/src/workspace/starterFiles.ts
@@ -69,7 +81,7 @@ code:
     - packages/cli/scripts/verify-project.ts
 ---
 
-# 工作空间声明、本机活动与只读资源
+# 工作空间声明、本机活动、工作线索发现与只读资源
 
 Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本机。Tool Bridge 按工作目录提供只读资源，无需登记 Agent、开启收件箱、领取任务或另起常驻服务。
 
@@ -100,6 +112,7 @@ Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本�
 
 `tb workspace brief` 沿用 `plan` 的查找规则，从最近的 `.tbconfig` 取标签，默认离线，无需登录或先应用清单。只读快照记录观测时间和本机活动计数，待关注项包括等待输入和静默超过 30 分钟的运行中会话。`stale` 已计入 `running`，不能重复相加。
 
+- `tb workspace brief --journal` 仍需清单。额外按当前 Git 工作树离线读取[已确认的 PR 引用](#本机记录与撤销)，不按清单标签合并，不重新采样。文本最多列 8 个目标及各自的 PR 编号，JSON 的 `journal` 与 `tb work journal --json` 一致。`--counts-only` 在该段仅保留 `scope: checkout` 与目标数、引用数。解析工作树或读取记录失败则整份简报失败。可与下列账号视图合用，各段独立计数。
 - 获准查看当前登录的跨项目委托后，显式加 `--tasks` 才会并行查询收发箱（HTTPS 网关根地址，回环可用 HTTP）。账号任务与本机活动分列，不能凭工作空间名或终端提示推断任务归属。`--pages` 仅随 `--tasks` 使用，为每箱指定页数上限（1–10，默认 1），每页最多 100 项。达到页数上限时，`tasks.more` 分箱标明是否还有后页。按[收发箱分组](../protocol/agent-collaboration.mdx#收发箱分组)统计已加载项，`tasks.counts.unresolved` 单列因另一箱不完整而暂不能判断的数量。
 - 每箱独立记录本轮见过的游标。任一箱读取失败或游标成环（包括 A → B → A），就中止另一箱的读取，返回 `unavailable`，不输出部分快照或上游错误正文。只看本机时省略 `--tasks` 和 `--work`。
 - `tb workspace brief --work` 独立请求当前登录跨工作空间的[私有跟进](../protocol/agent-collaboration.mdx#发起方私有跟进)，可与 `--tasks` 合用，不受收发箱分页限制。`work.counts` 按可见目标计数，`work.attention` 每个待判断目标只列最优先的一项和 `mixed` 标记。用 `tb work ls --attention` 查同目标的其余委托。只有完整的 `tb work ls` 能提供清理所需的确认指纹。`tasks.counts.delivered` 统计已完成的任务，`work.counts.accepted` 统计已验收的目标，两者不能相加。读取跟进失败会使整份简报失败，成功但 `work.unavailable` 非零则保留统计并提示覆盖不全。
@@ -118,6 +131,48 @@ Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本�
 管理者先确认时区、时间范围、项目和允许读取的来源，只读获授权的委托、提交、PR、会话索引或用户提供的材料，不自动扫描私人历史。Hook 只保留最新状态，无法还原一天的工作过程。
 
 按目标和可验证成果归并父子会话、同一委托的收发记录及同一 PR 的修订。缺少关联证据就分开，不能从时间接近、窗口数或耗时推断产出。区分提议、执行、交付、验收和上线。独立复核时先给证据，暂不提供原结论。复盘默认留在当前对话，对外仅分享获准的结论和证据引用。
+
+## 工作线索发现
+
+[本机命令](argument-contract.mdx#发现与保存本机线索)以 PR 为单位，独立于 `.tbconfig`、工作空间绑定和 TB 登录。先核对 GitHub 账号、仓库、时间窗和获准读取的每个来源。`discover` 只给建议，显式 `--out` 才创建预览文件。`remember` 再次读取相同来源，经人工逐条确认后才保存到本机。两者均需访问 GitHub，不向 GitHub 发送本机路径、分支或会话数据。全流程不调用 TB 网关，不改 PR、委托或[账号跟进](../protocol/agent-collaboration.mdx#发起方私有跟进)。合并、同名或匹配都不能代替验收。
+
+### 只读采样与覆盖范围
+
+- 从当前物理目录向上找最近的 `.git`，核对属主、权限、Git 报告的根和实际目录，关联工作树还须反向指回自己的标记文件。只接受一个本地显式配置、有效 URL 未被重写的 github.com `origin`，支持 HTTPS、`git@github.com:` 与 `ssh://git@github.com/`。可去掉 `.git` 后缀，仓库名转小写后与 `--github` 精确比对。拒绝歧义、带凭据的 HTTPS 地址和其他主机。
+- 从固定的 Unix 系统路径查找 Git 和 gh，子进程使用受限环境。gh 在工作树外运行，凭据优先取 `GH_TOKEN`、`GITHUB_TOKEN`，否则使用 gh 的登录。只用 GET 核实账号、仓库与默认分支，再按更新时间倒序读取全仓各种状态的 PR 首页，最多 100 条，不限作者。只检查分页标记，不跟随返回链接。
+- 仅在显式选择后才读对应本机 SQLite 索引。Codex 的 `~/.codex/state_5.sqlite` 要求 `threads.cwd` 与物理根完全一致。agy 的 `~/.gemini/antigravity-cli/conversation_summaries.db` 要求 `workspace_uris` 只有该根的一个确切 file URL，时间戳使用 `+00:00`。子目录、其他工作树和多根会话可能漏掉。只取匹配所需的索引字段，含会话标题，不读对话正文。
+- CLI 声明 Node 22 及以上，选读索引还要求运行时能动态载入 `node:sqlite`，Bun 使用 `bun:sqlite`。打包时保留模块前缀，不能让仅查 GitHub 的路径依赖 SQLite。需有兼容的表结构和可核对的 Unix 用户 ID。检查目录、数据库与旁文件的属主、权限和链接，拒绝视图、虚表和生成列。只读事务在 WAL 与 SHM 齐备时读取已提交内容，非空 WAL 缺 SHM 或存在非空回滚日志时拒读，不能靠 immutable 绕过未合并的 WAL。读取后复核文件身份、变更时间和打开模式。所选索引不可用时整次报 `unavailable`，不能当作零匹配。
+- 请求 GitHub 前固定 `observedAt`，窗口下界为该时刻减去 `days × 24` 小时。PR 按下界过滤。本机会话只取下界至 `observedAt` 之间的记录，含两端，排除未来时间。Codex 用整数秒，agy 校验日历日期和时间，排除会被 SQLite 自动进位的非法日期，小数秒截到毫秒。
+- 在 SQLite 内检查文本类型、字节上限和嵌入的 NUL，禁止用截断前缀匹配。目录、会话 ID 或时间字段无效时排除该行。标题、origin 或分支任一字段非法时，仅保留来源、ID 和时间用于去重与未归属计数，不能用其余字段关联。
+- 每个索引过滤后按更新时间取最多 1000 行，先判溢出再去重。若 PR 首页末项仍在窗口内且有下一页，或任一索引溢出，整份快照标 `partial`，所有 PR 都不给确认指纹。缩短窗口重查。即使未截断，也只代表所选来源和过滤条件内的样本。
+
+### 关联证据与确认指纹
+
+同一来源和会话 ID 只计一次。重复行的标题、分支或 origin 冲突时算一次未归属。给出了 origin 却无法核对为本仓库时也不关联。按以下顺序判断，绝不按分支相似度、目标名、标题关键词或时间接近猜测。
+
+1. `url` 要求会话标题中的完整 `https://github.com/owner/repo/pull/N` 唯一指向本次采样中的一个 PR。可识别该 PR 的 files、commits、changes、checks 页面及查询参数和锚点。识别到嵌套或格式有歧义的 PR 地址、指向多个 PR、地址未命中或与可匹配的分支冲突时留空，不退回分支猜测。只比较地址，不打开链接。
+2. 未识别出地址时，仅 Codex 可用 `branch`。要求同源、分支名完全一致且在本次合格候选中唯一。排除 fork、来源仓库缺失、默认分支、`main` 和 `master`。会话更新晚于 PR 关闭时间也排除。分支仍可能复用，必须人工核实。没有匹配会话的 PR 仍可单独确认。
+
+证据摘要覆盖仓库、PR 号、状态、head SHA、更新时间、所选来源和排序后的命中依据与会话标识散列。`new` 表示未保存，`saved` 表示与已存摘要一致，`changed` 表示证据改变，后两者带已有目标。未进入窗口的旧记录不会自动删除。
+
+确认指纹用于复核，不授予读取、写入或分享权限。区分两种输入。
+
+- 终端命令和完整快照中每项的原始 `approval` 是 64 位小写十六进制 SHA-256 摘要，绑定工作树范围、gh 登录名、天数、该项证据、旧记录 ID 和删除后更新的随机标识。原始指纹不直接包含 PR 标题或目标文本。
+- Dashboard 调用 SDK 的 `workPreviewApproval`，对版本、仓库、来源列表、天数及**所选一行**重新计算 SHA-256。行内包含原始指纹、PR 号、更新时间、PR 状态、保存状态、标题、已有目标、匹配依据及两个来源各自的命中数。不绑定其他行、未归属计数或 `observedAt`。有标题的行生成 `title-` 加 64 位小写十六进制摘要，无标题的行生成 `view-` 加摘要，即使同一文件中其他行带标题也如此。
+
+`remember` 重新采样，仅收到 `title-` 时重读并筛查 GitHub PR 标题。带前缀时从新结果重算单行指纹，原始值则直接比对新 `approval`。截断、目标 PR 消失或指纹不符均以 `conflict` 停止，需重新预览。手动指定的 `--goal` 用于本次保存，不替换复核时的已有目标。持锁后再核对旧 ID 与删除标识，防止覆盖并发修改或恢复已删除的引用。
+
+### SDK 本机快照契约
+
+CLI 在输出前、[Dashboard 在展示前](../dashboard/canvas-architecture.mdx#查看本机线索)都调用 `@tool-bridge/sdk/client` 的 `parseWorkDiscovery`。只接受 `kind: tb.work.discovery`、`version: 1` 的严格对象，拒绝额外字段。校验小写仓库名、ISO 时间、1–90 天、不重复的来源和至多 100 个互异正整数 PR 号。每个来源的 `matches` 合计加 `unmatched` 不超过 1000，未选来源必须为零。依据去重，零命中时为空，种类数不得超过命中数，分支依据须有 Codex 命中。仅 `new` 省略目标，仅完整快照的每项必须有 64 位小写十六进制指纹。解析通过只能说明结构合规，不能证明来源与时效。
+
+`WorkDiscovery` 仅携带汇总及 PR 预览，不含原始会话行、会话标题、路径、分支名或登录名。`--pr-titles` 仅额外展示通过 `isPublicPullTitle` 的 GitHub 标题，最多 256 个 UTF-16 码元，筛掉首尾空白、控制与格式字符、常见凭据和含用户信息的 HTTP(S) 地址。CLI 省略未通过的标题，导入含非法标题的文件则整份拒绝。筛查可能漏检，仓库名、目标、标题和指纹均应留在私有环境。
+
+### 本机记录与撤销
+
+- `journal/` 在本机 TB 配置目录下，与绑定记录分开。按物理根路径、目录实体和规范化仓库名的散列隔离。共用同一操作系统用户、配置目录和工作树的进程可共享记录。切换分支沿用记录，同仓不同工作树各自独立。切换 GitHub 或 TB 登录不会撤销本机记录的读取或删除权限。gh 登录名与预览不一致时，`remember` 的指纹复核会失败。工作树不得与配置目录重叠。
+- 与工作空间绑定共用 `workspace/files.ts` 的私有文件检查，Unix 上要求本人所有、目录和文件不向组或其他用户开放。只读单链接普通文件，打开后复核设备号、inode 和读取长度，严格解码 UTF-8。缺失时为空，范围错误或损坏时停止。持锁原子写入，每个范围最多 256 条且文件不超过 128 KiB。
+- 每个 PR 只留一条引用，保存编号、目标、确认时间、UUID 与证据摘要。重新确认会替换旧项、生成新 ID 并置顶。离线 `journal` 按确切目标分组，显示上次确认信息，实时状态未知。`forget` 按当前记录 ID 移除单条，旧 ID 或其他工作树的 ID 返回 `not_found`。即使删空也保留新的随机标识，使该工作树删除前的所有预览失效。已导出的快照须另行保管。
 
 ## 一次配置与日常读取
 

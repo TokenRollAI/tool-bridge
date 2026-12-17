@@ -139,6 +139,8 @@ code:
 
 同一网关、同一发起密钥可跨设备和工作空间跟进已发出的委托。跟进按 `agent:work:<keyId>` 单独保存整份清单的版本、任务 UUID、用户指定的目标、跟进时间和个人判断及时间。不得从任务生成标题或复制说明、报告、凭据。记录判断不会修改委托，也不会通知接收方或触发重派。
 
+[本机 PR 引用](../cli/workspace.mdx#本机记录与撤销)可由同一操作系统用户在同一配置目录、同一 Git 工作树内共享。切换 GitHub 或 TB 登录不会撤销本机访问权限。引用不进入网关跟进清单或 `groupWork` 统计，`tb workspace brief --journal` 与 `--work` 分列显示。Dashboard 预览中的同名目标不能证明 PR 属于某个委托，PR 合并也不能触发 `review` 或代替发起方验收。
+
 - `POST /~tasks/work`（OpenAPI `getWorkSnapshot`，SDK `client.tasks.work({})`）只收空对象。`POST /~tasks/organize`（`organizeWork`，`client.tasks.organize(change)`）接收 `WorkChange`。两者返回 `WorkSnapshot`，含 `revision`、网关观测时间 `observedAt`、可见摘要 `items` 和不可见任务数 `unavailable`。两个 SDK 方法都接受第二参数 `{ signal }`。`@tool-bridge/sdk/client` 公开 `WorkSnapshot`、`WorkItem`、`WorkChange` 和 `WorkDecision`，类型与校验规则由 core 协议层定义。
 - 按 ID 批读原任务和档案，重新认证并核对密钥 ID 与 owner。只返回本人发出、当前仍有目标 `read,call`、接收档案 ID 与登记密钥均未变的任务。摘要中的 `to`、`state`、`updatedAt` 来自本次查询，按同一 `observedAt` 推导租约状态。即便自发自收，`register` 也不能替代发起权限。同 owner 的其他密钥和管理员没有代查权。缺失、损坏或失权的任务只计入不可见数，隐藏 ID 和目标。跟进记录本身损坏则失败，禁止当空清单覆盖。
 - 读取任务与档案之间，接收方可能已交付并关闭窗口。若租约推导会把原状态改成 `expired` 或 `needs_review`，须再批读这些任务，核对身份与任务版本，避免把已交付误报为失联。
