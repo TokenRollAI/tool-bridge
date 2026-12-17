@@ -9,6 +9,7 @@ import { withClient } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { type Candidate, candidates, checkMatch, exactInput, type Filter, filters, limit, searchInput } from './resources'
 import { ContextEntries } from './ContextEntries'
+import { ToolCommands } from './ToolCommands'
 
 const icons = { tool: Wrench, context: Files, device: FolderGit2, agent: Bot, skill: BookOpen }
 
@@ -26,7 +27,8 @@ export function ResourcePicker({ reset, selected, toggle }: { reset: number, sel
   const pending = useRef<AbortController | null>(null)
   const term = query.trim()
   const params = searchInput(term, filter, conn.sk)
-  const specifying = /^(context|skill):\/\/[^/]+\/$/.test(term)
+  const specifying = /^(context|skill|tool):\/\/[^/]+\/$/.test(term)
+  const hint = term.startsWith('tool://') ? '在地址末尾补充一个命令名，例如 get。' : '在地址末尾补充条目路径，例如 Spec/Plan.md，保留大小写。'
 
   function refresh(value: string, scope: Filter, delay = 0) {
     setExpanded(undefined)
@@ -144,7 +146,9 @@ export function ResourcePicker({ reset, selected, toggle }: { reset: number, sel
       </div>
       {warning && <Alert role="alert" tone="warn">{warning}</Alert>}
       {!params
-        ? <p className="p-4 text-sm text-muted-foreground" role={specifying ? 'status' : 'alert'}>{specifying ? '在地址末尾补充条目路径，例如 Spec/Plan.md，保留大小写。' : '请填写公开名称或完整资源地址，例如 context://notes/Plan.md'}</p>
+        ? expanded?.hit.kind === 'tool'
+          ? <ToolCommands checking={checking} choose={choose} parent={expanded} selected={selected} />
+          : <p className="p-4 text-sm text-muted-foreground" role={specifying ? 'status' : 'alert'}>{specifying ? hint : '请填写公开名称或完整资源地址，例如 context://notes/Plan.md'}</p>
         : failed
           ? (
               <div className="flex items-center justify-between gap-2 p-4 text-sm" role="alert">
@@ -173,7 +177,8 @@ export function ResourcePicker({ reset, selected, toggle }: { reset: number, sel
                         const { uri, hit, reason } = row
                         const Icon = icons[hit.project ? 'device' : hit.kind]
                         const active = selected.includes(uri)
-                        const canSpecify = !hit.project && !hit.selector && (hit.kind === 'context' || hit.kind === 'skill')
+                        const canSpecify = !hit.project && !hit.selector && (hit.kind === 'context' || hit.kind === 'skill' || hit.kind === 'tool')
+                        const target = hit.kind === 'tool' ? '命令' : '条目'
                         const browsing = expanded?.uri === uri
                         return (
                           <li key={uri + index}>
@@ -209,17 +214,18 @@ export function ResourcePicker({ reset, selected, toggle }: { reset: number, sel
                               )}
                               {canSpecify && !reason && (
                                 <Button
-                                  aria-label={`指定 ${uri} 条目`}
+                                  aria-label={`指定 ${uri} ${target}`}
                                   className="h-10 shrink-0 rounded-md px-2 text-xs text-muted-foreground"
                                   onClick={() => {
                                     refresh(uri + '/', filter)
-                                    input.current?.focus()
+                                    if (hit.kind === 'tool') setExpanded(row)
+                                    else input.current?.focus()
                                   }}
                                   size="sm"
-                                  title="输入条目路径"
+                                  title={'输入' + target}
                                   variant="ghost"
                                 >
-                                  {hit.kind === 'context' ? <PencilLine /> : '指定条目'}
+                                  {hit.kind === 'context' ? <PencilLine /> : '指定' + target}
                                 </Button>
                               )}
                             </div>

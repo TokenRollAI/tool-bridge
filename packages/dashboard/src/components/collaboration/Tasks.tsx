@@ -11,7 +11,9 @@ import { Label } from '@/components/ui/label'
 import { useKeyBase } from '@/lib/queries'
 import { withClient } from '@/lib/api'
 import { collaborationError, localTime, useCollaborationAction } from './shared'
+import { type MaterialDraft, MaterialField } from './MaterialField'
 import { useAgentWindow } from './agent-window-context'
+import { TaskMaterials } from './TaskMaterials'
 import { ReviewFiles } from './ReviewFiles'
 import { Address } from './Address'
 
@@ -108,6 +110,7 @@ export function TaskSheet({ id, inbox, close, follow, refresh, openSession }: {
   const { session } = useAgentWindow()
   const { busy, run, error, clearError } = useCollaborationAction()
   const [report, setReport] = useState('')
+  const [materials, setMaterials] = useState<MaterialDraft>({})
   const [confirm, setConfirm] = useState<'cancel' | 'decline'>()
   const cache = useQueryClient()
   const queryKey = [...useKeyBase(), 'collaboration-task', id, session?.sessionId]
@@ -134,11 +137,14 @@ export function TaskSheet({ id, inbox, close, follow, refresh, openSession }: {
   }
 
   function finish(action: 'complete' | 'decline') {
-    if (!session || !canReport || !report.trim()) return
+    if (!session || !canReport || !report.trim() || materials.error || (action === 'decline' && materials.refs)) return
+    const input = { id, session: sessionProofOf(session), report: report.trim() }
     void run(
-      (client, options) => client.tasks[action]({ id, session: sessionProofOf(session), report: report.trim() }, options),
+      (client, options) => action === 'complete'
+        ? client.tasks.complete({ ...input, artifacts: materials.refs }, options)
+        : client.tasks.decline(input, options),
       update,
-      task?.project && action === 'complete' ? 'complete' : undefined,
+      materials.refs ? 'materials' : task?.project && action === 'complete' ? 'complete' : undefined,
     )
   }
 
@@ -187,6 +193,7 @@ export function TaskSheet({ id, inbox, close, follow, refresh, openSession }: {
                   <p className="text-xs text-muted-foreground">{'版本 · ' + task.version}</p>
                 </div>
               )}
+              {!disabled && <TaskMaterials key={id + '-inputs'} refs={task.inputs} title="输入材料" />}
               {task.project && (
                 <div className="space-y-1">
                   <h3 className="font-medium">设备可见文本版本</h3>
@@ -217,6 +224,7 @@ export function TaskSheet({ id, inbox, close, follow, refresh, openSession }: {
                   <p className="whitespace-pre-wrap leading-relaxed">{task.report}</p>
                 </div>
               )}
+              {!disabled && <TaskMaterials key={id + '-artifacts'} refs={task.artifacts} title="交付成果" />}
               {task.state === 'needs_review' && <Alert tone="warn">任务未交付，请先与领取方核实执行情况，再决定是否发起新委托。</Alert>}
               {inbox && task.state === 'pending' && !matching && (
                 <p className="text-muted-foreground">
@@ -228,6 +236,8 @@ export function TaskSheet({ id, inbox, close, follow, refresh, openSession }: {
                 <div className="space-y-2">
                   <Label htmlFor="task-report">报告或拒绝原因</Label>
                   <Textarea autoComplete="off" disabled={busy || !!confirm} id="task-report" maxLength={8000} onChange={e => setReport(e.target.value)} rows={6} value={report} />
+                  <MaterialField change={setMaterials} disabled={busy || !!confirm} draft={materials} label="交付成果" />
+                  {materials.refs && <p className="text-xs text-muted-foreground">拒绝任务前请先移除交付成果。</p>}
                 </div>
               )}
               <div className="text-xs text-muted-foreground">
@@ -282,8 +292,8 @@ export function TaskSheet({ id, inbox, close, follow, refresh, openSession }: {
                 )}
                 {canReport && (
                   <>
-                    <Button disabled={disabled || !report.trim()} onClick={() => setConfirm('decline')} variant="outline">拒绝任务</Button>
-                    <Button disabled={disabled || !report.trim()} onClick={() => finish('complete')}>提交报告</Button>
+                    <Button disabled={disabled || !report.trim() || !!materials.refs || !!materials.error} onClick={() => setConfirm('decline')} variant="outline">拒绝任务</Button>
+                    <Button disabled={disabled || !report.trim() || !!materials.error} onClick={() => finish('complete')}>提交报告</Button>
                   </>
                 )}
               </SheetFooter>

@@ -34,6 +34,18 @@ const bound = { uri: 'device://mac/projects/bridge', revision: 'tb-project-v1:' 
 const claimed: AgentTask = { ...pending, reference: undefined, version: undefined, project: bound, state: 'claimed', claimantId: sessionId }
 const fileText = 'private preview\nconst keyword = "<script>run()</script>"\n'
 const fileResult = { action: 'read', revision: bound.revision, content: fileText, version: 'v1' }
+const spec = { uri: 'context://notes/spec.md', path: 'team/notes', sourceId: 'a'.repeat(64), version: 'spec-v1' }
+const reportRef = { uri: 'context://notes/report.md', path: 'team/notes', sourceId: 'b'.repeat(64), version: 'report-v1' }
+const openMaterial = '/~workspace/materials/open'
+const resolveMaterial = '/~workspace/materials/resolve'
+function contextMatch(ref: typeof spec) {
+  const { uri, path } = ref
+  return Response.json({
+    state: 'found', partial: false,
+    items: [{ uri, path, kind: 'context', name: 'notes', selector: uri.split('/').at(-1) }],
+  })
+}
+const content = '![image](https://example.invalid/external.png) <script>alert(1)</script>'
 function projectHit(deviceId: string, presence: ResourceHit['presence'] = 'online'): ResourceHit {
   return { kind: 'context', name: 'bridge', uri: 'context://bridge', path: 'device/' + deviceId + '/projects/bridge', deviceId, presence, project: true }
 }
@@ -128,7 +140,7 @@ beforeEach(() => {
         return Response.json(task)
       case '/~tasks/decline':
       case '/~tasks/complete':
-        task = { ...pending, ...task, state: String(url).endsWith('decline') ? 'declined' : 'completed', report: body.report }
+        task = { ...pending, ...task, state: String(url).endsWith('decline') ? 'declined' : 'completed', report: body.report, artifacts: body.artifacts }
         return Response.json(task)
       default: throw new Error('Unexpected request')
     }
@@ -143,6 +155,239 @@ afterEach(() => {
 })
 
 describe('Agent collaboration workspace', () => {
+  it('reads an input URI only when requested and can combine it with a pinned JSON reference', async () => {
+    render(page())
+    await screen.findByText('暂无收到的委托')
+    await click('发起委托')
+    fill('接收方', 'reviewer')
+    fill('任务说明', 'Review')
+    await click('添加输入材料')
+    const field = screen.getByLabelText('输入材料引用') as HTMLTextAreaElement
+    fireEvent.paste(field, { clipboardData: { getData: () => 'context://notes/' + profile.sk } })
+    expect(field.value).toBe('')
+    fireEvent.paste(field, { clipboardData: { getData: () => spec.uri } })
+    expect(field.value).toBe(spec.uri)
+    expect(calls('/~discover')).toEqual([])
+    expect(calls(resolveMaterial)).toEqual([])
+    expect(screen.getByRole('button', { name: '发送委托' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: '读取版本' }).getAttribute('type')).toBe('button')
+    fetcher.mockResolvedValueOnce(contextMatch(spec)).mockResolvedValueOnce(Response.json(spec))
+    await click('读取版本')
+    await screen.findByText(spec.uri)
+    expect(calls('/~discover')).toEqual([{ query: spec.uri, exact: true }])
+    expect(calls(resolveMaterial)).toEqual([{ uri: spec.uri, path: spec.path }])
+    expect(calls('/~tasks/create')).toEqual([])
+    await click('添加输入材料')
+    fill('输入材料引用', JSON.stringify(reportRef))
+    await click('发送委托')
+    await pendingInSent()
+    expect(calls('/~tasks/create')[0].inputs).toEqual([spec, reportRef])
+    expect(calls(resolveMaterial)).toHaveLength(1)
+    expect(calls(openMaterial)).toEqual([])
+  })
+
+  it('blocks ambiguous artifact addresses and submits only the explicitly resolved version', async () => {
+    task = claimed
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await click('添加交付成果')
+    fill('报告或拒绝原因', '已核对')
+    fill('交付成果引用', reportRef.uri)
+    expect(calls('/~discover')).toEqual([])
+    fetcher.mockResolvedValueOnce(Response.json({ state: 'partial', partial: true, items: [] }))
+    await click('读取版本')
+    await screen.findByText(/无法核对唯一来源/)
+    expect(calls(resolveMaterial)).toEqual([])
+    expect(screen.getByRole('button', { name: '提交报告' }).hasAttribute('disabled')).toBe(true)
+    fetcher.mockResolvedValueOnce(contextMatch(reportRef)).mockResolvedValueOnce(Response.json(reportRef))
+    await click('读取版本')
+    await screen.findByText(reportRef.uri)
+    expect(calls('/~tasks/complete')).toEqual([])
+    await click('提交报告')
+    await screen.findByText('交付报告')
+    expect(calls('/~tasks/complete')).toEqual([{ id: claimed.id, session: proof, report: '已核对', artifacts: [reportRef] }])
+    expect(calls(openMaterial)).toEqual([])
+    expect(document.body.innerHTML).not.toContain(token)
+  })
+
+  it.each(['取消添加', '关闭', '切换身份'])('discards in-flight material lookups on %s', async (action) => {
+    const view = render(page())
+    await screen.findByText('暂无收到的委托')
+    await click('发起委托')
+    await click('添加输入材料')
+    fill('输入材料引用', spec.uri)
+    const late = Promise.withResolvers<Response>()
+    fetcher.mockResolvedValueOnce(contextMatch(spec)).mockReturnValueOnce(late.promise)
+    await click('读取版本')
+    await waitFor(() => expect(calls(resolveMaterial)).toHaveLength(1))
+    const signal = fetcher.mock.calls.at(-1)![1]?.signal
+    if (action === '切换身份') view.rerender(page({ ...account, revision: 2 }))
+    else await click(action)
+    expect(signal?.aborted).toBe(true)
+    await act(async () => late.resolve(Response.json(spec)))
+    expect(screen.queryByText(spec.uri)).toBeNull()
+    expect(calls('/~tasks/create')).toEqual([])
+  })
+
+  it('keeps validated inputs alongside a project and only reuses the request for the original versions', async () => {
+    render(page())
+    await screen.findByText('暂无收到的委托')
+    await click('发起委托')
+    fill('接收方', 'reviewer')
+    fill('任务说明', 'Review')
+    await click('添加输入材料')
+    for (const bad of [[], [spec, spec], { ...spec, extra: 'body' }, { ...spec, version: profile.sk }]) {
+      fill('输入材料引用', JSON.stringify(bad))
+      expect((screen.getByLabelText('输入材料引用') as HTMLTextAreaElement).value).toBe('')
+      expect(screen.getByRole('button', { name: '发送委托' }).hasAttribute('disabled')).toBe(true)
+      expect(document.body.innerHTML).not.toContain(profile.sk)
+    }
+    const paste = (value: unknown) => fireEvent.paste(screen.getByLabelText('输入材料引用'), {
+      clipboardData: { getData: () => JSON.stringify(value) },
+    })
+    expect(paste({ ...spec, content: 'private text' })).toBe(false)
+    expect(document.body.innerHTML).not.toContain('private text')
+    expect(paste([spec, reportRef])).toBe(false)
+    expect(screen.queryByLabelText('资源版本')).toBeNull()
+    await click('核验项目版本', 'checkbox')
+    await click(bound.uri)
+    fetcher.mockRejectedValueOnce(new Error('lost'))
+    await click('发送委托')
+    await screen.findByText(/无法确认结果/)
+    await click('取消')
+    await click('发起委托')
+    await click(bound.uri)
+    fetcher.mockRejectedValueOnce(new Error('lost'))
+    await click('发送委托')
+    await screen.findByText(/无法确认结果/)
+    await click('移除 ' + reportRef.uri)
+    await click('添加输入材料')
+    const changed = { ...reportRef, version: 'v2' }
+    fill('输入材料引用', JSON.stringify(changed))
+    await click('发送委托')
+    await pendingInSent()
+    const [first, retry, next] = calls('/~tasks/create')
+    expect(first).toMatchObject({ project: bound.uri, inputs: [spec, reportRef] })
+    expect(retry).toEqual(first)
+    expect(next.requestId).not.toBe(first.requestId)
+    expect(next.inputs).toEqual([spec, changed])
+    expect(calls(openMaterial)).toEqual([])
+  })
+
+  it('submits artifacts from the claiming window without sending credentials in references or accepting them on decline', async () => {
+    task = { ...claimed, inputs: [spec] }
+    render(page())
+    await openWindow()
+    await click('查看委托')
+    await click('添加交付成果')
+    fill('报告或拒绝原因', '已核对')
+    fill('交付成果引用', JSON.stringify({ ...reportRef, version: token }))
+    expect(document.body.innerHTML).not.toContain(token)
+    expect(screen.getByRole('button', { name: '提交报告' }).hasAttribute('disabled')).toBe(true)
+    fill('交付成果引用', JSON.stringify(reportRef))
+    expect(screen.getByRole('button', { name: '拒绝任务' }).hasAttribute('disabled')).toBe(true)
+    fetcher.mockResolvedValueOnce(conflict())
+    await click('提交报告')
+    await screen.findByText(/材料来源、版本或委托状态已变化/)
+    await click('提交报告')
+    await screen.findByText('交付报告')
+    expect(await screen.findByText(reportRef.uri)).toBeDefined()
+    expect(calls('/~tasks/complete')).toEqual(Array(2).fill({ id: claimed.id, session: proof, report: '已核对', artifacts: [reportRef] }))
+    expect(calls(openMaterial)).toEqual([])
+    expect(JSON.stringify(cache.getQueriesData({}))).not.toContain(token)
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('formats report text without active content, preserves the original and only expands full identifiers on demand', async () => {
+    const ref = { ...reportRef, version: 'f'.repeat(64) }
+    task = { ...pending, state: 'completed', report: '核查记录', claimantId: sessionId, artifacts: [ref] }
+    const inert = [
+      '[查看](https://example.invalid/read)', '![图](https://example.invalid/image.png)',
+      '<https://example.invalid/path>', '<img src="https://example.invalid/live.png">',
+      '<button>执行</button>', '[外部][id]', '![截图][id]', '[id]: https://example.invalid/file',
+    ]
+    const source = ['# 检查结论', '核对 **两个版本**', '- 已读\n- 已核对', ...inert].join('\n\n')
+    render(page())
+    await click('查看报告')
+    await screen.findByText(ref.uri)
+    expect(document.body.textContent).not.toContain(ref.version)
+    expect(document.body.textContent).not.toContain(ref.sourceId)
+    await click('查看来源')
+    expect(screen.getByText(ref.version)).toBeDefined()
+    await click('复制来源标识 ' + ref.sourceId)
+    expect(copy).toHaveBeenCalledWith(ref.sourceId)
+    await click('收起来源')
+    expect(calls(openMaterial)).toEqual([])
+    fetcher.mockResolvedValueOnce(Response.json({ ...ref, content: source, contentType: 'text/markdown; charset=utf-8' }))
+    const before = fetcher.mock.calls.length
+    await click('打开此版本 ' + ref.uri)
+    const body = await screen.findByLabelText('文件正文')
+    expect(within(body).getByRole('heading', { name: '检查结论' })).toBeDefined()
+    expect(within(body).getAllByRole('listitem')).toHaveLength(2)
+    expect(body.querySelector('strong')?.textContent).toBe('两个版本')
+    expect(body.querySelector('a, img, iframe, script, button, input, [src], [href]')).toBeNull()
+    for (const text of inert) expect(body.textContent).toContain(text)
+    await click('查看原文')
+    const raw = screen.getByLabelText('文件正文')
+    expect(raw.textContent).toBe(source)
+    expect(raw.querySelector('h1, a, img, button')).toBeNull()
+    await click('返回预览')
+    expect(screen.getByRole('heading', { name: '检查结论' })).toBeDefined()
+    expect(fetcher).toHaveBeenCalledTimes(before + 1)
+    expect(calls(openMaterial)).toEqual([ref])
+    expect(document.body.textContent).not.toContain(ref.sourceId)
+  })
+
+  it('only opens explicit same-version references and clears content on conflict, revocation and close', async () => {
+    task = { ...claimed, inputs: [spec], artifacts: [reportRef], state: 'completed', report: '核查记录' }
+    render(page())
+    await click('查看报告')
+    await screen.findByText(reportRef.uri)
+    expect(screen.getByText(spec.uri)).toBeDefined()
+    expect(calls(openMaterial)).toEqual([])
+    const doc = { ...reportRef, content, contentType: 'text/markdown' }
+    fetcher.mockResolvedValueOnce(Response.json(doc))
+    await click('打开此版本 ' + reportRef.uri)
+    expect((await screen.findByLabelText('文件正文')).textContent).toBe(content)
+    expect(document.querySelector('img, script')).toBeNull()
+    expect(calls(openMaterial)).toEqual([reportRef])
+    expect(JSON.stringify(cache.getQueriesData({}))).not.toContain(content)
+    for (const [response, reason] of [
+      [conflict(), /来源或版本已变化/],
+      [Response.json({ ...doc, version: 'other' }), /无法核实来源和版本/],
+      [Response.json({ code: 'permission_denied', message: 'private', retryable: false }, { status: 403 }), /当前身份无法读取/],
+    ] as const) {
+      fetcher.mockResolvedValueOnce(response)
+      await click('重新核验 ' + reportRef.uri)
+      await screen.findByText(reason)
+      expect(screen.queryByLabelText('文件正文')).toBeNull()
+      fetcher.mockResolvedValueOnce(Response.json(doc))
+      await click('重新核验 ' + reportRef.uri)
+      await screen.findByLabelText('文件正文')
+    }
+    await click('关闭预览')
+    expect(screen.queryByLabelText('文件正文')).toBeNull()
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('discards late reads after closing the preview or switching accounts', async () => {
+    task = { ...claimed, inputs: [spec] }
+    const view = render(page())
+    await click('查看委托')
+    for (const close of [true, false]) {
+      const pendingRead = Promise.withResolvers<Response>()
+      fetcher.mockReturnValueOnce(pendingRead.promise)
+      await click('打开此版本 ' + spec.uri)
+      const signal = fetcher.mock.calls.at(-1)![1]!.signal
+      if (close) await click('关闭预览')
+      else view.rerender(page({ ...account, revision: 2 }))
+      expect(signal?.aborted).toBe(true)
+      await act(async () => pendingRead.resolve(Response.json({ ...spec, content, contentType: 'text/plain' })))
+      expect(screen.queryByLabelText('文件正文')).toBeNull()
+    }
+  })
+
   it('opens a workbench link on the right side of a task and never acts from the URL', async () => {
     task = pending
     render(page(account, true, '/collaboration?box=sent&task=' + task.id + '&action=cancel'))

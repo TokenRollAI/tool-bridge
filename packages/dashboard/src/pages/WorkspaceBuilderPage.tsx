@@ -2,9 +2,11 @@ import { Check, ChevronDown, Copy, Download, FileCode2, FolderPlus, X } from 'lu
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import type { Draft } from '@/components/workspace-builder/manifest'
+import { ResourceInspection } from '@/components/workspace-builder/ResourceInspection'
 import { limit, validWorkspace } from '@/components/workspace-builder/resources'
 import { ManifestImport } from '@/components/workspace-builder/ManifestImport'
 import { ResourcePicker } from '@/components/workspace-builder/ResourcePicker'
+import { MaterialLinks } from '@/components/workspace-builder/MaterialLinks'
 import { CopyButton } from '@/components/CopyButton'
 import { PageHeader } from '@/components/PageHeader'
 import { useConn } from '@/lib/session-context'
@@ -112,13 +114,16 @@ function Builder({ draftKey }: { draftKey: readonly unknown[] }) {
     <div className="workspace-page space-y-4">
       <PageHeader
         actions={(
-          <Button aria-expanded={starter} className="h-10 rounded-lg" onClick={() => setStarter(!starter)} variant="outline">
-            <FolderPlus />
-            启动管理者
-            <ChevronDown className={starter ? 'rotate-180' : ''} />
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <MaterialLinks />
+            <Button aria-expanded={starter} className="h-10 rounded-lg" onClick={() => setStarter(!starter)} variant="outline">
+              <FolderPlus />
+              启动管理者
+              <ChevronDown className={starter ? 'rotate-180' : ''} />
+            </Button>
+          </div>
         )}
-        description="选择 Agent 需要的资源。此页只生成清单，不会写入本机项目或授予权限。"
+        description="选择资源生成清单。指定工具命令或 Context 条目后，可在清单中核对来源并只读试用。网页不会修改本机绑定或授予权限。"
         title="工作空间"
       />
       {starter && (
@@ -178,7 +183,8 @@ function Builder({ draftKey }: { draftKey: readonly unknown[] }) {
                   <ul aria-label="已选资源" className="max-h-60 divide-y divide-border/60 overflow-y-auto border-y border-border">
                     {resources.map(uri => (
                       <li className="flex items-center justify-between gap-2 py-0.5" key={uri}>
-                        <code className="min-w-0 text-xs [overflow-wrap:anywhere]">{uri}</code>
+                        <code className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]">{uri}</code>
+                        <ResourceInspection uri={uri} />
                         <Button aria-label={'移除 ' + uri} className="size-9 shrink-0 text-muted-foreground" onClick={() => toggle(uri)} size="icon-sm" variant="ghost"><X /></Button>
                       </li>
                     ))}
