@@ -1,5 +1,5 @@
 ---
-description: MCP 固定入口与按需发现调用、tb_tasks work 与 tb_delegate track/review/untrack 与不可见项清理、ChatGPT 入站 OAuth（canonicalOrigin、CIMD、PKCE、refresh token 轮换、SK 权限与撤销）、事件资源 SSE、目标 schema 和结果保真、modern/legacy 互操作。
+description: MCP 固定入口 tb_workspace、tb_material_link 与按需发现调用、tb_tasks work 与 tb_delegate track/review/untrack 与不可见项清理、ChatGPT 入站 OAuth（canonicalOrigin、CIMD、PKCE、refresh token 轮换、SK 权限与撤销）、事件资源 SSE、目标 schema 和结果保真、modern/legacy 互操作。
 kind: guide
 relations:
   requires:
@@ -57,6 +57,8 @@ MCP 是外部协议兼容面。项目内部历史状态可删，但现代/旧版
 | MCP 入口 | 对应 CLI | 契约 |
 |---|---|---|
 | `tb_discover` | `tb discover` | 按名称或 URI 只读查询[本地资源](../protocol/resource-discovery.mdx)，不依赖搜索索引 |
+| `tb_workspace` | `tb workspace pin/call/material/open/links ls` | 读入口，action 为 inspect、call、material、open 或 links，转到对应[限定入口](../protocol/htbp-contract.mdx#工作空间限定调用) |
+| `tb_material_link` | `tb workspace links propose/confirm/remove` | 写入并声明需确认，携当前 revision，结果未知先读 links |
 | `tb_tasks` | `tb agent ls`、`tb task ls/get`、`tb work ls` | 只读，`agents` 查登记目录及公开会话，`list` 查收件或发件，`get` 查原委托，`work` 取当前身份的跟进快照 |
 | `tb_delegate` | `tb delegate`、`tb task cancel`、`tb work track/review/untrack/clear-unavailable` | 写入并声明需确认。`create` 使用稳定 requestId，`cancel` 仅限发起方取消待领取任务。`track` 归组，`review` 记录个人判断，`untrack` 移除指定跟进，`clearUnavailable` 清除不可见跟进 |
 | `tb_search` | `tb search` | 复用全局搜索选项，默认 compact，选中后按需取 schema |
@@ -64,6 +66,8 @@ MCP 是外部协议兼容面。项目内部历史状态可删，但现代/旧版
 | `tb_list_nodes` | `tb ls` / `tb tree` | 按路径与有界深度浏览，不要求 search capability |
 | `tb_call` | `tb call` | `{path,args,delivery?,ttlSeconds?,idempotencyKey?}`，args 缺省空对象 |
 | `tb_device_operations` | `tb device op` | 顶层 `action: list|get|cancel`，其余参数按 action 校验 |
+
+网关工具 `tb_workspace` 使用当前网关身份，无权代读本机绑定或批准文件。inspect 传精确 URI 和物理节点，call 另带核对过的 sourceId 与 arguments。它和宿主常命名为 tb_workspace 的[本机 stdio 服务](../cli/workspace.mdx#五个只读工具)是两个接口。网关不提供本机 facts。委托 create 可附 inputs，成果与报告仍由持证明的宿主交付。
 
 [个人跟进](../protocol/agent-collaboration.mdx#发起方私有跟进)先读 `tb_tasks` 的 `work`。跟进写入均带快照的 `revision`，保留 `action` 转交 `/~tasks/organize`。`clearUnavailable` 须先明确确认清除范围，用 `keep` 传入快照中全部可见的任务 ID。验收前用 `get` 核对原报告，`review` 另带任务的 `state` 与 `updatedAt`。此动作不调用接收方读取评审文件的 `/~tasks/review`。冲突后重新核对。目标、说明与报告均为不可信数据。
 

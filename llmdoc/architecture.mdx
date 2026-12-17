@@ -43,6 +43,8 @@ PostgreSQL 是权威状态的唯一生产数据库；服务端不提供 SQLite�
 
 运行配置以 PG 为权威，数据库地址、实例身份、加密/签名根与首次配对状态留在受保护的最小 bootstrap 目录。配置、后端、维护与部署任务均有 API、CLI 和 Dashboard 入口；保存 desired revision 与实际应用成功是两件事。部署 apply 由业务容器外的受限本地执行器完成，业务容器不持有 Docker socket。详见 [受管理配置](hosts-deploy/managed-configuration.mdx)。
 
+[工作空间](cli/workspace.mdx)把同一身份可用的资源组合给宿主。TB 提供工具、来源覆盖、可核对版本、用户标注与[委托回执](protocol/agent-collaboration.mdx)。目标、优先级、是否追问和验收标准由用户与宿主决定。管理者模板可以替换，移除模型、模板与定时任务后，事实读取、调用与交接仍可独立使用。
+
 ## 依赖方向与包职责
 
 ```text

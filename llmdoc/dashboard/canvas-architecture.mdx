@@ -1,5 +1,5 @@
 ---
-description: Dashboard 首页工作台收发箱分页、搜索委托、已核对与协作深链接、按目标跟进、只看待判断、核对报告和清除不可见跟进。查看本机线索 LocalDiscovery、PR 快照预览与复制保存命令。工作空间浏览 Context 条目、导入 .tbconfig、草稿与清单导出。Juice 组件、添加 Linux 设备、设备码审批、工具调用、全局搜索、收藏与历史隔离、能力树和挂载授权。
+description: Dashboard 首页工作台收发箱分页、搜索委托、已核对与协作深链接、按目标跟进、只看待判断、核对报告和清除不可见跟进。查看本机线索 LocalDiscovery、PR 快照预览与复制保存命令。工作空间查看来源、指定命令与只读试用、MaterialLinks 材料关联、输入材料及成果同版预览、浏览 Context 条目、导入 .tbconfig、草稿与清单导出。Juice 组件、添加 Linux 设备、设备码审批、工具调用、全局搜索、收藏与历史隔离、能力树和挂载授权。
 kind: architecture
 relations:
   related:
@@ -9,6 +9,15 @@ relations:
     - device/durable-mailbox.mdx
 code:
   paths:
+    - packages/dashboard/src/components/workspace-builder/materialLookup.ts
+    - packages/dashboard/src/components/collaboration/MaterialContent.tsx
+    - packages/dashboard/src/components/collaboration/MaterialField.tsx
+    - packages/dashboard/src/components/collaboration/TaskMaterials.tsx
+    - packages/dashboard/src/components/workspace-builder/MaterialLinks.tsx
+    - packages/dashboard/src/components/workspace-builder/ResourceInspection.tsx
+    - packages/dashboard/src/components/workspace-builder/ToolArguments.tsx
+    - packages/dashboard/src/components/workspace-builder/ToolCommands.tsx
+    - packages/dashboard/test/materialLinks.dom.test.tsx
     - scripts/check-dashboard-juice.mjs
     - eslint.config.mjs
     - packages/dashboard/src/canvas/WorkspaceShell.tsx
@@ -184,6 +193,12 @@ Dashboard 通过 HTTP 访问网关，不 import core。固定控制面 wire 类�
 - 「清除不可见跟进」二次确认显示不可见数量，说明恢复权限后也无法找回个人判断和跟进时间。确认时使用打开对话框时的版本和所有可见任务 ID，即使勾选「只看待判断」也不能只传筛选结果。原委托和报告保留。
 - 保存成功采用回执快照。冲突或结果未知时清除旧快照，重新读取后再判断。撤权清除跟进、收发箱缓存与核对标记，切换身份忽略旧请求结果。旧网关不支持跟进时提示升级，仍可查看近期委托。
 
+### 核对输入和交付成果
+
+协作页发起委托和添加成果材料时可粘贴 JSON 引用，或输入确切 `context://` 条目后显式点「读取版本」。提交前核对双方将看到的元数据。改变输入集合须重新核对创建请求。完成附成果，拒绝不带成果。[结构化交付](../protocol/agent-collaboration.mdx#版本化输入与结构化交付)与发起方验收分开。
+
+委托详情和工作台核对报告均按需打开指定版本，失权或版本冲突不能展示旧正文。Markdown 仅渲染安全元素，链接、图片和 HTML 保持原文，不跟随、不预取。切换身份或关闭时清空预览，忽略迟到响应。
+
 ### 查看本机线索
 
 工作台「按目标跟进」首次读取结束后即可打开 `LocalDiscovery`。旧网关不支持跟进或读取失败时仍可预览文件，协作页的附加编辑面板没有此入口。有跟进快照时只对照其中可见的目标，精确同名仅作提示，不关联、不验收、不读取其他委托。
@@ -205,6 +220,11 @@ Dashboard 通过 HTTP 访问网关，不 import core。固定控制面 wire 类�
 - **浏览 Context 条目** 仅适用于普通 Context 根。每页先精确复核来源，再核对 owner 的 Help，要求唯一的 `list` 名称与路径均匹配、scope 和 effect 均为 `read`、无需确认且不走 Mailbox。按目录和游标每页最多请求 30 项，不读正文。只接受当前节点和目录下的安全路径，用 SDK 转为规范 URI，保留大小写。目录仅用于导航，加入文件时再次核对确切地址。
 - **导入 .tbconfig** 只接受 Dashboard 导出的 JSON 子集，最多 16 KiB，仅含版本 1、公开名称和 1–24 个互异的规范公开 URI。CLI 可读的 YAML 或空清单不能直接导入。文件在本地预览，点击「核对来源并合入」后才向当前网关分批精确发现，包括已选地址。每批最多 4 项并发，等本批全部结束，若有失败则按文件顺序报告首个失败项并停止后续批次。超限、核对失败、用户取消或核对期间草稿变化时，均不合入任何条目。成功后只追加新地址。仅在草稿为空且名称仍为默认值 `team` 时，才采用清单中的工作空间名称。
 - **草稿与导出** 按连接和会话版本隔离。草稿只在内存中，离开页面后保留 5 分钟，刷新页面或切换身份清空，忽略迟到结果。复制或下载只包含清单声明。模板启动提示用 `--name` 对齐本机活动标签，同名会共享记录。浏览器不写项目、不授权，也无法确认是否已应用。最终由终端登录者预览并应用。
+
+### 查看来源与材料关联
+
+- 指定命令时才取物理节点 Help，排除错路径与重复命令。可继续手输 URI。只读候选加入后由用户点「查看来源」，再次精确发现并核对[网关契约](../protocol/htbp-contract.mdx#工作空间限定调用)。其他命令只查看契约。简单参数复用 SchemaFields，复杂输入保留 JSON，原始契约默认收起。另点执行或读取才取结果。参数变化清空结果，试用不改本机批准。只为安全标识符生成命令，不把参数拼进 Shell。
+- 工作空间页的 MaterialLinks 维护[私人材料关联](../protocol/agent-collaboration.mdx#私人材料关联)。两端分别读取版本或粘贴引用，提议后另行核对两版并确认。失权只列关联 ID，解除须确认。冲突或保存结果未知先重读，禁止自动重放。
 
 ## 设备接入
 
