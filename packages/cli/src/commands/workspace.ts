@@ -223,6 +223,8 @@ These bindings grant no new permissions and never start an agent.`)
   group.addCommand(withGlobalOpts(new Command('mcp'))
     .description('Expose the current workspace through stdio. Extra read-only capabilities require explicit flags.')
     .option('--facts', 'Expose factual observations for the starting workspace label')
+    .option('--history <workspace>', 'Read local activity history only for the named workspace matching .tbconfig')
+    .option('--history-context', 'With --history, allow single-session excerpts and file names')
     .option('--work', 'With --facts, include every tracked goal across the current saved login')
     .option('--tasks', 'With --facts, include task metadata across the current saved login')
     .option('--journal', 'With --facts, include locally confirmed PR references for this checkout')
@@ -235,11 +237,17 @@ These bindings grant no new permissions and never start an agent.`)
       if (!opts.facts && (opts.work || opts.tasks || opts.journal)) {
         throw new CliError('Use --facts to select observation sources.', 'invalid_argument')
       }
+      if (opts.history === '' || (opts.historyContext && !opts.history)) {
+        throw new CliError('Use --history <workspace> to select an explicit activity label.', 'invalid_argument')
+      }
+      const activity = opts.history
+        ? (await import('../workspace/factsMcp')).activityReader(opts.history, !!opts.historyContext)
+        : undefined
       const facts = opts.facts
         ? await (await import('../workspace/factsMcp')).factsReader(savedLogin, { tasks: opts.tasks, work: opts.work, journal: opts.journal })
         : undefined
       const { serveWorkspace } = await import('../workspace/mcp')
-      serveWorkspace(workspaceReader(savedLogin), { facts, tools: !!opts.tools, materials: !!opts.materials })
+      serveWorkspace(workspaceReader(savedLogin), { activity, facts, tools: !!opts.tools, materials: !!opts.materials })
     }))
   return group
 }

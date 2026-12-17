@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
+import { history, type HistoryOptions, type SessionOptions, sessions } from '../activity/query'
 import { directory, privateStorage, protect, stat } from './files'
 import { resolveRepo } from '../journal/github'
 import { journalScope } from '../journal/store'
@@ -23,15 +24,13 @@ function changed() {
   return new CliError('Fact sources changed. Restart the host to select a new scope.', 'conflict')
 }
 
-// Scope is a host startup choice. Never accept paths, credentials, selectors,
-// remote account switches or an expanded source list as model arguments.
-export async function factsReader(login: () => Target, { work, tasks, journal }: AllowedFacts): Promise<FactsReader> {
-  const sources = ['activity', ...(work ? ['work'] : []), ...(tasks ? ['tasks'] : []), ...(journal ? ['journal'] : [])]
+// Scope is a host startup choice. Only a remote fact source needs a login.
+function pinScope(login?: () => Target, journal = false) {
   const dirs = new Map<string, string>()
   function local() {
     return protect(() => {
-      const target = work || tasks ? login() : undefined
-      if ((work || tasks) && (!target?.baseUrl || !target.sk)) {
+      const target = login?.()
+      if (login && (!target?.baseUrl || !target.sk)) {
         throw new CliError('Configure the account before enabling remote sources.', 'permission_denied')
       }
       const cwd = realpathSync(process.cwd())
@@ -45,15 +44,48 @@ export async function factsReader(login: () => Target, { work, tasks, journal }:
       }
       const manifest = findManifest(target?.sk)
       const identity = JSON.stringify([root, cwd, directory(cwd), manifest, directory(manifest.root)])
-      return { target, identity }
+      return { target, identity, workspace: manifest.workspace }
     })
   }
-  const { target, identity } = local()
+  const { target, identity, workspace } = local()
+  return {
+    workspace, target,
+    verify() {
+      const now = local()
+      if (now.identity !== identity || now.target?.baseUrl !== target?.baseUrl || now.target?.sk !== target?.sk) throw changed()
+    },
+  }
+}
+
+export function activityReader(label: string, context: boolean) {
+  const pin = pinScope()
+  if (pin.workspace !== label) {
+    throw new CliError('The host history label must match the trusted workspace manifest.', 'permission_denied')
+  }
+  function read<T>(run: () => T) {
+    pin.verify()
+    const result = run()
+    pin.verify()
+    return result
+  }
+  return {
+    context,
+    sessions: (opts: SessionOptions) => read(() => sessions(label, opts)),
+    history: (opts: HistoryOptions) => read(() => {
+      if (opts.context && !context) throw new CliError('Context was not enabled by the host.', 'permission_denied')
+      return history(label, opts)
+    }),
+  }
+}
+
+export async function factsReader(login: () => Target, { work, tasks, journal }: AllowedFacts): Promise<FactsReader> {
+  const sources = ['activity', ...(work ? ['work'] : []), ...(tasks ? ['tasks'] : []), ...(journal ? ['journal'] : [])]
+  const pin = pinScope(work || tasks ? login : undefined, journal)
+  const { target } = pin
   const scope = journal && journalScope(await resolveRepo())
   async function verify() {
     if (scope && journalScope(await resolveRepo()) !== scope) throw changed()
-    const now = local()
-    if (now.identity !== identity || now.target?.baseUrl !== target?.baseUrl || now.target?.sk !== target?.sk) throw changed()
+    pin.verify()
   }
   await verify()
   return {
