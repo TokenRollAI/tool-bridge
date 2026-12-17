@@ -2,11 +2,11 @@ import { isSensitiveWorkspaceText } from '@tool-bridge/core/workspace-text'
 import { z } from 'zod/v4'
 
 export const activityState = z.enum(['running', 'waiting', 'idle', 'ended'])
-export const historySource = z.enum(['codex', 'claude', 'agy', 'generic'])
+export const historySource = z.enum(['codex', 'claude', 'agy', 'pi', 'generic'])
 export const historyAlias = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/).refine(s => !isSensitiveWorkspaceText(s))
 export const historyKind = z.enum([
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest',
-  'Notification', 'Stop', 'Interrupt', 'SessionEnd', 'State',
+  'Notification', 'Stop', 'Interrupt', 'SessionEnd', 'State', 'PreInvocation',
 ])
 // Reject the entire field on a match, including when a suspect substring is
 // outside the preview. Screening cannot make private text safe for publication.

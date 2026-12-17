@@ -9,7 +9,7 @@ function common(group: Command, name: string) {
   return group.command(name)
     .argument('<workspace>', 'Same local label used by record --history')
     .option('--project <alias>', 'Filter by exact project alias')
-    .option('--source <host>', 'Filter by codex, claude, agy or generic')
+    .option('--source <host>', 'Filter by codex, claude, pi, agy or generic')
     .option('--since <duration>', 'Only count and show activity received within this window (e.g. 24h)')
     .option('--limit <n>', 'Show the newest 1–200 matches (default 50). Totals cover all matches')
     .option('--offset <n>', 'Skip this many matches, newest first. New events may shift pages')

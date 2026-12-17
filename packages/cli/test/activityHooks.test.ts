@@ -77,7 +77,7 @@ describe('tb activity hooks', () => {
     for (const tb of ['other', './tb', '/bin/sh', '/a/../tb', '/a b/tb', '/x;id/tb', '/$(id)/tb', '/bin/tb\n', 'tb --context']) {
       await expect(snippet('demo', '--source', 'codex', '--tb', tb)).rejects.toMatchObject({ code: 'invalid_argument' })
     }
-    for (const source of ['generic', 'agy', 'codex && id']) {
+    for (const source of ['generic', 'pi', 'codex && id']) {
       await expect(snippet('demo', '--source', source)).rejects.toMatchObject({ code: 'invalid_argument' })
     }
     expect(output).toBe('')
