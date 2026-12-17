@@ -30,6 +30,7 @@
     "build": "tsup",
     "build:binary": "sh scripts/build-binary.sh",
     "verify:collaboration": "pnpm build && tsx scripts/verify-collaboration.ts",
+    "verify:activity": "pnpm build && tsx scripts/verify-activity.ts",
     "verify:handoff": "pnpm build && tsx scripts/verify-handoff.ts",
     "verify:project": "pnpm build && tsx scripts/verify-project.ts",
     "dev": "tsx src/index.ts",
