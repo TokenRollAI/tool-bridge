@@ -29,4 +29,5 @@ export async function verifySource(conn: Connection, uri: string, signal: AbortS
   if (page.partial || page.state !== 'found' || page.items.length !== 1) throw new Error()
   const match = candidates(page, conn.sk)[0]
   if (!match || match.reason || match.uri !== uri) throw new Error()
+  return match.hit
 }

@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { type MaterialDraft, MaterialField } from './MaterialField'
 import { useAgentWindow } from './agent-window-context'
 import { useCollaborationAction } from './shared'
 import { ProjectPicker } from './ProjectPicker'
@@ -36,12 +37,13 @@ export function DelegateForm({ to, close, sent }: { close: () => void, sent: (ta
   const [version, setVersion] = useState(draft?.version ?? '')
   const [verify, setVerify] = useState(!!draft?.project)
   const [project, setProject] = useState('')
+  const [materials, setMaterials] = useState<MaterialDraft>({ refs: draft?.inputs })
   const { run, busy, error } = useCollaborationAction()
   const target = targetAddress(address.trim())
   const resource = reference.trim()
   const revision = version.trim()
   const validPair = (!resource && !revision) || (!!revision && validResource(resource))
-  const ready = target && instruction.trim() && (verify ? !!project : validPair)
+  const ready = target && instruction.trim() && !materials.error && (verify ? !!project : !!materials.refs || validPair)
 
   function submit() {
     if (!target || !ready) return
@@ -49,18 +51,20 @@ export function DelegateForm({ to, close, sent }: { close: () => void, sent: (ta
       const previous = attempt.current
       const task: Omit<TaskCreateInput, 'requestId'> = {
         to: target.to, instruction: instruction.trim(),
-        ...(verify ? { project } : resource ? { reference: resource, version: revision } : {}),
+        ...(materials.refs && { inputs: materials.refs }),
+        ...(verify ? { project } : resource && !materials.refs ? { reference: resource, version: revision } : {}),
       }
       // A lost response may follow a successful delivery. Retry an identical
       // submission with its original ID even after closing this sheet.
       const same = previous && previous.to === task.to && previous.instruction === task.instruction
         && previous.project === task.project && previous.reference === task.reference && previous.version === task.version
+        && JSON.stringify(previous.inputs) === JSON.stringify(task.inputs)
       attempt.current = same ? previous : { ...task, requestId: crypto.randomUUID() }
       return client.tasks.create(attempt.current, options)
     }, (result) => {
       attempt.current = undefined
       sent(result)
-    }, verify ? 'create' : undefined)
+    }, materials.refs ? 'materials' : verify ? 'create' : undefined)
   }
 
   return (
@@ -93,9 +97,10 @@ export function DelegateForm({ to, close, sent }: { close: () => void, sent: (ta
               setVerify(next)
             }}
           />
+          <MaterialField change={setMaterials} disabled={busy || (!verify && !materials.refs && !!(resource || revision))} draft={materials} label="输入材料" />
           {verify
             ? <ProjectPicker disabled={busy} previous={draft?.project} select={setProject} selected={project} />
-            : (
+            : !materials.refs && (
                 <>
                   <div className="space-y-2">
                     <Label htmlFor="delegate-reference">资源引用（可选）</Label>
@@ -105,7 +110,7 @@ export function DelegateForm({ to, close, sent }: { close: () => void, sent: (ta
                     <Label htmlFor="delegate-version">资源版本</Label>
                     <Input autoComplete="off" disabled={busy} id="delegate-version" maxLength={128} onChange={e => setVersion(e.target.value)} placeholder="提交哈希或版本标识" value={version} />
                     <p className="text-xs text-muted-foreground">
-                      {resource && !validResource(resource) ? '请填写有效的资源地址。' : '手填引用需同时提供版本，由接收方自行核对。'}
+                      {resource && !validResource(resource) ? '请填写有效的资源地址。' : '手填引用需同时提供版本，由接收方自行核对。清空两项后可添加输入材料。'}
                     </p>
                   </div>
                 </>

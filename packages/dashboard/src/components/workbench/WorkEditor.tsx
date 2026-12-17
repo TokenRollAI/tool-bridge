@@ -2,6 +2,7 @@ import { type AgentTask, isValidWorkGoal, type WorkChange, type WorkDecision, ty
 import { Alert, Checkbox, Spinner } from '@tokenroll/juice/primitives'
 import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { TaskMaterials } from '@/components/collaboration/TaskMaterials'
 import { SheetBody, SheetFooter } from '@/components/ui/sheet'
 import { localTime } from '@/components/collaboration/shared'
 import { ApiError, withClient } from '@/lib/api'
@@ -232,12 +233,14 @@ function Evidence({ id, item, ...props }: Editor & { id: string, item?: WorkItem
             {task.version ?? task.project?.revision}
           </p>
         )}
+        {!saving && <TaskMaterials refs={task.inputs} title="输入材料" />}
         {task.report && (
           <div className="space-y-1.5 border-t border-border pt-4">
             <h4 className="font-medium">{completed ? '交付报告' : '拒绝原因'}</h4>
             <p className="whitespace-pre-wrap leading-relaxed">{task.report}</p>
           </div>
         )}
+        {!saving && <TaskMaterials refs={task.artifacts} title="交付成果" />}
         {task.state === 'needs_review' && <Alert tone="warn">请先与领取方核实执行情况，避免重复委托。</Alert>}
         <p className="font-mono text-xs text-muted-foreground">{task.id}</p>
         {!item && <TrackForm {...props} selected={[task]} />}
@@ -270,5 +273,5 @@ export function WorkEditor(props: Editor) {
       </SheetBody>
     )
   }
-  return <Evidence {...props} id={panel.id} item={item} />
+  return <Evidence {...props} id={panel.id} item={item} key={panel.id} />
 }

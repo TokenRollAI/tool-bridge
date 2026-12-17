@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionContext, type SessionState } from '@/lib/session-context'
 import { WorkspaceBuilderPage } from '@/pages/WorkspaceBuilderPage'
 
+await import('@/components/SchemaFormRenderer')
+
 const profile = { id: 'a', name: 'a', baseUrl: 'https://example.test', sk: 'tbk_current' }
 const session: SessionState = {
   active: profile, conn: profile, revision: 1, profiles: [],
@@ -450,5 +452,238 @@ describe('workspace lifecycle', () => {
     expect(button('下载 .tbconfig').disabled).toBe(true)
     expect(screen.getByLabelText('工作空间名称')).toHaveProperty('value', 'team')
     expect(screen.queryByLabelText('本地导入预览')).toBeNull()
+  })
+})
+
+describe('manual workspace inspection', () => {
+  const sourceId = 'a'.repeat(64)
+  const tool: ResourceHit = { kind: 'tool', name: 'issues', path: 'team/issues', uri: 'tool://issues/get', selector: 'get' }
+  const target = { uri: tool.uri, path: tool.path, sourceId }
+  const info = { ...target, command: 'get', provider: 'http', effect: 'read', inputSchema: { type: 'object' } }
+  const parent = { ...tool, selector: undefined, uri: 'tool://issues' }
+  const lookup = { ...list, name: 'get', path: '/team/issues/get', scope: 'call' }
+  const entry = { ...context, uri: 'context://notes/Spec/Plan.md', selector: 'Spec/Plan.md' }
+  const material = { uri: entry.uri, path: entry.path, version: 'v-101', sourceId }
+  const paths = () => fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)
+  const sent = () => JSON.parse(String(fetcher.mock.calls.at(-1)![1]!.body))
+
+  async function inspect(hit: ResourceHit, data: object) {
+    fetcher.mockResolvedValueOnce(response([hit])).mockResolvedValueOnce(response([hit]))
+      .mockResolvedValueOnce(response([hit])).mockResolvedValueOnce(Response.json(data))
+    const view = render(page())
+    await click('加入 ' + hit.uri)
+    await click('查看来源 ' + hit.uri)
+    return view
+  }
+
+  it('loads real commands on demand and limits writes and unknown effects to inspecting the contract', async () => {
+    const update = { ...lookup, name: 'update', path: '/team/issues/update', effect: 'write' }
+    const duplicate = { ...lookup, name: 'dupe', path: '/team/issues/dupe' }
+    fetcher.mockResolvedValueOnce(response([parent]))
+      .mockResolvedValueOnce(help([
+        { ...lookup, h: 'Find one issue' }, update, duplicate, duplicate,
+        { ...lookup, name: 'wrong', path: '/other/issues/wrong' },
+        { ...lookup, name: 'unsafe', path: '/team/issues/unsafe', effect: 'unknown', h: profile.sk },
+      ], parent.path, 'http'))
+      .mockResolvedValueOnce(Response.json({
+        htbp: '1', node: { path: 'team/issues/update', kind: 'http', description: '' },
+        cmds: [{ ...update, inputSchema: { type: 'object', required: ['title'] } }],
+      }))
+      .mockResolvedValueOnce(response([tool]))
+    render(page())
+    await screen.findByLabelText('指定 tool://issues 命令')
+    expect(paths()).toEqual(['/~discover'])
+    await click('指定 tool://issues 命令')
+    await screen.findByText('Find one issue')
+    expect(paths()).toEqual(['/~discover', '/team/issues/~help'])
+    expect(screen.getAllByText('仅查看契约')).toHaveLength(2)
+    expect(screen.queryByText('wrong')).toBeNull()
+    expect(screen.queryByText('dupe')).toBeNull()
+    expect(screen.queryByLabelText('加入 tool://issues/update')).toBeNull()
+    expect(document.body.textContent).not.toContain(profile.sk)
+    await click('查看契约 update')
+    await screen.findByText(/"title"/)
+    expect(paths().at(-1)).toBe('/team/issues/update/~help')
+    expect(fetcher.mock.calls[2]?.[1]?.method).toBe('GET')
+    await click('加入 ' + tool.uri)
+    await screen.findByLabelText('查看来源 ' + tool.uri)
+    expect(sent()).toEqual({ query: tool.uri, exact: true })
+    expect(fetcher).toHaveBeenCalledTimes(4)
+  })
+
+  it('discards a late command index on identity change', async () => {
+    let finish!: (result: Response) => void
+    fetcher.mockResolvedValueOnce(response([parent]))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+      .mockResolvedValueOnce(response([], 'not_found'))
+    const view = render(page())
+    await click('指定 tool://issues 命令')
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+    view.rerender(page({ ...session, revision: 2 }))
+    await act(async () => finish(help([lookup], parent.path, 'http')))
+    await screen.findByText(/暂无可用地址/)
+    expect(screen.queryByLabelText('加入 ' + tool.uri)).toBeNull()
+  })
+
+  it('uses the existing field editor, keeps arguments across mode switches and submits only explicit input', async () => {
+    await inspect(tool, {
+      ...info, inputSchema: {
+        type: 'object', required: ['id'], additionalProperties: false,
+        properties: { id: { type: 'string', description: 'Issue ID' }, limit: { type: 'integer', default: 9 } },
+      },
+    })
+    const field = await screen.findByLabelText(/^id · string/)
+    expect(screen.getByText('必填 id（string）')).toBeTruthy()
+    expect(screen.queryByText(/"additionalProperties"/)).toBeNull()
+    await click('查看输入契约')
+    expect(screen.getByText(/"additionalProperties"/)).toBeTruthy()
+    await click('收起输入契约')
+    await click('执行只读查询')
+    await screen.findByText('请填写必填参数 id')
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    fireEvent.change(field, { target: { value: 'A17' } })
+    await click('JSON 编辑')
+    const json = screen.getByLabelText('参数 JSON') as HTMLTextAreaElement
+    expect(JSON.parse(json.value)).toEqual({ id: 'A17' })
+    fireEvent.change(json, { target: { value: '{"id":"B12","extra":true}' } })
+    expect(button('表单编辑').disabled).toBe(true)
+    fireEvent.change(json, { target: { value: '{"id":"B12"}' } })
+    await click('表单编辑')
+    expect(await screen.findByLabelText(/^id · string/)).toHaveProperty('value', 'B12')
+    fetcher.mockResolvedValueOnce(Response.json({ ...target, content: 'found' }))
+    await click('执行只读查询')
+    await screen.findByText('found')
+    expect(sent()).toEqual({ ...target, arguments: { id: 'B12' } })
+  })
+
+  it('shows required types for complex JSON without rendering raw schema until requested', async () => {
+    await inspect(tool, { ...info, inputSchema: {
+      type: 'object', required: ['filters'], properties: { filters: { type: 'array', items: { type: 'string' } } },
+    } })
+    await screen.findByText('必填 filters（array）')
+    expect(screen.getByLabelText('参数 JSON')).toBeTruthy()
+    expect(screen.queryByText(/"items"/)).toBeNull()
+    expect(button('查看输入契约').getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('lets the user specify a command, inspect it and deliberately query without exporting arguments or results', async () => {
+    fetcher.mockResolvedValueOnce(response([parent]))
+      .mockRejectedValueOnce(new Error(profile.sk))
+      .mockResolvedValueOnce(response([tool])).mockResolvedValueOnce(response([tool]))
+      .mockResolvedValueOnce(response([tool])).mockResolvedValueOnce(Response.json(info))
+      .mockResolvedValueOnce(Response.json({ ...target, content: 'private query result' }))
+    render(page())
+    await click('指定 tool://issues 命令')
+    await screen.findByText(/可在上方手动补全 URI/)
+    expect(document.body.textContent).not.toContain(profile.sk)
+    const search = screen.getByLabelText('搜索资源名称或 URI')
+    expect(search).toHaveProperty('value', 'tool://issues/')
+    fireEvent.change(search, { target: { value: tool.uri } })
+    await click('加入 ' + tool.uri)
+    await screen.findByLabelText('查看来源 ' + tool.uri)
+    expect(paths()).toEqual(['/~discover', '/team/issues/~help', '/~discover', '/~discover'])
+    await click('查看来源 ' + tool.uri)
+    await screen.findByText('HTTP GET · 只读')
+    expect(screen.getByText('team/issues')).toBeTruthy()
+    expect(paths().slice(4)).toEqual(['/~discover', '/~workspace/tools/resolve'])
+    expect(sent()).toEqual({ uri: tool.uri, path: tool.path })
+    expect(screen.getByText('tb workspace pin ' + tool.uri + ' --expect ' + sourceId)).toBeTruthy()
+    expect(screen.getByText('tb workspace call ' + tool.uri + ' --expect ' + sourceId + ' --args-file args.json')).toBeTruthy()
+    await click('复制精确引用')
+    expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual(target)
+    const field = screen.getByLabelText('参数 JSON')
+    for (const value of ['[]', '{', '{"~delivery":"fallback"}', '{"id":"tbk_test"}']) {
+      fireEvent.change(field, { target: { value } })
+      await click('执行只读查询')
+      await screen.findByRole('alert')
+    }
+    expect(fetcher).toHaveBeenCalledTimes(6)
+    const args = { id: 'private argument' }
+    fireEvent.change(field, { target: { value: JSON.stringify(args) } })
+    await click('执行只读查询')
+    await screen.findByText('private query result')
+    expect(paths().at(-1)).toBe('/~workspace/tools/call')
+    expect(sent()).toEqual({ ...target, arguments: args })
+    expect(JSON.stringify(cache.getQueryCache().getAll().map(q => q.state.data))).not.toContain('private')
+    fireEvent.change(field, { target: { value: '{}' } })
+    expect(screen.queryByText('private query result')).toBeNull()
+    await click('关闭')
+    await click('复制清单')
+    expect(JSON.parse(writeText.mock.calls[1]![0])).toEqual({ version: 1, workspace: 'team', resources: [tool.uri] })
+  })
+
+  it('copies an exact Context reference, opens only that version on demand and clears it on conflict', async () => {
+    await inspect(entry, material)
+    await screen.findByText(material.version)
+    expect(paths().at(-1)).toBe('/~workspace/materials/resolve')
+    expect(sent()).toEqual({ uri: entry.uri, path: entry.path })
+    await click('复制精确引用')
+    expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual(material)
+    expect(screen.getByText('tb workspace material ' + entry.uri + ' --json')).toBeTruthy()
+    fetcher.mockResolvedValueOnce(Response.json({ ...material, content: '<b>literal text</b>', contentType: 'text/markdown' }))
+      .mockResolvedValueOnce(Response.json({ code: 'conflict', message: profile.sk, retryable: false }, { status: 409 }))
+    await click('读取此版本')
+    await screen.findByText('<b>literal text</b>')
+    expect(sent()).toEqual(material)
+    expect(paths().at(-1)).toBe('/~workspace/materials/open')
+    await click('读取此版本')
+    await screen.findByText(/来源、版本或访问权限已变化/)
+    expect(document.body.textContent).not.toContain(profile.sk)
+    expect(screen.queryByText('<b>literal text</b>')).toBeNull()
+    expect(screen.queryByText(sourceId)).toBeNull()
+    expect(screen.queryByLabelText('复制精确引用')).toBeNull()
+  })
+
+  it('does not prepare a shell command for a non-slug URI or accept a reply from another source', async () => {
+    const custom = { ...entry, selector: 'a b', uri: 'context://notes/a%20b' }
+    const exact = { ...material, uri: custom.uri }
+    await inspect(custom, exact)
+    await screen.findByText(/未生成终端命令/)
+    expect(screen.queryByText(/tb workspace material/)).toBeNull()
+    fetcher.mockResolvedValueOnce(Response.json({ ...exact, version: 'changed', contentType: 'text/plain', content: 'private' }))
+    await click('读取此版本')
+    await screen.findByRole('alert')
+    expect(document.body.textContent).not.toContain('private')
+  })
+
+  it('refuses partial rediscovery and does not fall back when the workspace route is missing', async () => {
+    fetcher.mockResolvedValueOnce(response([tool])).mockResolvedValueOnce(response([tool]))
+      .mockResolvedValueOnce(response([tool], 'partial')).mockResolvedValueOnce(response([tool]))
+      .mockResolvedValueOnce(Response.json({ code: 'not_found', message: profile.sk, retryable: false }, { status: 404 }))
+    render(page())
+    await click('加入 ' + tool.uri)
+    await click('查看来源 ' + tool.uri)
+    await screen.findByRole('alert')
+    expect(paths()).toEqual(Array(3).fill('/~discover'))
+    await click('重新核对')
+    await screen.findByRole('alert')
+    expect(paths().slice(3)).toEqual(['/~discover', '/~workspace/tools/resolve'])
+    expect(screen.queryByLabelText('参数 JSON')).toBeNull()
+    expect(document.body.textContent).not.toContain(profile.sk)
+  })
+
+  it('discards late responses when editing parameters or switching identity', async () => {
+    const view = await inspect(tool, info)
+    const field = await screen.findByLabelText('参数 JSON')
+    let finish!: (value: Response) => void
+    const pending = () => new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    fetcher.mockImplementationOnce(pending)
+    await click('执行只读查询')
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(5))
+    fireEvent.change(field, { target: { value: '{"x":1}' } })
+    await act(async () => finish(Response.json({ ...target, content: 'old arguments' })))
+    expect(screen.queryByText('old arguments')).toBeNull()
+    fetcher.mockImplementationOnce(pending)
+      .mockResolvedValueOnce(response([], 'not_found'))
+    await click('执行只读查询')
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(6))
+    view.rerender(page({ ...session, revision: 2 }))
+    await act(async () => finish(Response.json({ ...target, content: 'old identity' })))
+    await screen.findByText(/暂无可用地址/)
+    expect(screen.queryByText('old identity')).toBeNull()
+    expect(screen.queryByText(sourceId)).toBeNull()
+    expect(screen.queryByLabelText('参数 JSON')).toBeNull()
   })
 })

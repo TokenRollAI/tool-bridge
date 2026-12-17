@@ -6,6 +6,11 @@ export const filters = {
   all: '全部资源', tool: 'Tool', context: 'Context', project: '设备项目', agent: 'Agent', skill: 'Skill',
 }
 export type Filter = keyof typeof filters
+
+export function requiredKeys(schema: Record<string, unknown>) {
+  return Array.isArray(schema.required) ? schema.required.filter((key): key is string => typeof key === 'string') : []
+}
+
 export const limit = 24
 const deviceName = /^[a-z0-9_][a-z0-9._-]*$/
 const projectName = /^[a-z0-9][a-z0-9._-]{0,62}$/
@@ -40,7 +45,7 @@ export function searchInput(query: string, scope: Filter, sk: string): DiscoverI
   }
 }
 
-function contextPath(path: string, name: string, sk: string) {
+export function physicalPath(path: string, name: string, sk: string) {
   return path.length <= 512 && !sensitive(path, sk) && path === path.toLowerCase()
     && !/^device\/[^/]+\/projects(?:\/|$)/.test(path)
     && !/[?#%\\\p{Cc}]/u.test(path)
@@ -59,7 +64,7 @@ function address(hit: ResourceHit, sk: string) {
     return publicUri(formatResourceUri('device', hit.deviceId, 'projects/' + hit.name), sk)
   }
   if (hit.kind === 'agent' ? !hit.keyId : !hit.path) return
-  if (hit.kind === 'context' && (!hit.path || !contextPath(hit.path, hit.name, sk))) return
+  if (hit.kind === 'context' && (!hit.path || !physicalPath(hit.path, hit.name, sk))) return
   return publicUri(hit.uri, sk)
 }
 

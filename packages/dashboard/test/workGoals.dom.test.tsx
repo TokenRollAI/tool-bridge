@@ -102,6 +102,38 @@ function failure(status: number) {
 }
 
 describe('按目标跟进', () => {
+  it('核对报告时按需打开同版证据，切换登录后清除正文且不写入判断', async () => {
+    snapshot.items = [item(c)]
+    const input = { uri: 'context://notes/spec', path: 'team/notes', sourceId: 'a'.repeat(64), version: 'spec-v1' }
+    const artifact = { ...input, uri: 'context://notes/result', sourceId: 'b'.repeat(64), version: 'result-v1' }
+    const content = '同版证据原文'
+    const original = globalThis.fetch
+    const open = vi.fn(() => Response.json({ ...artifact, contentType: 'text/plain', content }))
+    vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+      if (url.endsWith('/~tasks/get')) return Response.json({ ...c, inputs: [input], artifacts: [artifact] })
+      if (url.endsWith('/~workspace/materials/open')) {
+        expect(JSON.parse(String(options.body))).toEqual(artifact)
+        return open()
+      }
+      return original(url, options)
+    })
+    const view = render(page())
+    await click('按目标跟进')
+    await click('核对报告')
+    await screen.findByText(c.report!)
+    expect(screen.getByText(input.uri)).toBeDefined()
+    expect(screen.getByText(/result-v1/)).toBeDefined()
+    expect(open).not.toHaveBeenCalled()
+    await click('打开此版本 ' + artifact.uri)
+    await screen.findByText(content)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(cache.getQueriesData({}))).not.toContain(content)
+    view.rerender(page(2))
+    expect(screen.queryByText(content)).toBeNull()
+    expect(organize).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+  })
+
   it('默认首页不读目标，批量添加只提交明确填写的目标和本地时间', async () => {
     render(page())
     await screen.findByText(d.instruction)

@@ -3,15 +3,19 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, withClient } from '@/lib/api'
 import { useConn } from '@/lib/session-context'
 
-type ProjectStep = 'claim' | 'complete' | 'create'
+type CollaborationStep = 'claim' | 'complete' | 'create' | 'materials'
 
-export function collaborationError(error: unknown, projectStep?: ProjectStep) {
+export function collaborationError(error: unknown, step?: CollaborationStep) {
   if (error instanceof ApiError) {
     if (error.status === 401) return '请使用有效的访问密钥连接网关。'
-    if (projectStep) {
+    if (step === 'materials') {
+      if (error.code === 'conflict') return '材料来源、版本或委托状态已变化。请先核对委托记录，再确认引用和项目版本。'
+      if ([403, 404].includes(error.status)) return '无法核验委托，请检查当前身份的材料读取权限和任务授权。'
+      if (error.code === 'unavailable') return '暂时无法核验，请检查材料格式和网关支持情况。'
+    } else if (step) {
       if (error.code === 'conflict') {
-        if (projectStep === 'complete') return '项目版本或委托状态已变化。请刷新状态。若版本已变，可填写原因并拒绝任务，再请委托方按新版本重发。'
-        if (projectStep === 'claim') return '项目版本或委托状态已变化。请刷新状态。若版本已变，请联系委托方取消原任务并按新版本重发。'
+        if (step === 'complete') return '项目版本或委托状态已变化。请刷新状态。若版本已变，可填写原因并拒绝任务，再请委托方按新版本重发。'
+        if (step === 'claim') return '项目版本或委托状态已变化。请刷新状态。若版本已变，请联系委托方取消原任务并按新版本重发。'
         return '项目版本或请求状态已变化。请先核对已发出的委托，再重新查找项目。'
       }
       if (error.code === 'permission_denied') return '无法核验项目。请核对 Agent 权限和设备上的目录授权，委托不会自动开放目录。'
@@ -37,7 +41,7 @@ export function useCollaborationAction() {
   async function run<T>(
     send: (client: ToolBridgeClient, options: { signal: AbortSignal }) => Promise<T>,
     receive: (result: T) => void,
-    projectStep?: ProjectStep,
+    step?: CollaborationStep,
   ) {
     if (current.current) return
     const controller = new AbortController()
@@ -49,7 +53,7 @@ export function useCollaborationAction() {
       const result = await withClient(conn, client => send(client, { signal }))
       if (!signal.aborted) receive(result)
     } catch (cause) {
-      if (!signal.aborted) setError(collaborationError(cause, projectStep))
+      if (!signal.aborted) setError(collaborationError(cause, step))
     } finally {
       current.current = null
       if (!signal.aborted) setBusy(false)
