@@ -765,9 +765,7 @@ export class DeviceMailboxService {
     }
   }
 
-  private async activeLease(input: DeviceOperationLeaseInput): Promise<{ key: string, record: DeviceOperationRecord }> {
-    const current = await this.read(input.deviceId, input.operationId)
-    const record = await this.expireRecord(current.key, current.record)
+  private assertActiveLease(input: DeviceOperationLeaseInput, record: DeviceOperationRecord) {
     if (
       record.deviceKeyId !== input.deviceKeyId
       || record.state !== 'claimed'
@@ -775,18 +773,19 @@ export class DeviceMailboxService {
       || record.leaseUntil === undefined
       || Date.parse(record.leaseUntil) <= this.now()
     ) throw new TBError('conflict', 'device operation lease is no longer active')
-    await input.authorize?.({
-      deviceId: record.deviceId,
-      deviceKeyId: record.deviceKeyId,
-      mountPath: record.mountPath,
-      targetPath: record.targetPath,
-    })
-    return { key: current.key, record }
   }
 
   async renew(input: DeviceOperationLeaseInput): Promise<DeviceOperationRenewResult> {
     for (let attempt = 0; attempt < MAX_REVISION_ATTEMPTS; attempt++) {
-      const { record } = await this.activeLease(input)
+      const current = await this.read(input.deviceId, input.operationId)
+      const record = await this.expireRecord(current.key, current.record)
+      this.assertActiveLease(input, record)
+      await input.authorize?.({
+        deviceId: record.deviceId,
+        deviceKeyId: record.deviceKeyId,
+        mountPath: record.mountPath,
+        targetPath: record.targetPath,
+      })
       const serverNow = this.nowIso()
       const leaseUntil = new Date(Math.min(
         this.now() + this.leaseSeconds * 1_000,
@@ -826,7 +825,7 @@ export class DeviceMailboxService {
     }
     for (let attempt = 0; attempt < MAX_REVISION_ATTEMPTS; attempt++) {
       const current = await this.read(input.deviceId, input.operationId)
-      let record = await this.expireRecord(current.key, current.record)
+      const record = await this.expireRecord(current.key, current.record)
       if (record.deviceKeyId !== input.deviceKeyId) {
         throw new TBError('conflict', 'device operation credential does not match')
       }
@@ -847,16 +846,14 @@ export class DeviceMailboxService {
           'terminal',
           record.terminalData,
         )
-        const requested = completion.outcome === 'succeeded'
-          ? { result: completion.result }
-          : completion.error === undefined ? {} : { error: completion.error }
-        if (canonicalJson(existing) !== canonicalJson(requested)) {
+        if (canonicalJson(existing) !== canonicalJson(terminalData)) {
           throw new TBError('conflict', 'device operation completion differs from terminal result')
         }
         return await this.detail(record)
       }
-      const active = await this.activeLease(input)
-      record = active.record
+      // Check the same revision used for replay detection. A concurrent winner
+      // makes the conditional write fail, so the next pass can verify its receipt.
+      this.assertActiveLease(input, record)
       const now = this.nowIso()
       const next: DeviceOperationRecord = {
         ...record,
