@@ -2,6 +2,7 @@ import { type AgentTask, groupAgentTasks, isSensitiveWorkspaceText, parseAgentTa
 import { realpathSync } from 'node:fs'
 import { showWorkCounts, workBrief } from '../commands/work'
 import { CliError, type Target, withClient } from '../http'
+import { journalBrief } from '../journal/discover'
 import { activityReport } from '../activity/store'
 import { findManifest } from './manifest'
 import { printLine } from '../output'
@@ -63,7 +64,7 @@ async function accountTasks(target: Target, pages: number, countsOnly: boolean) 
   }
 }
 
-export async function workspaceBrief(target: Target | undefined, pages: number, countsOnly: boolean, include = { tasks: !!target, work: false }) {
+export async function workspaceBrief(target: Target | undefined, pages: number, countsOnly: boolean, include = { tasks: !!target, work: false, journal: false }) {
   const { workspace, root } = findManifest(target?.sk)
   const { items } = activityReport(workspace, minutes * 60_000)
   const counts = { running: 0, waiting: 0, idle: 0, ended: 0, stale: 0 }
@@ -82,12 +83,13 @@ export async function workspaceBrief(target: Target | undefined, pages: number, 
         attention: items.filter(item => item.stale || item.state === 'waiting'),
       }),
     },
+    ...(include.journal && { journal: await journalBrief(countsOnly) }),
     ...(target && include.tasks && { tasks: await accountTasks(target, pages, countsOnly) }),
     ...(target && include.work && { work: await workBrief(target, countsOnly) }),
   }
 }
 
-export function showBrief({ local, tasks, work }: Awaited<ReturnType<typeof workspaceBrief>>) {
+export function showBrief({ local, tasks, work, journal }: Awaited<ReturnType<typeof workspaceBrief>>) {
   const { running, waiting, idle, ended, stale } = local.counts
   const limit = 8
   printLine('Local activity' + (local.workspace ? ' · ' + local.workspace : ''))
@@ -99,6 +101,13 @@ export function showBrief({ local, tasks, work }: Awaited<ReturnType<typeof work
   }
   if (local.attention && local.attention.length > limit) printLine('  … ' + (local.attention.length - limit) + ' more sessions. Use --json for all loaded entries.')
   if (stale) printLine('Verify the original session and receipts before considering another attempt.')
+  if (journal) {
+    printLine('Local journal · ' + journal.counts.goals + ' goals · ' + journal.counts.references + ' PRs · live state unknown')
+    for (const group of journal.goals?.slice(0, limit) ?? []) {
+      printLine('  ' + group.goal + ' · ' + group.references.map(ref => '#' + ref.number).join(', '))
+    }
+    if (journal.goals && journal.goals.length > limit) printLine('  More local goals in tb work journal.')
+  }
   if (work) {
     showWorkCounts(work)
     for (const item of work.attention?.slice(0, limit) ?? []) {

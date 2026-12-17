@@ -61,6 +61,8 @@ export { processSessionListSchema, processSessionObservationSchema, type Process
 export { groupAgentTasks } from './taskGroups'
 
 export { groupWork, type WorkGoal, type WorkReason } from './work'
+export { githubRepositoryPattern, isPublicPullTitle, parseWorkDiscovery, type WorkDiscovery, workPreviewApproval, workPreviewLimit } from './workDiscovery'
+
 /**
  * builtin/system 管理面视图类型的唯一对外出口(真源在 core;core 是 private 包,
  * CLI/Dashboard 经此消费,不再各自手抄 PluginManifest/CatalogListItem/SecretKeyView 等)。
@@ -105,7 +107,6 @@ export type {
 } from '@tool-bridge/core'
 
 export type { DeploymentClaim, DeploymentJobView, DeploymentSettings, DeploymentStatus } from '@tool-bridge/core/deployment'
-
 /**
  * device presence 三态派生(存储态 online+lastSeenAt → offline/stale/online 投影)。
  * `~tree` 已由宿主投影好 presence 直接读;`system/registry` 的存储态要三态就过这里。
@@ -126,6 +127,7 @@ export { isSensitiveWorkspaceText, isValidWorkGoal } from '@tool-bridge/core/pro
 export { fixedControlPlaneOpenApi, formatResourceUri, parseResourceUri, RESOURCE_KINDS } from '@tool-bridge/core/protocol'
 export type { DiscoverInput, DiscoverResult, ResourceHit, ResourceKind, ResourceUri } from '@tool-bridge/core/protocol'
 export type { WorkspaceCommand, WorkspaceInput, WorkspaceResult, WorkspaceTarget } from '@tool-bridge/core/protocol'
+
 export { parseAgentTarget } from '@tool-bridge/core/protocol'
 
 export type {
@@ -183,8 +185,8 @@ export type {
   WireToolSpec as ToolSpec,
   WireTreeJson as TreeJson,
 } from '@tool-bridge/core/protocol'
-
 /** Action 枚举常量表(运行时值,经 protocol 出口)。 */
 export { ACTIONS } from '@tool-bridge/core/protocol'
 export type { EventEnvelope, EventPublishInput, EventReadInput, EventReadResult, EventReceipt } from '@tool-bridge/core/protocol'
+
 export { EVENT_MAX_WAIT_MS } from '@tool-bridge/core/protocol'
