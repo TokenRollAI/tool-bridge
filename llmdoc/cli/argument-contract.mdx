@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 Commander 全局参数、activity 启动、tb join、tb device invite、非交互确认、tb workspace brief --journal、tb work discover --github、--pr-titles、tb work remember、tb work journal、tb work forget、track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
+description: tb CLI 参数与返回契约，含 tb workspace links、--inputs、--artifacts、Commander 全局参数、activity 启动、tb join、tb device invite、非交互确认、tb workspace brief --journal、tb work discover --github、--pr-titles、tb work remember、tb work journal、tb work forget、track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
 kind: guide
 relations:
   requires:
@@ -14,6 +14,11 @@ relations:
     - device/pairing.mdx
 code:
   paths:
+    - packages/cli/src/commands/materialLinks.ts
+    - packages/cli/src/commands/transfer.ts
+    - packages/cli/src/commands/facts.ts
+    - packages/cli/test/taskMaterials.test.ts
+    - packages/cli/test/workspaceTransfer.test.ts
     - knip.jsonc
     - packages/cli/package.json
     - packages/cli/tsconfig.json
@@ -181,6 +186,8 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 接收方先 `tb task claim`，再用原窗口 `complete` 或 `decline`。状态与越权边界见[任务委托](../protocol/agent-collaboration.mdx)。
 `verify:collaboration` 用 HTTPS 和两个接收窗口验证丢失回执恢复、竞争领取、交付和失联。
 
+[结构化交付](../protocol/agent-collaboration.mdx#版本化输入与结构化交付)用 `tb delegate --inputs <file>` 和 `tb task complete --artifacts <file>`。接受单条材料引用或 1–8 项 JSON 数组。说明、报告和引用文件中至多一个用 stdin。inputs 可与 project 合用，不能混用手工 reference 和 revision。decline 不接受成果。
+
 ### 按目标跟进已发出的委托
 
 - `tb work ls --json` 查看[当前身份的目标](../protocol/agent-collaboration.mdx#发起方私有跟进)与版本。`--attention` 只筛明细，计数仍覆盖所有可见目标。`--counts-only` 省略版本、目标和任务明细。`unavailable` 是不可见任务数。
@@ -255,6 +262,8 @@ Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显�
 CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目相对路径，`unbind` 仅移除当前目录自己的关联。
 清除子目录关联后可能继承父目录，先核对生效根和项目。实时[目录分页与按行续读](workspace.mdx#已绑定项目的实时读取)分别核对目录及文件版本。
 `tb workspace mcp` 只接受非交互式标准输入，不传认证或输出选项。它与 `tb task mcp` 的启动错误均走 stderr，stdout 留给协议。
+[批准只读查询](workspace.mdx#批准只读查询)用 pin、call，同版交接用 material、open。[私人材料关联](../protocol/agent-collaboration.mdx#私人材料关联)先 `tb workspace links ls`，再用 `propose <left-file> <right-file>` 或 `confirm/remove <id>`，写入均带 `--if-revision <n>`。关联按登录跨目录，文件各含一条引用，最多一个从 stdin 读取。`tb workspace facts` 的[来源与缺口](workspace.mdx#按来源读取事实)独立于 brief。
+
 另开具备已授权编辑或执行能力的 Pi 用 `tb project open`。核验评审始终使用原领取会话及版本。
 
 ## 远程项目与 Pi

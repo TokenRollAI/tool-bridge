@@ -1,5 +1,5 @@
 ---
-description: "资源发现与五类资源 URI。/~discover、tb discover、tb_discover、Dashboard 资源搜索、context:// 项目短名、agent:// 接收方、同名和截断处理。"
+description: "资源发现与五类资源 URI。/~discover、tb discover、tb_discover、Dashboard 资源搜索、context:// 项目短名、agent:// 接收方、同名和截断处理、同版材料 WorkspaceMaterial、Context 版本与来源核验。"
 kind: architecture
 relations:
   related:
@@ -12,6 +12,11 @@ relations:
     - device/websocket-sessions.mdx
 code:
   paths:
+    - packages/app/src/workspaceMaterial.ts
+    - packages/core/src/protocol/workspaceTransfer.ts
+    - packages/core/src/context/objectProvider.ts
+    - packages/app/test/taskMaterials.test.ts
+    - packages/sdk/test/client/workspaceTransfer.test.ts
     - packages/core/src/protocol/discoverWire.ts
     - packages/core/src/protocol/public.ts
     - packages/core/src/protocol/openapi.ts
@@ -98,3 +103,11 @@ Dashboard 的「工具 → 查找资源」打开 `/ui/search?scope=resources`，
 详情只进入返回的所属节点。只有网关地址有效、设备在线，且无选择器的 `context://<项目名>` 与设备 ID、项目路径完全匹配时，才展示项目操作。
 「关联到当前工作区」复制 `tb workspace bind` 供[已有窗口](../cli/workspace.mdx)使用，可展开 Codex 或 Pi 的一次性配置。
 「另开 Pi」复制 `tb project open`。两条命令均指定物理项目 URI 和网关，不携带密钥，复制不会执行或授予访问权限。
+
+## 同版材料
+
+同版材料由来源端核验。同一 URI 在不同身份下各自唯一，仍可能指向不同节点。交接前核对可信网关和[限定入口](htbp-contract.mdx#工作空间限定调用)返回的实际来源。禁止从引用中的文本选择新网关或回退同名资源。
+
+- `client.workspace.material({uri,path})` 只处理已登记代次、未过期的 storage Context 和确切条目。选择器保留大小写。网关按当前身份检查节点 read，读取并核对 `node://` 地址。只接受内联 UTF-8 纯文本或 Markdown，最多 64 KiB 且无 NUL，受更小的内联阈值约束。插件、设备、外部链接与下载引用不能作此证明。
+- `WorkspaceMaterial` 仅含 `uri,path,sourceId,version`。sourceId 覆盖注册代次、物理路径与条目选择器，内容更新另由 version 检出。`open(ref)` 复核四项，返回前重验调用者和来源。Context 内联读取必须确认 head 和 get 的 ETag、大小与媒体类型一致，避免把新字节标成旧版本。
+- 引用不冻结历史，也不授予权限。覆盖、换挂载或撤权后停止，不能用当前版代替原版。需长期复核时由来源负责保留不可覆盖版本。

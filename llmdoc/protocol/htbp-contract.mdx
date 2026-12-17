@@ -1,5 +1,5 @@
 ---
-description: HTBP 当前协议契约:唯一调用形态、keyword-only 全局工具搜索、节点/权限、builtin、Store、plugin/v2、Context 与设备帧;不替代 ~help 运行时自描述。
+description: "HTBP 协议、普通 invoke、工作空间限定调用 /~workspace/tools/resolve 与 call、sourceId、registrationId 注册代次、SDK client.workspace、节点权限、搜索、Context、Store 与设备帧。"
 kind: reference
 relations:
   related:
@@ -8,6 +8,17 @@ relations:
     - protocol/security-boundaries.mdx
 code:
   paths:
+    - packages/core/src/protocol/workspaceTransfer.ts
+    - packages/core/src/protocol/workspaceLinks.ts
+    - packages/core/test/protocol/workspaceTransfer.test.ts
+    - packages/core/test/tree/registry.test.ts
+    - packages/app/src/routes/workspaceTool.ts
+    - packages/app/src/workspaceMaterial.ts
+    - packages/app/src/workspaceLinks.ts
+    - packages/app/test/workspaceTool.test.ts
+    - packages/app/test/workspaceToolDevice.test.ts
+    - packages/sdk/src/client/index.ts
+    - packages/sdk/test/client/workspaceTransfer.test.ts
     - packages/core/src/types.ts
     - packages/core/src/auth/authorizer.ts
     - packages/core/src/auth/registerPath.ts
@@ -105,6 +116,26 @@ builtin、Context 与 Skillhub 的命令使用 `HtbpCommandRegistry` 注册一�
 - `ALL /~mcp`:提供固定发现、帮助、按路径调用与 device operation 入口，不全量投影业务工具；目标仍按当前身份授权，详见 [MCP 入口](../app-runtime/mcp-interop.mdx)。`GET /healthz`:公开健康信息,不证明认证数据面可用。
 - 错误统一 `{code,message,retryable}`;主要 code:not_found、permission_denied、invalid_argument、conflict、unavailable、rate_limited、internal。
 - 未知 Help DSL 行与未知可选 capability 应忽略(协议演进能力);安全字段和未知写入参数不得静默忽略。
+
+## 工作空间限定调用
+
+普通 invoke 的参数与投递语义不变。下列六个固定入口另有来源或版本前置条件。均为 `POST /~workspace/` 下的路径，要求 HTTPS（回环可 HTTP）、JSON 对象、无查询参数。旧网关缺入口时停止，禁止改发普通调用。
+
+| 路径 | SDK `client.workspace` 方法 | 前置条件与回执 |
+|---|---|---|
+| `tools/resolve` | `resolveTool` | 精确 `{uri,path}` → `WorkspaceToolInfo`，含公开命令、来源指纹、provider、read 与输入 schema |
+| `tools/call` | `callTool` | 同一选择加 `sourceId,arguments` → `WorkspaceToolOutput`，带原选择、指纹与 content |
+| `materials/resolve` | `material` | 精确 Context 条目 → [带版本引用](resource-discovery.mdx#同版材料)，不返回正文 |
+| `materials/open` | `open` | 完整引用 → 同版 `WorkspaceDocument` |
+| `links/list` | `links({})` | [私人材料关联](agent-collaboration.mdx#私人材料关联)快照 |
+| `links/change` | `changeLink` | 带 revision 的变更 → 新快照 |
+
+`@tool-bridge/sdk/client` 公开 `WorkspaceSelection`、`WorkspaceToolCall` 与表中返回类型。方法支持第二参数 `{signal}`。SDK 核对回执所指的选择、命令、指纹或版本。不能只验证 JSON 形状就把结果交给另一项请求。
+
+- `TreeNode.registrationId` 由注册表生成。HTTP、tool、Context 和设备挂载根每次 write 均换 UUID，即使同毫秒同配置。update 提供 config、virtualize 或改变 kind 时重算。仅修改节点描述、在线状态或心跳保留。旧行无代次须重新登记才能固定来源。NodeInput 不接受调用者指定代次，固定 Registry wire 不承诺返回该字段。
+- `tool://名称/命令` 必须匹配物理节点末段和单段选择器。path 不含命令，真实子节点遮蔽同名命令时拒绝。每次独立检查节点 read 和 call，重验登记者、注册范围和凭据引用使用权。派发前验证输入 schema，拒绝 `~` 控制字段。返回成功或错误前重新认证同一调用者，并复核目标。
+- HTTP 按现有虚拟化规则反查上游真名，只允许实际 GET、派生或显式 read、无确认。固定 authRef 使用同一密文快照，换凭据也使绑定失效。设备仅接受当前登记、挂载、在线及广告一致的 @local 结构化命令，要求显式 read、无确认、封闭参数与单次进程输出契约。只派发 realtime，both 不转队列，不发上传能力。排除普通 Shell、项目、交互会话、插件及 MCP 上游。
+- `sourceId` 是绑定选择、注册代次、登记者、配置、虚拟化和执行来源的 SHA-256，可由不同获准身份比对。它不授予权限，也不替代[本机批准](../cli/workspace.mdx#批准只读查询)。网关无法证明实际租户、工具行为或设备二进制。不支持依调用者切换账号的上游。设备通道只携登记密钥 ID 和挂载路径作前置条件，不能原子锁住同密钥重连。超时或派发后复核失败均不可推断未执行。
 
 ## 调用
 

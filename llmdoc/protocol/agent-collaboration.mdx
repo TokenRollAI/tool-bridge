@@ -1,5 +1,5 @@
 ---
-description: "Agent 登记、会话与任务委托。agent:// 离线投递、session:// 定向领取、回执恢复、needs_review、SDK groupAgentTasks 收发箱分组、任务去重与 unresolved、收件箱订阅 /~tasks/watch 和核验项目评审 /~tasks/review。发起方私有跟进 /~tasks/work、/~tasks/organize、revision CAS、isValidWorkGoal、clearUnavailable、groupWork 目标分组与交付验收。"
+description: "Agent 登记、会话与任务委托、版本化输入 inputs、结构化交付 artifacts、私人材料关联 WorkspaceLinks 与 revision CAS。agent:// 离线投递、session:// 定向领取、回执恢复、needs_review、SDK groupAgentTasks 收发箱分组、任务去重与 unresolved、收件箱订阅 /~tasks/watch 和核验项目评审 /~tasks/review。发起方私有跟进 /~tasks/work、/~tasks/organize、revision CAS、isValidWorkGoal、clearUnavailable、groupWork 目标分组与交付验收。"
 kind: architecture
 relations:
   related:
@@ -13,6 +13,19 @@ relations:
     - hosts-deploy/state-store-decision.mdx
 code:
   paths:
+    - packages/app/test/taskMaterialPermissions.test.ts
+    - packages/server/test/pgTaskMaterialPermissions.test.ts
+    - packages/core/src/protocol/workspaceTransfer.ts
+    - packages/core/src/protocol/workspaceLinks.ts
+    - packages/core/test/protocol/taskMaterials.test.ts
+    - packages/core/test/protocol/workspaceLinks.test.ts
+    - packages/app/src/workspaceMaterial.ts
+    - packages/app/src/workspaceLinks.ts
+    - packages/app/test/taskMaterials.test.ts
+    - packages/app/test/workspaceLinks.test.ts
+    - packages/cli/test/taskMaterials.test.ts
+    - packages/cli/scripts/verify-handoff.ts
+    - packages/sdk/test/client/workspaceTransfer.test.ts
     - packages/core/src/agentState.ts
     - packages/core/src/store.ts
     - packages/core/src/protocol/collaborationWire.ts
@@ -104,7 +117,7 @@ code:
 
 发起方需要目标路径的 `read,call`，无需登记自己。创建时绑定发起密钥、接收方档案 ID 和登记密钥。仅双方相应密钥在具备当前权限时能读任务，管理员没有额外查阅权。
 定向会话只限制领取，同一接收密钥共享收件箱。
-任务说明、报告和发起方声明的版本均须核实。普通引用 `reference` 与 `version` 成对提供，核验项目评审用 `project`。两者互斥，也可都省略。委托不转交凭据或资源权限。
+任务说明、报告和发起方声明的版本均须核实。普通引用 `reference` 与 `version` 成对提供，与 `project` 及 `inputs` 互斥。核验项目与版本化输入可同时提供，也可都省略。委托不转交凭据或资源权限。
 
 | 当前状态 | 允许的后续动作 |
 |---|---|
@@ -115,9 +128,17 @@ code:
 任务自创建起 24 小时到期，续会话不延长任务。过期与待核查在读取时推导，查询不写回、不续期。两箱的 `updatedAt` 相同也可能跨过租约失效时刻。[本机 Hook](../cli/workspace.mdx#管理者模板与本机巡检) 的 `stale` 不改变任务状态，不能代替回执或触发重派。
 完成、拒绝或取消后，关闭会话不改变结果。重交相同结果仍须通过原身份和会话校验，不能改写报告。
 
+## 版本化输入与结构化交付
+
+`client.tasks.create` 可附 inputs，原领取会话 `complete` 可随必填文字报告附 artifacts。两者分别为 1–8 项[同版材料](resource-discovery.mdx#同版材料)，组内 URI 和 sourceId 各自唯一。旧任务可省略。只有 completed 能带成果，decline 不接受成果。双方能看到引用元数据，提交前先确认可分享。读取正文另按访问者权限逐项 open。
+
+创建按发起人核验 inputs，完成按交付人核验 artifacts。每批最多并发读取四项，失败不启动后续批次。内存和 PG 提交时用最新主体权限逐项核对新披露引用的节点 read。发起人失权不创建任务或去重索引，交付人失权不发布报告或成果。后续状态转换不重新授权原 inputs。任务事务不锁住外部内容，不担保对方可读，也不证明交付人编写了原文。领取不替代输入核验，交付不自动验收。
+
+创建和完成重放逐项比较引用四字段与顺序。已成功的相同请求返回回执，不要求原文仍在。换序、增删、改版或改报告均不能覆盖原结果。SDK 也检查请求与回执是否一致，不能把旧网关遗漏引用的响应视为成功。
+
 ## 并发与回执
 
-- 创建按发起密钥 ID 与规范化的 `requestId` UUID 去重。重放时核对目标、说明、引用、版本及项目 URI。输入一致则返回原任务当前状态，
+- 创建按发起密钥 ID 与规范化的 `requestId` UUID 去重。重放时核对目标、说明、引用、版本、项目 URI 和有序 inputs。输入一致则返回原任务当前状态，
   不重新访问设备或替换摘要。改动输入返回冲突。回执丢失先核对已发出列表，恢复时用原身份、原输入和原请求 ID。
 - 宿主必须提供 `commitAgentProfile` 与 `commitAgentTask` 各自的原子写入能力。PostgreSQL 在事务中锁定相关密钥和档案，
   更新任务还锁定原任务版本。锁后按数据库当前时间重验权限与期限，续期检查旧租约，等待锁期间过期也不能复活。
@@ -134,6 +155,14 @@ code:
 - 两箱都有的任务，待领取和已领取从收件箱进入，其余从发件箱进入。`all` 按更新时间倒序。`attention` 依次列出待核查、发出后被拒绝或失效、收到待领取的任务，同级按最近更新优先。
 - 同一登录可能兼任双方。若仅在发件箱见到 `pending` 且收件箱不完整，不能推定应由别人领取。若仅在收件箱见到 `declined` 或 `expired` 且发件箱不完整，也无法排除自己需要跟进。这两类行标为 `unresolved`，保留在 `all` 并单独分组，补页后重新判断。
 - `active` 包含已领取任务，以及已确认只在发件箱的待领取任务。`delivered` 只含已完成。已取消等任务可能只在 `all` 中，总数按 `all` 计算。
+
+## 私人材料关联
+
+`client.workspace.links({})` 返回本登录密钥的 `WorkspaceLinks`。每条是两个不同 Context 来源的无向版本对，最多 24 条，反向或仅换版本不能重复提议。列表检查两端当前读取权限和注册来源，不重读正文。任一端不可见时仅在 unavailable 中保留私有 ID，不能披露另一端。记录版本不代表当前版本。
+
+`changeLink` 的 propose 和 confirm 均须核验两端同版材料并复查权限。只有 proposed 可确认，作者和时间由网关记录。remove 只需本人记录 ID 与版本，失去来源权限仍可删除，不修改内容或任务。状态只表达用户明确提交的关联，不推断因果或验收。
+
+整份记录按 `workspace:links:<keyId>` 做 StateStore compareAndSwap。初始 revision 为 0，成功加一，清空保留版本。无 CAS 拒写，冲突重读。SDK 检查版本增量和变更结果，超时、服务端失败或异常回执可能已落盘，先查列表再决定。
 
 ## 发起方私有跟进
 

@@ -1,5 +1,5 @@
 ---
-description: S3 后端管理：不可变 backendId、active 默认指针、Context 固定绑定、credential generation、未知长度上传的临时磁盘与 deadline、真实能力探测及 socket DNS 安全。
+description: S3 后端管理：不可变 backendId、active 默认指针、Context 固定绑定和 readMatchingBytes 的 ETag 一致性、credential generation、未知长度上传的临时磁盘与 deadline、真实能力探测及 socket DNS 安全。
 kind: architecture
 relations:
   related:
@@ -7,6 +7,8 @@ relations:
     - hosts-deploy/maintenance-and-keys.mdx
 code:
   paths:
+    - packages/core/test/context/objectProvider.test.ts
+    - packages/app/test/workspaceMaterialRace.test.ts
     - packages/app/src/helpModel.ts
     - packages/core/src/context/objectStore.ts
     - packages/server/src/storageManager.ts
@@ -46,6 +48,8 @@ code:
 对象与上传 session 在创建时固定 backendId；PG `beginUpload` 锁定 active 指针，竞争切换时重取候选而不留半条 metadata。上传完成、旧下载、分享和 cleanup 均解析记录所属后端，新 active 只影响未来新建对象。后端有 active/object/session/Context 外键引用时不能删除。切换默认不是迁移：当前没有搬桶、重写旧对象身份或后台自动迁移工作流。
 
 平台 Context/skillhub 使用 `provider:'storage'`，注册时显式选择 backendId 或固定当时 active；后续更新未提供新身份时保留旧绑定，解析失败不能 fallback。`PgStateStore` 在节点写入同一事务维护 Context 引用，不能只在 UI 记一个字段。Context 的 direct S3 provider 另有独立连接与 authRef，不被 active 指针悄悄接管。
+
+Context 内联读取与只改元数据时回读原字节共用同一检查。head 和 get 的对象键、ETag、大小、媒体类型必须一致，且实读字节数必须等于声明大小。元数据不符先取消响应流，返回冲突，不能把新内容标为旧版或写回。见[同版材料](../protocol/resource-discovery.mdx#同版材料)。
 
 ## 凭证与可见性
 

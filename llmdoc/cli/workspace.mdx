@@ -1,5 +1,5 @@
 ---
-description: "工作空间 .tbconfig、SDK isSensitiveWorkspaceText、tb workspace init/plan/apply 与 bind、管理者模板、Claude Hook 和 tb activity。工作线索发现 tb work discover、GitHub PR 与 Codex/agy 会话索引、分支匹配、SDK parseWorkDiscovery、本机 journal 与确认指纹。tb workspace brief --journal、--tasks 收发箱、--work 目标简报、--counts-only 分享与 scripts/brief.mjs --only-alerts 巡检。Herdr、Codex 和 Pi 的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
+description: "工作空间 tb workspace facts、来源覆盖 coverage、pin --expect、只读 MCP --tools --materials --facts、.tbconfig、SDK isSensitiveWorkspaceText、tb workspace init/plan/apply 与 bind、管理者模板、Claude Hook 和 tb activity。工作线索发现 tb work discover、GitHub PR 与 Codex/agy 会话索引、分支匹配、SDK parseWorkDiscovery、本机 journal 与确认指纹。tb workspace brief --journal、--tasks 收发箱、--work 目标简报、--counts-only 分享与 scripts/brief.mjs --only-alerts 巡检。Herdr、Codex 和 Pi 的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
 kind: architecture
 relations:
   related:
@@ -11,6 +11,21 @@ relations:
     - device/device-daemon.mdx
 code:
   paths:
+    - packages/cli/src/commands/facts.ts
+    - packages/cli/src/commands/transfer.ts
+    - packages/cli/src/commands/materialLinks.ts
+    - packages/cli/src/workspace/facts.ts
+    - packages/cli/src/workspace/factsCommon.ts
+    - packages/cli/src/workspace/factsCheckout.ts
+    - packages/cli/src/workspace/factsTasks.ts
+    - packages/cli/src/workspace/factsTopic.ts
+    - packages/cli/src/workspace/factsMcp.ts
+    - packages/cli/scripts/verify-handoff.ts
+    - packages/cli/test/workspaceFacts.test.ts
+    - packages/cli/test/workspaceFactsMcp.test.ts
+    - packages/cli/test/templateFacts.test.ts
+    - packages/cli/test/workspaceTransfer.test.ts
+    - packages/sdk/test/client/workspaceTransfer.test.ts
     - packages/core/src/protocol/workspace.ts
     - packages/core/src/protocol/workspaceText.ts
     - packages/core/src/protocol/openapi.ts
@@ -108,6 +123,17 @@ Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本�
 - 私有快照跨标签共保留最近 512 个会话的最新状态，默认只存标签散列、按标签区分的会话散列、状态和本机接收时间。仅 `record --herdr` 可从本机环境取合法的 `HC_TERMINAL_ID` 作定位提示。忽略事件中的终端地址，不保存原文，不上传网关。
 - 仅 `running` 距上次更新严格超过阈值（默认 30 分钟）才标 `stale`。漏报或静默不能证明卡死，先向原窗口核实进度和网关回执，禁止自动重派。
 
+### 按来源读取事实
+
+管理者模板通过 `tb workspace facts --json` 读取事实。TB 返回观测和用户已作的标注。排序、追问、复盘和验收标准由用户与宿主决定。下方 brief 和巡检脚本保留兼容视图。读取事实不启动模型、派发任务、安装 Hook 或写回来源。
+
+每个 sources 项独立报告 source、observedAt、coverage。快照 history 为 false。完整空集、部分覆盖和读取失败必须区分，不能把 error 当作零条。各源独立观测，不保证同一时刻。参数或清单错误可在采样前停止。`--counts-only` 去掉明细、名称、标识与游标值。
+
+- 默认离线，仅读清单标签下 Hook 最新状态与更新时间，不判断静默。只有显式选择 Git 来源且未选账号或主题时，缺清单可跳过活动。损坏清单仍拒绝。
+- `--work` 列出当前登录的全部可见跟进与判断，unavailable 非零即不完整。`--tasks` 按箱保留 coverage，`--pages` 每箱 1–10 页，默认 1，每页最多 100。仅网络或超时中断保留该箱已读页。合并完全相同的观测，保留不同状态。total 按任务 ID 去重，observations 与 byState 按观测计。两源均跨工作空间。
+- `--journal` 离线读取本工作树已确认 PR。`--github owner/repo` 核对 origin 后用 gh 取 PR 元数据，默认 14 天。只有另加 `--codex` 或 `--agy` 才采样对应索引，输出匹配依据与时间，不输出会话正文。索引覆盖与 pullCoverage 分开，PR 读取失败不能推断索引为空。匹配依据不等于用户确认。
+- `--topic` 核对确切只读命令后非阻塞读取最多 100 条事件元数据。默认从当前尾部起步，`--after` 使用此前位置。只有带位置、无 gap 且未满页才标完整。由消费者保存位置并决定如何恢复缺口。
+
 ### 工作空间简报与快照分享
 
 `tb workspace brief` 沿用 `plan` 的查找规则，从最近的 `.tbconfig` 取标签，默认离线，无需登录或先应用清单。只读快照记录观测时间和本机活动计数，待关注项包括等待输入和静默超过 30 分钟的运行中会话。`stale` 已计入 `running`，不能重复相加。
@@ -195,9 +221,17 @@ CLI 在输出前、[Dashboard 在展示前](../dashboard/canvas-architecture.mdx
 - 记录在项目外的私有配置目录 `workspaces/`，按真实路径散列定位，持锁原子写入。以当前密钥对网关与记录做 HMAC 校验，
   不保存密钥或正文。项目文件过滤器也排除复制进来的工作区记录。
 
+## 批准只读查询
+
+先绑定精确 `tool://名称/命令`。清单 apply 或 bind 只选资源，重复应用同一绑定保留既有批准。用 `tb workspace pin <uri> [--expect <sourceId>]` 预览[真实来源](../protocol/htbp-contract.mdx#工作空间限定调用)。核对后以相同参数追加 `--approve <approval>`。当前登录密钥的 HMAC 覆盖网关、本机绑定 ID、URI、节点和来源。锁内复核绑定 ID 才保存 sourceId。跨身份只传预期来源，各自审批，不传批准码。
+
+`tb workspace call <uri> --expect <sourceId> --args-file args.json` 只调用已批准来源。CLI 的 expect 可省，仍用本机批准值。来源变化重新预览，撤销用 unbind。普通节点权限仍按节点授予，持宽权限凭据者能直接走普通调用。不互信的 worker 需独立身份、受限工具节点和执行环境。
+
+`tb workspace material <uri> --json` 导出[确切材料引用](../protocol/resource-discovery.mdx#同版材料)，接收方绑定同一条目后用 `tb workspace open <file>` 同版读取。CLI 和 stdio 每次复查绑定，不能用绑定父节点替代指定条目。
+
 ## 五个只读工具
 
-`tb workspace mcp` 由宿主通过 stdio 无参数启动，只用当前保存的个人登录。工具输入不接受本机根、密钥、授权标识或会话证明。
+`tb workspace mcp` 默认只暴露下列五项，按需使用保存的个人登录。工具输入不接受本机根、密钥、授权标识或会话证明。
 除 `resources` 外，其余四项也可用同名 `tb workspace` 子命令。
 
 - `resources` 更新本机绑定列表，不返回本机根、密钥、设备登记标识或项目授权标识。列出地址不能证明当前可访问。
@@ -206,6 +240,12 @@ CLI 在输出前、[Dashboard 在展示前](../dashboard/canvas-architecture.mdx
   `tool://` 只取工具契约，其他根节点或 Agent 只返回公开信息，均不触发调用或委托。
 - `ls`、`read`、`grep` 使用实时远端项目的相对路径。只有一个项目可省略目标，多项目须用 `project` 或 CLI 的 `--project` 指定确切设备 URI。
   不能改读本机同名文件或用实时内容绕过[核验评审](../protocol/agent-collaboration.mdx#核验项目评审)的版本冲突。
+
+### 按需扩展 stdio
+
+- `--tools` 增加 call，必须提供 resources 中已批准的 URI、sourceId 和 arguments。`--materials` 增加 material 和 open。模型不能批准、换绑或维护私人关联。单次文本超过 48 KiB 返回错误，不静默截断。
+- `--facts` 增加 facts。`workspaceFactsMcp.test.ts` 覆盖宿主范围固定与迟到响应丢弃。`factsMcp.ts` 在启动时固定清单与活动标签，只有宿主同时指定的 `--work`、`--tasks`、`--journal` 才加入，单独传这些开关拒绝启动。模型只可选 countsOnly，不能指定路径、账号、来源、GitHub、索引或主题。读取前后核对目录实体、清单、已选登录与工作树范围，变化后重新启动。
+- resources 刷新只影响后续请求。在途请求始终以开始时的绑定 ID 为准，精确发现后、派发前及返回时核对，禁止并发刷新把旧请求转到新绑定。
 
 ## 已绑定项目的实时读取
 
@@ -230,6 +270,8 @@ CLI 在输出前、[Dashboard 在展示前](../dashboard/canvas-architecture.mdx
 长进程固定启动目录的真实路径与文件系统身份，目录被替换或改为指向另一已绑定根的链接时，即使刷新也须拒绝。
 启动时未登录可在首次登录后用 `resources` 接入。已选登录后更换网关或密钥须重启服务。绑定无法通过当前身份校验时，保留 stdio 供诊断，恢复原登录后重试。反复刷新不能切换身份。
 读取前后核对本机记录 ID，运行中解绑或变更时丢弃迟到响应。主动调用 `resources` 后再按新列表选择。
+
+`pnpm --dir packages/cli verify:handoff` 重建 CLI，用回环网关、合成上游和隔离登录核对同名来源冲突、真实 stdio 查询、事实、输入与成果交接、私人关联、内容覆盖和重挂载拒绝。
 
 `verify-project.ts` 用 SDK 从子目录启动真实 stdio 子进程，核对五个工具、Context 和 Skill、远端读搜及解绑后拒绝读取。
 用不同内容的本机同名文件检查误读。另用已安装的 CLI 与真实宿主验证根目录、子目录、兄弟目录、嵌套 Git 和运行中增删绑定。
