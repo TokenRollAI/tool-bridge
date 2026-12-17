@@ -11,6 +11,7 @@ import { workspaceCommand } from './commands/workspace'
 import { activityCommand } from './commands/activity'
 import { discoverCommand } from './commands/discover'
 import { feedbackCommand } from './commands/feedback'
+import { harnessCommand } from './commands/harness'
 import { connectCommand } from './commands/connect'
 import { projectCommand } from './commands/project'
 import { skillCommand } from './commands/skillhub'
@@ -78,6 +79,7 @@ export function buildProgram() {
   program.addCommand(discoverCommand())
   program.addCommand(workspaceCommand())
   program.addCommand(activityCommand())
+  program.addCommand(harnessCommand())
   program.addCommand(agentCommand())
   program.addCommand(delegateCommand())
   program.addCommand(taskCommand())
