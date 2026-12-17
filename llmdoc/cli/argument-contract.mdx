@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 tb workspace links、--inputs、--artifacts、Commander 全局参数、activity 启动、tb activity hooks、record --history、sessions --older-than、history --kind 与 --offset、tb join、tb device invite、非交互确认、tb workspace brief --journal、tb work discover --github、--pr-titles、tb work remember、tb work journal、tb work forget、track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
+description: tb CLI 参数与返回契约，含 tb workspace links、--inputs、--artifacts、Commander 全局参数、tb harness doctor 退出码、tb harness install/repair/uninstall 与 --approve、harness run/export、--announce-only、--no-announce、tb activity announce、activity 启动、tb activity hooks、agy 原生回包、record --history、sessions --older-than、history --kind 与 --offset、tb join、tb device invite、非交互确认、tb workspace brief --journal、tb work discover --github、--pr-titles、tb work remember、tb work journal、tb work forget、track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
 kind: guide
 relations:
   requires:
@@ -51,6 +51,20 @@ code:
     - packages/cli/test/journal.test.ts
     - packages/cli/src/commands/watch.ts
     - packages/cli/src/commands/workspace.ts
+    - packages/cli/src/commands/harness.ts
+    - packages/cli/src/harness/adapter.ts
+    - packages/cli/src/harness/manage.ts
+    - packages/cli/src/harness/temporary.ts
+    - packages/cli/test/harnessManage.test.ts
+    - packages/cli/test/harnessTemporary.test.ts
+    - packages/cli/scripts/verify-harness.ts
+    - packages/cli/src/activity/input.ts
+    - packages/cli/src/activity/historyTypes.ts
+    - packages/cli/test/activityHooks.test.ts
+    - packages/cli/src/activity/announce.ts
+    - packages/cli/test/activityAnnounce.test.ts
+    - packages/cli/test/harnessStart.test.ts
+    - packages/cli/test/activityAgy.test.ts
     - packages/cli/src/commands/activity.ts
     - packages/cli/src/commands/activityHooks.ts
     - packages/cli/src/commands/activityQueries.ts
@@ -136,7 +150,7 @@ CLI 是公共控制面,不是 API 的宽松包装。修改命令时同时检查�
 
 - 同名参数必须同义;不同语义使用不同名称。
 - 全局参数在 root、group、leaf 三个位置都应可解析,不能依赖 Commander 的偶然继承行为。
-- 为降低每次 Hook 的启动开销，`main.ts` 用共享的 `root.ts` 让 Commander 先解析全局选项值和 `--`，仅首个操作数为 `activity` 时单独装配该命令，其余路径动态加载完整命令树。预解析会修改根对象，正式 `parseAsync` 须用新根。保持 `cliError.ts` 独立，避免本机成功路径经错误处理加载 HTTP 客户端。改动时用实际 `runMain` 覆盖三种参数位置。
+- 为降低每次 Hook 的启动开销，`main.ts` 用共享的 `root.ts` 让 Commander 先解析全局选项值和 `--`，仅首个操作数为 `activity` 时单独装配该命令，其余路径动态加载完整命令树。预解析会修改根对象，正式 `parseAsync` 须用新根。保持 `cliError.ts` 独立，避免本机成功路径经错误处理加载 HTTP 客户端。仅请求声明的 SessionStart 才动态加载 `activity/announce.ts` 及其清单依赖。改动时用实际 `runMain` 覆盖三种参数位置。
 - 未知参数、缺值和多余位置参数必须失败,退出码与 stderr 保持可脚本化。
 - 互斥、依赖、默认值和枚举在解析层显式表达;不要把非法组合静默改写。
 - 密钥只从专用 secret 流程进入,不保留隐藏的旧 flag,也不把明文带入普通资源命令。
@@ -261,7 +275,7 @@ Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显�
 `tb workspace init` 离线创建模板，`plan --json` 预览[工作空间清单](workspace.mdx#从共享清单到本机绑定)。核对目录、登录和资源后，`apply --approve` 只接受本次预览的非空 `approval`，不能用通用确认参数代替。
 `tb workspace brief` 默认按清单标签离线生成[简报](workspace.mdx#工作空间简报与快照分享)。`--journal` 追加本工作树已确认的 PR 引用，仍可离线。`--work` 读取当前登录的跟进目标，`--tasks` 读取收发箱，三个选项可独立或组合使用。`--counts-only` 可独立使用，`--pages` 必须配合 `--tasks`，越界或缺少依赖时在联网前拒绝。两箱中任一读取失败或游标循环时返回 `unavailable`。正常分页未读完时仍返回已加载项的统计，检查 `tasks.more` 和 `tasks.counts.unresolved` 判断覆盖范围。
 
-`tb workspace bind` 把共享项目或资源 URI 关联到本机目录。现有 Codex 或 Pi 通过[工作区只读工具](workspace.mdx)使用它们。
+`tb workspace bind` 把共享项目或资源 URI 关联到本机目录。已接入的宿主通过[工作区只读工具](workspace.mdx)使用它们。
 CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目相对路径，`unbind` 仅移除当前目录自己的关联。
 清除子目录关联后可能继承父目录，先核对生效根和项目。实时[目录分页与按行续读](workspace.mdx#已绑定项目的实时读取)分别核对目录及文件版本。
 `tb workspace mcp` 只接受非交互式标准输入，不传认证或输出选项。它与 `tb task mcp` 的启动错误均走 stderr，stdout 留给协议。
@@ -269,11 +283,27 @@ CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目�
 
 另开具备已授权编辑或执行能力的 Pi 用 `tb project open`。核验评审始终使用原领取会话及版本。
 
+### tb harness 接入宿主
+
+`tb harness ls` 列出 Codex、Claude Code、Pi 和 Antigravity CLI（`agy`）的程序和本机管理状态。`doctor [host]` 复核配置、启动器与留存观测。两者按 `--scope global|project` 查询，默认全局。PATH 探测不执行宿主，配置生效还需重启并通过宿主信任检查。
+
+`tb harness doctor` 先输出报告。任一已管理角色缺少宿主程序或状态不是 `configured` 时退出码为 1，`--json` 同样适用。脚本须同时查看退出码和各项状态，不能只看 `blocked`。未管理的宿主缺少程序或尚无历史观测本身不算故障。
+
+- `install <host>` 安装或更新所选功能。未选功能时默认采集本机活动并在会话开始时声明清单。单独指定 MCP 功能只配置 MCP。两者都要时显式用 `--activity --mcp`。`--project <公开别名>`、`--herdr`、`--context` 都会开启活动采集。项目范围用 `--scope project`，别名不改变范围。`--workspace` 指定本机标签，默认用项目清单名，没有清单或全局安装时用 `coding`。全局 Hook 可能采集多个项目并共用标签，安装前核对覆盖范围。
+- `install` 和 `run` 选用活动接入时默认调用 `activity record <标签> --history --source <宿主> --announce`。`--no-announce` 仅关闭启动提示。`--announce-only` 改为只在 SessionStart 声明，不写快照或历史。可搭配 MCP，不能与 `--activity`、`--herdr`、`--context`、`--project` 或 `--no-announce` 同用。只声明与常规采集共用 `activity` 角色。同宿主同角色切换全局与项目范围前先卸载原范围的配置。
+- `--mcp` 默认提供五项只读操作。`--tools`、`--materials`、`--history` 都会启用 MCP 并分别增加已批准查询、材料读取或本机历史读取。Harness 的 `--history` 是布尔开关，仅在项目上下文且标签匹配 `.tbconfig` 时换成 `workspace mcp --history <标签>`。`--history-context` 还要求 `--history`。读取已有摘录和写入新摘录分别授权。详见[按需扩展 stdio](workspace.mdx#按需扩展-stdio)。
+- `repair`、`uninstall` 默认处理该宿主在所选范围内已管理的两类配置，可用 `--activity` 或 `--mcp` 限定。三种写操作均可用 `--all` 代替单个宿主，安装选 PATH 中发现的宿主，修复与卸载按本机记录选取。`install --all` 补齐缺项并保留各宿主已管理角色的采集与授权选择。更改已有选项须点名单个宿主。安装与修复要求宿主仍可找到，卸载允许程序已移除。
+- 先用 `--dry-run` 预览，核对路径、启动命令与范围。交互终端可直接确认，非交互或 `--json` 须去掉 `--dry-run` 并按原选项加 `--approve <摘要>` 才写入。冲突阻断整批，旧摘要失效后重新预览。参见[配置归属与恢复](workspace.mdx#宿主配置归属与恢复)。
+- `tb harness run <host> [选项] -- [宿主参数...]` 沿用项目上下文，先加 `--dry-run` 查看原生覆盖参数，省略它会直接在当前终端启动宿主。Codex 用 `-c`，Claude 用 `--settings`、`--mcp-config`，Pi 仅支持用 `-e` 加载临时活动扩展。Pi 临时 MCP 与 agy 临时接入均拒绝，可改用项目安装。宿主仍可加载已有配置、使用登录和产生模型费用。临时启动不改持久设置，会拒绝冲突的原生配置、目录和信任覆盖参数。`--json` 仅配合预览使用。
+- `tb harness export` 仅打印版本 1 JSON。第三方适配器直接按 `command` 与 `args` 传 argv，不经 Shell。按 `activity.stdin` 示例将一条 JSON 事件送至 generic 记录器的标准输入，或用 `mcpServers.tb_workspace` 启动 stdio。默认通用事件不带声明，`export --announce-only` 给出 SessionStart 输入样例。导出不执行命令，也不写宿主文件。
+
 ### 本机活动命令
 
-`tb activity record <标签>` 从 stdin 接收单个 Hook 或 `{session,state}` JSON（64 KiB、3 秒上限），成功时静默，失败不回显输入。默认只更新 [report 快照](workspace.mdx#管理者模板与本机巡检)。仅显式加布尔开关 `--history` 才接受 `--source`（默认 generic）、`--project` 和 `--context`。[MCP 的 `--history <workspace>` 则必须显式提供标签](workspace.mdx#按需扩展-stdio)。
+`tb activity record <标签>` 从 stdin 接收单个 Hook 或 `{session,state}` JSON（64 KiB、3 秒上限），失败不回显输入。默认只更新 [report 快照](workspace.mdx#管理者模板与本机巡检)。仅显式加布尔开关 `--history` 才接受 `--source`（codex、claude、agy、pi，默认 generic）、`--project`、`--context` 和 `--announce`。成功时仅已请求的启动声明和原生 agy 回包使用 stdout，其余静默。
 
-- `tb activity hooks <标签> --source codex|claude` 只打印含历史记录命令的 JSON。宿主会用 Shell 执行，标签须符合清单命名约束，项目须为公开别名，只接受固定 `tb` 或以 `/tb` 结尾、无空白和 Shell 语法的规范 POSIX 绝对路径。安装者核实可信路径。其他宿主可用通用 stdin 事件，来源名不代表有专用适配器。
+- `tb activity announce --source <宿主>` 仅读取合法 SessionStart，不接受通用状态或其他事件，不调用记录器。`record --history --announce` 先记录，再仅对 SessionStart 返回[工作空间声明](workspace.mdx#sessionstart-工作空间声明)。手动生成的 `activity hooks` 也须显式加 `--announce` 才启用。
+- `tb activity hooks <标签> --source codex|claude|agy` 只打印含历史记录命令的 JSON。宿主会用 Shell 执行，标签须符合清单命名约束，项目须为公开别名，只接受固定 `tb` 或以 `/tb` 结尾、无空白和 Shell 语法的规范 POSIX 绝对路径。安装者核实可信路径。Pi 用[独立活动扩展](workspace.mdx#原生宿主活动)，其他宿主可用通用 stdin 事件。
+- agy 的 `hookEventName` 与 `conversationId` 仅由 `--source agy` 接受。与 `hook_event_name`、`session_id` 或通用状态混传会拒绝。升级后，原先给 `--source agy` 传 `hook_event_name` 的脚本须改用原生格式或通用状态。除启动声明外，原生 Stop 返回 `{"decision":"stop"}`，其余返回 `{}`，保持宿主权限判断和工具结果。
 - `sessions <标签>` 按保留范围的最后状态筛选。`--state waiting` 查等待，`--older-than 3d` 查最后观测严格早于三天前的所有状态，与 `--since` 互斥。`stateSince` 取连续同状态的最早保留观测，可早于查询窗口。
 - `history <标签> --kind PermissionRequest` 查曾请求授权的事件。事件数按匹配项统计，`counts.byState` 按命中会话的最后状态统计。`--session` 接受完整散列或至少 12 位小写十六进制前缀，先在本标签全部保留会话中判歧义，再筛项目、来源、事件、时间和页。只有指定单会话才可加 `--context` 读取[已保存的摘录](workspace.mdx#hook-活动历史与单会话摘录)。
 - 两个查询都可按 `--project` 和 `--source` 筛选，按本机接收顺序从新到旧，`--since` 含下界。`--limit` 默认 50、最多 200，按 `hasMore` 和 `nextOffset` 用 `--offset` 续页（起点为 0）。跨页新增事件会移动位置，分页与保留截断分开判断。统计覆盖所有匹配项。`--counts-only` 不接受分页或摘录选项。

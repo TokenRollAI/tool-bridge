@@ -1,5 +1,5 @@
 ---
-description: "工作空间 tb workspace facts、来源覆盖 coverage、pin --expect、只读 MCP --tools --materials --facts、.tbconfig、SDK isSensitiveWorkspaceText、tb workspace init/plan/apply 与 bind、管理者模板、Codex 和 Claude Hook 活动历史、tb activity sessions/history、权限等待、静默、activity_sessions、activity_history 和 --history-context。工作线索发现 tb work discover、GitHub PR 与 Codex/agy 会话索引、分支匹配、SDK parseWorkDiscovery、本机 journal 与确认指纹。tb workspace brief --journal、--tasks 收发箱、--work 目标简报、--counts-only 分享与 scripts/brief.mjs --only-alerts 巡检。Herdr、Codex 和 Pi 的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
+description: "工作空间 tb workspace facts、来源覆盖 coverage、pin --expect、只读 MCP --tools --materials --facts、.tbconfig、SDK isSensitiveWorkspaceText、tb workspace init/plan/apply 与 bind、管理者模板、SessionStart 工作空间声明、additionalContext、injectSteps、tb harness 宿主配置归属、跨范围冲突、预览指纹、漂移修复、卸载与升级，Codex 和 Claude Hook、agy PreInvocation、Pi 活动扩展和历史、tb activity sessions/history、权限等待、静默、activity_sessions、activity_history 和 --history-context。工作线索发现 tb work discover、GitHub PR 与 Codex/agy 会话索引、分支匹配、SDK parseWorkDiscovery、本机 journal 与确认指纹。tb workspace brief --journal、--tasks 收发箱、--work 目标简报、--counts-only 分享与 scripts/brief.mjs --only-alerts 巡检。Herdr、Codex 和 Pi 的 tb_workspace 只读 MCP、嵌套 Git 边界、解绑继承与 /~workspace 分页。"
 kind: architecture
 relations:
   related:
@@ -51,6 +51,24 @@ code:
     - packages/cli/test/journal.test.ts
     - packages/cli/test/journalGithub.test.ts
     - packages/cli/test/journalLocal.test.ts
+    - docs/workspace/harness.md
+    - packages/cli/src/commands/harness.ts
+    - packages/cli/src/harness/adapter.ts
+    - packages/cli/src/harness/edit.ts
+    - packages/cli/src/harness/files.ts
+    - packages/cli/src/harness/manage.ts
+    - packages/cli/src/harness/temporary.ts
+    - packages/cli/src/harness/pi.ts
+    - packages/cli/scripts/verify-harness.ts
+    - packages/cli/scripts/verify-pi-activity.ts
+    - packages/cli/test/harnessEdit.test.ts
+    - packages/cli/test/harnessManage.test.ts
+    - packages/cli/test/harnessTemporary.test.ts
+    - packages/cli/test/harnessPi.test.ts
+    - packages/cli/src/activity/announce.ts
+    - packages/cli/test/activityAnnounce.test.ts
+    - packages/cli/test/harnessStart.test.ts
+    - packages/cli/test/activityAgy.test.ts
     - docs/workspace/hook-history.md
     - packages/cli/src/commands/activity.ts
     - packages/cli/src/commands/activityHooks.ts
@@ -126,6 +144,34 @@ Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本�
 
 确认码只覆盖本机预览，远端登记身份和项目授权在应用时核实。绑定 Agent 地址不会登记身份、开会话或发起委托，实际[登记与协作](../protocol/agent-collaboration.mdx)须另获授权。
 
+## 宿主配置归属与恢复
+
+[`tb harness`](argument-contract.mdx#tb-harness-接入宿主) 管理本机启动配置。全局根是物理 HOME，项目根取最近清单所在目录，缺清单时用当前物理目录。无效清单阻止安装和修复，查询与卸载可退回当前物理目录，须在原安装根执行。全局配置可分别由 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`PI_CODING_AGENT_DIR` 指定绝对目录，项目范围忽略这些覆盖。只在可信目录安装，项目文件可能被 Git 跟踪。启动命令固定当前独立程序或 Node 与 CLI 入口的真实路径，跨机复制不能保证可用。命令 Hook 要求 POSIX 且每个词可安全交给 Shell，Pi 扩展和 MCP 直接传 argv。
+
+| 宿主 | 活动采集 | 工作空间 MCP |
+| --- | --- | --- |
+| Codex | `.codex/hooks.json` 的事件数组 | `.codex/config.toml` 带起止标记的 `mcp_servers.tb_workspace` |
+| Claude Code | 全局 `.claude/settings.json`，项目 `.claude/settings.local.json` | 全局 `.claude.json`，项目 `.mcp.json` |
+| Pi | 全局 `.pi/agent` 或项目 `.pi` 下的 `extensions/tb-activity.js` | 全局 `.pi/agent/mcp.json`，项目 `.pi/mcp.json`，均用 direct |
+| agy | 全局 `.gemini/config` 或项目 `.agents` 下的 `hooks.json`，顶层 `tb_workspace` | 同目录的 `mcp_config.json` |
+
+同一 CLI 配置目录中，按宿主和角色检查跨范围冲突。`install` 和 `repair` 遇到另一范围已管理的同一角色就阻断，避免重复采集和授权重叠。仅声明与常规采集都占用 `activity`，`mcp` 独立。例如全局 Codex 已采集时，可为项目单独配置 MCP，但项目仅声明也会冲突。切换范围先在原范围卸载对应角色，从项目转全局时要逐一核对同宿主的所有项目记录。
+
+1. CLI 配置目录的私有 `harness/` 记录按范围、物理根和宿主区分，活动与 MCP 各自保存路径、原先是否存在、选项、启动器和片段摘要。没有记录时即使内容完全一致也拒绝认领。手工安装的同名 MCP 和旧 Hook 须先核对归属。普通预览只展示目标和 TB 的调用信息，不输出原文件、差异正文或私有记录。
+2. `edit.ts` 用 jsonc-parser 做局部编辑，拒绝重复键和无法安全移除的片段。用 smol-toml 校验添加和去掉标记块后的语义，避免误删用户表项。Pi 专属文件按全文核验。对原有 JSON/JSONC 文件，纯插入且原先没有托管条目时只存插入区间和前后摘要，不备份用户配置。卸载时若文件仍匹配安装后摘要，逆序删除插入区间并核对原文摘要。后续另有编辑或无法按区间还原时，仅移除核验通过的托管片段。卸载保留无关项、可能原有的空容器和历史，只有安装新建且仍是原生成内容的文件才整份移除。
+3. `manage.ts` 把操作、范围、根目录实体、所选配置与变更前后内容绑定到预览摘要，应用前及持锁后重新规划。`files.ts` 检查路径、链接、权限与文件身份，逐文件复查并原子替换。宿主文件限 8 MiB，安装记录写入限 128 KiB。批次失败时逆序恢复仍与本次输出一致的文件。外部改写、恢复失败或进程崩溃均可能留下部分变更，先用同范围 `doctor` 核查，切勿用旧副本整批覆盖。
+4. `repair` 可补缺失项，沿用记录中的能力，使用当前 CLI 启动器。宿主配置目录改变需先恢复原路径，用户改动托管内容或适配器已不能重建原摘要时停止。升级前保留原 CLI，必要时先用原版本核对并卸载，再用新版本预览安装。配置正确、启动器可用和收到事件是不同证据。`doctor` 的活动统计按标签、来源和项目别名查留存历史，不能证明当前窗口在线。
+
+临时启动另查全局配置和从当前物理目录到首个 Git 根的项目层。Pi 同时检查自动发现目录和 settings.json 中显式加载的活动扩展。遇到同名服务、重复采集器、Codex TOML 中同事件数组或无法安全解析的相关设置时拒绝覆盖。不要把项目 Hook 复制进命令行参数，这会改变宿主对来源和信任的判断。已有设置交给宿主加载。Pi 临时扩展用私有目录写入，转发中断和终止信号，子进程退出后清理临时目录。
+
+### SessionStart 工作空间声明
+
+[启动声明](argument-contract.mdx#本机活动命令)让宿主知道原工作目录有资源清单。提示会进入模型上下文，内容只代表项目声明，不能证明资源已绑定、可访问或获准应用。即使全局安装，提示也按**本次会话目录**查找，记录活动仍沿用安装时固定的标签，两者可以不同。
+
+- 仅启用声明的 SessionStart 可用宿主传入的绝对 `cwd` 查找清单。缺省用当前进程目录，显式空值、相对路径或控制字符跳过声明。目录不写入活动记录。沿用 `findManifest` 的物理目录、最近清单与 Git 边界，缺清单不声明，校验失败只给固定警告。无须读取登录、绑定或确认码，不联网，也不执行 plan、apply 或 bind。
+- `activity/announce.ts` 仅给出经筛查的标签、总数、分类型计数和至多三个格式受限的资源名样例。标签与名称都按不可信数据处理。省略选择器、路径、自由文本和原始 URI。超过 512 字符先省略样例，保留核对绑定、权限及显式授权提示。
+- Codex 与 Claude Code 用 `hookSpecificOutput.additionalContext`，agy 用 `injectSteps` 中的系统消息，generic 与 Pi 收到 `{message}`。Pi 仅向仍匹配的会话发送隐藏的下一轮消息，不触发新回合。无声明时 agy 仍返回 `{}`。仅声明模式不产生可供 doctor 核对的活动观测。
+
 ## 管理者模板与本机巡检
 
 模板的 `tb-manager` 提供离线演练和分工指引。Codex 项目角色和 Claude 插件角色用于分工，权限仍由宿主与各自登录限制。`init` 不修改宿主设置。审查模板和 `tb` 路径后，可在模板根显式运行 `claude --plugin-dir ./adapters/claude`，本次加载角色、只读 MCP 和五个只更新快照的 Hook。
@@ -139,10 +185,16 @@ Herdr 或原启动器管理窗口，宿主的文件和 Shell 工具仍操作本�
 
 代码窗口留在原目录，无需另放清单。同一管理范围共用管理目录的标签，每个项目选不同公开别名。用 [tb activity hooks](argument-contract.mdx#本机活动命令) 生成、审阅后按项目合并。避免与模板插件重复采集。`record --history` 同步刷新快照，两处都用标签、来源、别名（缺省为空）、原会话 ID 的散列。旧快照只按标签和原 ID 散列。切换采集模式不会自动合并或移除旧快照，也不会回填历史。同一窗口可能在 `report` 中出现两条记录。项目筛选不隔离权限，同一系统用户下的进程仍可读取本机记录。
 
-- 历史默认只保存元数据，包括会话散列、来源、项目、事件类型、状态、接收时间及可用工具名，终端提示仍须 `--herdr`。来源与项目来自命令，忽略载荷指定的工作目录、终端地址和时间，不打开会话文件。按 Herdr 终端号回查前须核对窗口与任务，不能据此联系或恢复。
+- 历史默认只保存元数据，包括会话散列、来源、项目、事件类型、状态、接收时间及可用工具名，终端提示仍须 `--herdr`。来源与项目来自命令，不保存载荷指定的工作目录、终端地址和时间，不打开会话文件。按 Herdr 终端号回查前须核对窗口与任务，不能据此联系或恢复。
 - 写入端另加 `--context` 才能保留请求、停止时末次回复或通用 `note` 的短摘录（最多 320 个 UTF-16 码元），以及工具或授权事件中 `tool_input.file_path` 的非隐藏末段。先筛查完整字段再截短，疑似敏感则整项丢弃。筛查会漏检，明文只作私有线索。普通历史、会话列表、计数、facts 和 brief 均不返回摘录或文件名。
 - `activity/history-<标签散列>.json` 每标签最多 4096 条、2 MiB，保留最近 30 天（含边界）。读取不建目录、不改文件，过期记录在读时过滤，下次写该标签历史才裁掉。早期记录被舍弃时 `coverage.truncated` 为真。文件缺失按空处理，损坏、越界、标签不符或私有文件检查失败则报错。
 - 写入与清除共用 `sessions.json` 的锁。先校验两份数据，再逐文件原子替换。历史写失败时尝试恢复快照，进程崩溃仍可能留下不一致。清除只删该标签的历史文件，删除数含尚未裁掉的过期事件，保留快照和采集配置。
+
+### 原生宿主活动
+
+- Codex、Claude Code 与 Antigravity CLI 共用 `nativeHooks`。前两者按 `hooks[event]` 追加条目。agy 的 SessionStart、PreInvocation、Stop 直接挂命令数组，工具事件才用 matcher 和 hooks。按 `conversationId` 单独记录子会话，忽略根会话 ID。PreInvocation 保留独立事件名并标运行，PostToolUse 的非空 error 计为 PostToolUseFailure，仅取经筛查的 `toolCall.name`。Stop 在 `fullyIdle=false` 时仍标运行。仅 `--context` 且 `invocationNum=0` 才尝试摘录 `lastUserInput`。不读 transcript，不留参数、结果或错误正文。[输入分流与回包](argument-contract.mdx#本机活动命令)须保持向后兼容。
+- Pi 活动扩展由 CLI 生成，独立于收件箱提醒和远程项目插件。按会话 ID 串行排队给 `activity record --history --source pi`。UI 提示未关闭时，每次工具调用或回合结束后都恢复等待状态。提示关闭时按宿主状态恢复运行或空闲。以 `agent_settled` 区分停止与中断，避免自动重试期间过早报停。切换会话与关停只结束一次，reload 不报结束。子进程仅传 HOME、XDG_CONFIG_HOME 和显式选择的 Herdr 终端提示。仅 `--context` 允许传用户提示和末次助手文本，超大正文舍弃，工具只传名称和成败。队列有界，子进程失败可能漏报，不能让采集阻塞宿主或转发子进程错误正文。
+- 同一标签的历史按完整事件数组严格校验。先升级共享该目录的写入端、查询端和常驻 MCP，再启用 Pi 或 agy。旧版遇到未知的 `pi` 来源或 `PreInvocation` 可能拒读、拒写整份标签历史。降级前核对兼容性，勿用 clear 排错。
 
 ### 按来源读取事实
 
@@ -223,7 +275,7 @@ CLI 在输出前、[Dashboard 在展示前](../dashboard/canvas-architecture.mdx
 
 ## 一次配置与日常读取
 
-在宿主机用同一份 `tb login` 档案配置选定宿主。Codex 用 `codex mcp add tb_workspace -- tb workspace mcp`，Pi 用 `pi mcp add tb_workspace --exposure direct -- tb workspace mcp`。若 Codex 未继承自定义配置目录，在 `--` 前加 `--env XDG_CONFIG_HOME="$XDG_CONFIG_HOME"`，不传密钥。
+在宿主机用同一份 `tb login` 档案配置选定宿主。可用[宿主配置管理](#宿主配置归属与恢复)或手动接入，避免重复。手动配置时 Codex 用 `codex mcp add tb_workspace -- tb workspace mcp`，Pi 用 `pi mcp add tb_workspace --exposure direct -- tb workspace mcp`。若 Codex 未继承自定义配置目录，在 `--` 前加 `--env XDG_CONFIG_HOME="$XDG_CONFIG_HOME"`，不传密钥。
 应用清单或手动执行 `tb workspace bind bridge context://notes/plan.md skill://team/review` 后，从绑定根或子目录启动宿主。已有窗口调用 `tb_workspace` 的 `resources` 刷新地址。没有该服务时，在同一目录用 `tb workspace show --json`。两者只查本机关联，CLI 另显示根目录，读取前须核对参数或环境变量是否覆盖了宿主所用的网关和身份。
 
 ## 绑定与目录边界
@@ -298,6 +350,10 @@ CLI 在输出前、[Dashboard 在展示前](../dashboard/canvas-architecture.mdx
 `pnpm --dir packages/cli verify:handoff` 重建 CLI，用回环网关、合成上游和隔离登录核对同名来源冲突、真实 stdio 查询、事实、输入与成果交接、私人关联、内容覆盖和重挂载拒绝。
 
 在 CLI 包内运行 `pnpm verify:activity`，用临时目录和构建产物重放 Hook，核对等待解除、真实 stdio 摘录权限、清单变更拒读及清除后快照。指定 `TB_VERIFY_BINARY` 可复验独立版。
+
+`pnpm verify:harness` 在隔离目录用占位宿主和构建产物演练四种全局安装、仅声明、重装、修复和卸载，再通过项目 Codex 配置里的实际 Shell 命令核对启动声明、活动标签与 MCP 历史范围。该脚本不验证真实宿主的信任选择。
+
+`pnpm verify:pi-activity` 在隔离目录用真实 Pi 离线 RPC 加载扩展和本地确认命令，核对等待、取消提示、切换会话与结束顺序，不发起模型调用。
 
 `verify-project.ts` 用 SDK 从子目录启动真实 stdio 子进程，核对五个工具、Context 和 Skill、远端读搜及解绑后拒绝读取。
 用不同内容的本机同名文件检查误读。另用已安装的 CLI 与真实宿主验证根目录、子目录、兄弟目录、嵌套 Git 和运行中增删绑定。
