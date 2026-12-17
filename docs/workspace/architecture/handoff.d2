@@ -1,0 +1,35 @@
+shape: sequence-diagram
+classes: {
+  actor: {
+    style.fill: "#EFF7F2"
+    style.stroke: "#39825D"
+    style.font-color: "#104B33"
+    style.bold: true
+  }
+  service: {
+    style.fill: "#F1F5F9"
+    style.stroke: "#63778C"
+    style.font-color: "#1E354B"
+    style.bold: true
+  }
+}
+user: "管理 Agent" {class: actor}
+tb: "TB 网关" {class: service}
+worker: "执行 Agent" {class: actor}
+source: "工具与资料来源" {class: service}
+
+user -> tb: "提交接收人、任务、输入版本"
+tb -> user: "返回任务 ID"
+worker -> tb: "以自己的身份领取"
+tb -> worker: "返回任务和引用，权限不转交"
+worker -> tb: "请求资料版本和已绑定命令"
+tb -> source: "校验当前权限和实际目标后读资料、调用工具"
+source -> tb: "返回内容版本和执行结果"
+tb -> worker: "返回可核实的证据"
+worker -> worker: "宿主生成报告"
+worker -> tb: "写入获准的报告目录"
+tb -> worker: "返回成果引用和版本"
+worker -> tb: "提交回执，关联成果版本"
+user -> tb: "按自己的权限查回执和成果"
+tb -> user: "返回同版报告或说明不可读"
+user -> user: "宿主独立复核"

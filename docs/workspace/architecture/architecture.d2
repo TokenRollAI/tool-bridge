@@ -1,0 +1,59 @@
+direction: down
+classes: {
+  shell: {
+    style.fill: "#F3F6FA"
+    style.stroke: "#94A5BB"
+    style.border-radius: 14
+    style.font-color: "#223249"
+    style.bold: true
+  }
+  box: {
+    style.fill: "#FFFFFF"
+    style.stroke: "#63778C"
+    style.border-radius: 9
+    style.font-color: "#132739"
+    style.font-size: 17
+  }
+  agent: {
+    style.fill: "#F1F8F4"
+    style.stroke: "#39825D"
+    style.border-radius: 10
+    style.font-color: "#104B33"
+    style.font-size: 17
+  }
+  route: {
+    style.font-size: 15
+    style.stroke: "#455B74"
+    style.font-color: "#2E455F"
+    style.stroke-width: 2
+  }
+}
+host: "宿主层   ·   谁来做，如何判断" {
+  class: shell
+  manager: "管理 Agent\n目标、判断、复盘" {class: agent}
+  worker: "任意 worker\n执行与独立复核" {class: agent}
+  manager -> worker: "宿主按需分工" {class: route}
+}
+tb: "Tool Bridge   ·   能力与事实" {
+  class: shell
+  access: "接入与工作空间\nCLI、Dashboard、SDK、MCP" {class: box}
+  bind: "资源解析与权限核验\n主体、位置、操作、版本" {class: box}
+  invoke: "工具调用\n命令契约与执行回执" {class: box}
+  content: "上下文与文件\n按版本读写，关联成果" {class: box}
+  event: "事件与协作\n游标、委托、回执" {class: box}
+  access -> bind: "提交请求和身份" {class: route}
+  bind -> invoke: "调用确定的命令" {class: route}
+  bind -> content: "解析已授权引用" {class: route}
+  bind -> event: "订阅或提交状态" {class: route}
+}
+providers: "执行位置与数据源   ·   谁持有原始数据" {
+  class: shell
+  adapters: "设备或服务端适配器\nCLI / MCP / HTTP" {class: box}
+  files: "原目录、Context、Store\n本机磁盘或私有对象桶" {class: box}
+  inputs: "事件来源与任务参与方\nHook、邮箱、消息、代码平台" {class: box}
+}
+host.manager <-> tb.access: "选范围，取事实，提交明确动作" {class: route}
+host.worker <-> tb.access: "用自己的身份取资料并交付" {class: route}
+tb.invoke <-> providers.adapters: "结构化参数与结果" {class: route}
+tb.content <-> providers.files: "取内容或存成果" {class: route}
+tb.event <-> providers.inputs: "事件通知与状态记录" {class: route}
