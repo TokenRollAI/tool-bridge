@@ -8,7 +8,7 @@
 
 | 想做的事 | 现在怎么做 | 还需要什么 |
 | --- | --- | --- |
-| 在原目录打开任意 Agent | 新目录用 `tb workspace init manager`，已有目录用 `--config-only`。CLI 或 MCP 按登录和目录读取已绑定资源 | 接入取决于宿主是否允许 CLI、工具或 stdio MCP。Codex 子代理、Claude Code 插件有模板，未实现 Dots 或 agy 专属适配 |
+| 在原目录打开任意 Agent | 新目录用 `tb workspace init manager`，已有目录用 `tb workspace init . --config-only`。CLI 或 MCP 按登录和目录读取已绑定资源。模板附带 Codex 子代理和 Claude Code 插件 | Codex、Claude Code、Pi 和 agy 可用 [`tb harness`](harness.md) 接入。其他宿主可按支持范围选择 CLI 或 stdio MCP，尚无 Dots 专属适配 |
 | 给多个 worker 同一份材料 | 在工作空间页组合工具、Context 文档、Skill、设备项目与协作者，导出 JSON。各端预览、确认并应用自己的绑定 | 声明可由 Git 共享。各端需要各自的凭据和授权。没有自动同步、在线命名工作空间和远程撤销本机绑定 |
 | 让自己的 Agent 读取事实 | `tb workspace facts --json` 读取本机活动。可分别选择任务、个人跟进、GitHub、Codex 或 agy 索引、本机记录和 Topic，查看各来源覆盖范围。可用 `--counts-only` 只取计数 | 没有清单的工作树只能显式读 Git 相关来源。事件游标由宿主保管，缺口不能当成没有活动。MCP 只开放启动时选定的来源 |
 | 换身份后核对同一项工具 | 网关统一发现 MCP、HTTP、插件与获准的设备命令。工作空间用 `pin` 和 `call` 指定确切来源，网页可查看实际节点、参数和试查结果 | 首版限定 HTTP GET 和设备结构化只读命令。来源指纹无法证明实际登录的上游账号或 CLI 二进制，不能自动替换同名工具 |

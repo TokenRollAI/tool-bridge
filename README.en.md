@@ -124,8 +124,9 @@ CLI 0.46.0 can create a self-contained [starter folder](packages/cli/examples/ma
 tb workspace init manager
 cd manager
 node scripts/brief.mjs --demo
-tb workspace facts --json
 ```
+
+To check real local activity for the workspace label, run `tb workspace facts --json` separately.
 
 Open the folder in your usual agent. For existing projects, use **工作空间** in Dashboard 0.41.0 to select visible resource URIs, save the downloaded file as `.tbconfig`, then run `tb workspace plan`. Review the directory, gateway, and addresses before using the printed apply command. Each worker uses its own login. Bindings do not grant access.
 
