@@ -1,10 +1,11 @@
 ---
 description: >-
-  npm 发布与打包闸门:公开包与 artifact ownership bump 判断、0.x 版本规则、pack-and-verify 同一
+  npm 发布与打包闸门:公开包与 artifact ownership bump 判断、tb harness 的 CLI 产物归属、0.x 版本规则、pack-and-verify 同一
   tarball 原则、协议扫描与 registry 复验、tag/workflow 纪律、PR CI 并行验收与缓存边界、CLI 独立版下载与 install.sh 的 SHA-256 校验。
 kind: guide
 relations:
   related:
+    - cli/workspace.mdx
     - device/websocket-sessions.mdx
     - device/pairing.mdx
 code:
@@ -30,6 +31,7 @@ code:
     - packages/app/tsup.config.ts
     - packages/cli/tsup.config.ts
     - packages/cli/src/workspace/starterFiles.ts
+    - packages/cli/scripts/verify-harness.ts
     - packages/cli/scripts/build-binary.sh
     - packages/cli/scripts/install.sh
     - packages/cli/scripts/render-installer.mjs
@@ -59,6 +61,8 @@ code:
 按 public artifact ownership 判断:只提升消费者能感知到契约、依赖约束或发布内容变化的公开包。private 源码变化不会机械地沿依赖图提升所有包;但被 bundle 后改变公开运行时行为,仍属于对应公开包的变化。
 
 仓库处于 `0.x`:破坏性变化和新增能力升 minor,纯修复升 patch。隐藏 flag 删除、既有配置从接受改为拒绝、默认安全行为收紧,都属于消费者可感知变化。
+
+`tb harness`、原生命令 Hook、Pi 活动扩展的生成代码和本机历史格式由 `@tool-bridge/cli` 交付。新增宿主接入按 CLI minor 评估，同一未发布版本已覆盖新增能力时无需按提交重复升版。只改本机适配器与 CLI 运行时依赖不会触发 SDK、网关或 Dashboard 发版。验证 npm 安装与独立版时分别检查生成的启动命令，前者固定 Node 和入口，后者须直接执行自身。可用 `TB_VERIFY_BINARY` 指向独立版执行 [Harness 验收](../cli/workspace.mdx#运行中变更与验收)。升级须披露[配置归属与修复](../cli/workspace.mdx#宿主配置归属与恢复)及[旧版历史兼容边界](../cli/workspace.mdx#原生宿主活动)。
 
 ## 发布顺序
 
