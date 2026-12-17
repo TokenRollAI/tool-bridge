@@ -118,14 +118,15 @@ curl -X POST \
 
 ## 先在本机试用管理者模板
 
-使用 CLI 0.46.0 或以上版本。还没有网关时，也可以直接复制[模板目录](packages/cli/examples/manager/README.md)，进入该目录执行最后一行。演练只使用内置样例，不需要账号或模型。
+使用 CLI 0.46.0 或以上版本创建管理目录。也可以直接复制[模板目录](packages/cli/examples/manager/README.md)，进入该目录运行 `node scripts/brief.mjs --demo`。演练只使用内置样例，不需要账号、网关或模型。
 
 ```sh
 tb workspace init manager
 cd manager
 node scripts/brief.mjs --demo
-tb workspace facts --json
 ```
+
+需要查看同标签的真实本机活动时，再运行 `tb workspace facts --json`。
 
 在这个目录打开常用 Agent，请它读 `AGENTS.md`，按管理者技能检查哪些工作需要你判断。实际接入时，给每个 worker 单独的低权限身份，参见[目录绑定](packages/cli/README.md#给当前-agent-关联工作区)与[存储选择](docs/workspace/storage.md)。
 
