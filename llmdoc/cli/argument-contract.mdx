@@ -1,5 +1,5 @@
 ---
-description: tb CLI 参数与返回契约，含 tb workspace links、--inputs、--artifacts、Commander 全局参数、activity 启动、tb join、tb device invite、非交互确认、tb workspace brief --journal、tb work discover --github、--pr-titles、tb work remember、tb work journal、tb work forget、track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
+description: tb CLI 参数与返回契约，含 tb workspace links、--inputs、--artifacts、Commander 全局参数、activity 启动、tb activity hooks、record --history、sessions --older-than、history --kind 与 --offset、tb join、tb device invite、非交互确认、tb workspace brief --journal、tb work discover --github、--pr-titles、tb work remember、tb work journal、tb work forget、track/review/untrack、clear-unavailable、clearApproval 与 --if-revision、tb agent watch 的 Codex 与 Pi 提醒、tb task open --codex 只读评审、tb task mcp、评审分页、Pi 远程项目与 Tailscale 诊断。
 kind: guide
 relations:
   requires:
@@ -21,6 +21,7 @@ code:
     - packages/cli/test/workspaceTransfer.test.ts
     - knip.jsonc
     - packages/cli/package.json
+    - packages/cli/README.md
     - packages/cli/tsconfig.json
     - packages/cli/vitest.config.ts
     - packages/cli/src/args.ts
@@ -51,6 +52,9 @@ code:
     - packages/cli/src/commands/watch.ts
     - packages/cli/src/commands/workspace.ts
     - packages/cli/src/commands/activity.ts
+    - packages/cli/src/commands/activityHooks.ts
+    - packages/cli/src/commands/activityQueries.ts
+    - packages/cli/src/activity/query.ts
     - packages/cli/src/agent/codex.ts
     - packages/cli/src/agent/pi.ts
     - packages/cli/src/agent/piHost.ts
@@ -255,7 +259,6 @@ Pi 与 Codex 的评审 `ls/grep` 另受宿主输出预算限制，按实际显�
 ## 已有窗口的工作区
 
 `tb workspace init` 离线创建模板，`plan --json` 预览[工作空间清单](workspace.mdx#从共享清单到本机绑定)。核对目录、登录和资源后，`apply --approve` 只接受本次预览的非空 `approval`，不能用通用确认参数代替。
-`tb activity record <标签>` 从 stdin 接收单个 Hook 或 `{session,state}` JSON（64 KiB、3 秒上限），成功时静默，失败不回显输入。`tb activity report <标签> --json` 只读[本机快照](workspace.mdx#管理者模板与本机巡检)，不查询任务。
 `tb workspace brief` 默认按清单标签离线生成[简报](workspace.mdx#工作空间简报与快照分享)。`--journal` 追加本工作树已确认的 PR 引用，仍可离线。`--work` 读取当前登录的跟进目标，`--tasks` 读取收发箱，三个选项可独立或组合使用。`--counts-only` 可独立使用，`--pages` 必须配合 `--tasks`，越界或缺少依赖时在联网前拒绝。两箱中任一读取失败或游标循环时返回 `unavailable`。正常分页未读完时仍返回已加载项的统计，检查 `tasks.more` 和 `tasks.counts.unresolved` 判断覆盖范围。
 
 `tb workspace bind` 把共享项目或资源 URI 关联到本机目录。现有 Codex 或 Pi 通过[工作区只读工具](workspace.mdx)使用它们。
@@ -265,6 +268,16 @@ CLI 用 `show` 查最近绑定，`get` 读确切 URI，`ls/read/grep` 用项目�
 [批准只读查询](workspace.mdx#批准只读查询)用 pin、call，同版交接用 material、open。[私人材料关联](../protocol/agent-collaboration.mdx#私人材料关联)先 `tb workspace links ls`，再用 `propose <left-file> <right-file>` 或 `confirm/remove <id>`，写入均带 `--if-revision <n>`。关联按登录跨目录，文件各含一条引用，最多一个从 stdin 读取。`tb workspace facts` 的[来源与缺口](workspace.mdx#按来源读取事实)独立于 brief。
 
 另开具备已授权编辑或执行能力的 Pi 用 `tb project open`。核验评审始终使用原领取会话及版本。
+
+### 本机活动命令
+
+`tb activity record <标签>` 从 stdin 接收单个 Hook 或 `{session,state}` JSON（64 KiB、3 秒上限），成功时静默，失败不回显输入。默认只更新 [report 快照](workspace.mdx#管理者模板与本机巡检)。仅显式加布尔开关 `--history` 才接受 `--source`（默认 generic）、`--project` 和 `--context`。[MCP 的 `--history <workspace>` 则必须显式提供标签](workspace.mdx#按需扩展-stdio)。
+
+- `tb activity hooks <标签> --source codex|claude` 只打印含历史记录命令的 JSON。宿主会用 Shell 执行，标签须符合清单命名约束，项目须为公开别名，只接受固定 `tb` 或以 `/tb` 结尾、无空白和 Shell 语法的规范 POSIX 绝对路径。安装者核实可信路径。其他宿主可用通用 stdin 事件，来源名不代表有专用适配器。
+- `sessions <标签>` 按保留范围的最后状态筛选。`--state waiting` 查等待，`--older-than 3d` 查最后观测严格早于三天前的所有状态，与 `--since` 互斥。`stateSince` 取连续同状态的最早保留观测，可早于查询窗口。
+- `history <标签> --kind PermissionRequest` 查曾请求授权的事件。事件数按匹配项统计，`counts.byState` 按命中会话的最后状态统计。`--session` 接受完整散列或至少 12 位小写十六进制前缀，先在本标签全部保留会话中判歧义，再筛项目、来源、事件、时间和页。只有指定单会话才可加 `--context` 读取[已保存的摘录](workspace.mdx#hook-活动历史与单会话摘录)。
+- 两个查询都可按 `--project` 和 `--source` 筛选，按本机接收顺序从新到旧，`--since` 含下界。`--limit` 默认 50、最多 200，按 `hasMore` 和 `nextOffset` 用 `--offset` 续页（起点为 0）。跨页新增事件会移动位置，分页与保留截断分开判断。统计覆盖所有匹配项。`--counts-only` 不接受分页或摘录选项。
+- `clear <标签> --yes` 删除该标签全部项目的详细历史。停采还需移除 Hook。
 
 ## 远程项目与 Pi
 
