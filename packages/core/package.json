@@ -8,6 +8,7 @@
     "./device": "./src/device/public.ts",
     "./node": "./src/node/index.ts",
     "./protocol": "./src/protocol/public.ts",
+    "./workspace-text": "./src/protocol/workspaceText.ts",
     "./management": "./src/managedConfig.ts",
     "./deployment": "./src/deployment.ts"
   },
